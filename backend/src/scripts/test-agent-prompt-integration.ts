@@ -400,6 +400,34 @@ cases.push({
   },
 });
 
+cases.push({
+  label: 'The verifier sends an omitted requested part to revision and checks the revised coverage',
+  run: async () => {
+    const question = 'Tell me about the lecturer’s publications and supervision.';
+    const parts = ['What did the lecturer publish?', 'How many students did the lecturer supervise?'];
+    const draft = 'The lecturer published 3 books.';
+    const revised = `${draft} The lecturer supervised 7 PhD graduates.`;
+    const verdict = (decision: string, missingAspects: string[]) => JSON.stringify({ decision, unsupportedClaims: [], missingAspects, reason: '' });
+    const settings = { ...env.ANSWER_VERIFICATION };
+    try {
+      Object.assign(env.ANSWER_VERIFICATION, { ENABLED: true, MAX_REVISIONS: 1 });
+      const { value, requests } = await withFakeProvider([
+        verdict('REVISE', [parts[1]]), revised, verdict('VERIFIED', []),
+      ], () => runOutputGuardrail({
+        question, effectiveQuery: question, uncoveredAspects: [], requestedAspects: parts,
+        evidenceTexts: ['Publications: 3 books.', 'Supervision: 7 PhD graduates.'],
+        draftAnswer: draft, notFoundMessage: 'Not found',
+      }));
+      return { pass: value.verified && value.revisionSucceeded && value.finalAnswer === revised
+        && requests.length === 3 && requests[0].userPrompt.includes(JSON.stringify(parts))
+        && requests[1].userPrompt.includes(JSON.stringify([parts[1]]))
+        && requests[2].userPrompt.includes(JSON.stringify(parts)) };
+    } finally {
+      Object.assign(env.ANSWER_VERIFICATION, settings);
+    }
+  },
+});
+
 async function main(): Promise<void> {
   let failures = 0;
   for (const c of cases) {

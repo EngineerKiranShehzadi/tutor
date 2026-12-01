@@ -35,6 +35,7 @@ import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service
 import { ANSWER_PROMPT_VERSION, generateAnswer } from '../services/chat/answer-generation.service';
 import { buildTutoringModeInstruction } from '../services/tutoring/tutoring-mode.service';
 import { CONCEPT_APPLICATION_CLARIFICATION, standaloneExampleApplication } from '../services/tutoring/concept-application.service';
+import { decomposeQuery } from '../rag/query-processing/decomposition/subquery-decomposition.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import type { OutputGuardrailResult } from '../rag/guardrails/output/answer-verification.types';
 import { runOutputGuardrail, type OutputGuardrailParams } from '../rag/guardrails/output/output-guardrail.service';
@@ -72,6 +73,7 @@ interface Stmt { kind: string; text: string; params: unknown[] }
 interface World {
   lectures: ReturnType<typeof lectureRow>[];
   profiles: LectureAgentProfile[];
+  storedSummaries: { lectureId: number; versionId: number; summary: string }[];
   memory: MemRow[];
   sessions: { id: number; student_id: string; lecture_id: number }[];
   history: { id: number; student_id: string; lecture_id: number; session_id: number; question: string; answer: string; source_chunk_ids: number[] }[];
@@ -93,7 +95,7 @@ const newWorld = (over: Partial<World> = {}): World => ({
     profileRow(2, 'Clarity', '1mi-gFalmSQ'),
     profileRow(8, 'Dormant', '0YM7Cfp8dIQ', false),
   ],
-  memory: [], history: [], studentQuestions: [], stmts: [],
+  memory: [], history: [], storedSummaries: [], studentQuestions: [], stmts: [],
   sessions: [4, 2, 9, 8, 7].map(l => ({ id: sessionOf(l), student_id: STUDENT, lecture_id: l })),
   ...over,
 });
@@ -153,8 +155,15 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
       return ok([{ id }]);
     }
     if (/^UPDATE chat_sessions/.test(t)) { rec('session-touch'); return ok([], 1); }
-    if (t.startsWith('SELECT v.lecture_summary AS summary FROM dataset_versions v')) return ok();
-    if (t.startsWith('UPDATE dataset_versions SET lecture_summary =')) return ok([], 1);
+    if (t.startsWith('SELECT v.lecture_summary AS summary FROM dataset_versions v')) {
+      rec('summary-read');
+      const row = world.storedSummaries.find(s => s.lectureId === params[0] && s.versionId === params[1]);
+      return ok(row ? [{ summary: row.summary }] : []);
+    }
+    if (t.startsWith('UPDATE dataset_versions SET lecture_summary =')) {
+      rec('summary-write');
+      return ok([], 1);
+    }
     if (/^SELECT pg_advisory_(?:lock|unlock)\(/.test(t)) return ok();
 
     // answer memory (real service)
@@ -430,6 +439,51 @@ cases.push({
 });
 
 cases.push({
+  label: 'J2. Both routes return the saved summary for the active version and keep its lecture sources',
+  run: async () => {
+    const production = await import('../rag/agentic-graph/production-deps');
+    const original = production.buildProductionDeps;
+    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
+    const summary = '## Lecture overview\n\nThe lecture introduces two prompting techniques.';
+    const question = 'Summarize this lecture.';
+    try {
+      const buildDeps: typeof original = context => ({
+        ...original(context),
+        assessClarity: async () => { throw new Error('Whole-lecture summary reached the graph clarity assessor'); },
+      });
+      Object.assign(production, { buildProductionDeps: buildDeps });
+      for (const enabled of [false, true]) {
+        Object.assign(env, { AGENTIC_GRAPH_ENABLED: enabled });
+        const w = newWorld({ storedSummaries: [
+          { lectureId: 4, versionId: VERSION_ID - 1, summary: 'Summary of previous version' },
+          { lectureId: 4, versionId: VERSION_ID, summary },
+        ] });
+        const { deps, spies } = makeDeps({ extra: { classifyRoute: undefined } });
+        const result = await inWorld(w, () => ask(4, deps, question));
+        const reads = w.stmts.filter(s => s.kind === 'summary-read');
+        if (result.answer !== summary || w.history[0]?.answer !== summary || result.sources.map(c => c.id).join() !== '1,2'
+          || reads.length !== 1 || reads[0].params[0] !== 4 || reads[0].params[1] !== VERSION_ID
+          || spies.summaryCalls !== 0 || spies.search.length !== 0 || kinds(w).includes('summary-write')
+          || spies.traces[0]?.attributes.responseStatus !== 'SUMMARY_ANSWERED') {
+          return { pass: false, detail: `Stored summary path failed with agentic graph ${enabled ? 'enabled' : 'disabled'}` };
+        }
+      }
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
+      const w = newWorld({ storedSummaries: [{ lectureId: 4, versionId: VERSION_ID - 1, summary: 'Summary of previous version' }] });
+      const { deps, spies } = makeDeps();
+      const result = await inWorld(w, () => ask(4, deps, question));
+      const write = w.stmts.find(s => s.kind === 'summary-write');
+      return { pass: result.answer === 'LECTURE SUMMARY TEXT' && spies.summaryCalls === 1
+        && write?.params[0] === 4 && write.params[1] === VERSION_ID && write.params[2] === result.answer,
+        detail: 'When only a previous version has a summary, generate and store one for the active version' };
+    } finally {
+      Object.assign(production, { buildProductionDeps: original });
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
+    }
+  },
+});
+
+cases.push({
   label: 'K. Guardrails stay active and in order: input guardrail first; output guardrail judges the real draft against the real evidence; its result is what is saved',
   run: async () => {
     const w = newWorld(); const { deps, spies } = makeDeps({ draft: 'DRAFT-XYZ' });
@@ -685,6 +739,69 @@ cases.push({
 });
 
 cases.push({
+  label: 'Agentic questions search both requested topics and distinguish missing evidence from a lookup failure',
+  run: async () => {
+    const question = 'tell me about publications and supervision of dr adeel?';
+    const parts = ['What are Dr. Adeel’s publications?', 'What is Dr. Adeel’s supervision record?'];
+    const production = await import('../rag/agentic-graph/production-deps');
+    const buildDeps = production.buildProductionDeps;
+    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
+    const decompositionEnabled = env.QUERY_DECOMPOSITION.ENABLED;
+    try {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
+      Object.assign(env.QUERY_DECOMPOSITION, { ENABLED: true });
+      for (const coverage of ['BOTH', 'MISSING', 'UNAVAILABLE'] as const) {
+        const followUp = coverage === 'MISSING';
+        Object.assign(production, { buildProductionDeps: (context: Parameters<typeof buildDeps>[0]) => ({
+          ...buildDeps(context),
+          classifyRoute: async () => followUp ? 'CONTEXTUAL_FOLLOW_UP' : 'FACT_QUESTION',
+          assessClarity: async () => ({ clear: true, clarification: '' }),
+          transformQuery: async () => question,
+          expandQuery: async () => { throw new Error('A confirmed multipart query must skip graph expansion'); },
+        }) });
+        const world = newWorld();
+        const embedded: string[] = [];
+        let plannerCalls = 0;
+        const { deps, spies } = makeDeps({ extra: {
+          decomposeQuery: q => decomposeQuery(q, { decompositionCaller: async effectiveQuery => {
+            if (effectiveQuery !== question) throw new Error('The planner needs the resolved question');
+            plannerCalls++;
+            return { decision: 'DECOMPOSE', subqueries: parts, reason: 'separate topics' };
+          } }),
+          generateEmbedding: async q => { embedded.push(q); return [parts.indexOf(q)]; },
+          searchChunks: async ([part], lectureId) => {
+            if (part === 1 && coverage === 'UNAVAILABLE') throw new Error('Lookup failed');
+            if (part === 1 && followUp) return [];
+            return [fakeChunk(100 + part, lectureId, part === 0 ? 'Publications: 3 books.' : 'Supervision: 7 PhD graduates.')];
+          },
+          lookupAnswerMemory: async () => { throw new Error('Multipart questions cannot use answer memory'); },
+          writeAnswerMemory: async () => { throw new Error('Multipart questions cannot write answer memory'); },
+          runAdaptiveRetrieval: async p => ({
+            triggered: false, iterations: [], stopReason: 'PLANNER_STOPPED', selectedChunks: [],
+            coveredSubqueryIndexes: p.coveredSubqueryIndexes, uncoveredSubqueryIndexes: p.uncoveredSubqueryIndexes,
+          }),
+        } });
+        const result = await inWorld(world, () => ask(4, deps, followUp ? 'And what about his publications and supervision?' : question));
+        const output = spies.output[0];
+        const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+        if (plannerCalls !== 1 || !same(embedded, parts) || !same(output?.requestedAspects, parts)
+          || !same(result.sources.map(chunk => chunk.id).sort(), coverage === 'BOTH' ? [100, 101] : [100])
+          || !same(output?.uncoveredAspects, followUp ? [parts[1]] : [])
+          || !same(output?.unavailableAspects, coverage === 'UNAVAILABLE' ? [parts[1]] : [])
+          || world.history.length !== 1 || spies.traces[0]?.attributes.decompositionMode !== 'DECOMPOSED') {
+          return { pass: false, detail: `Coverage case ${coverage} did not complete through the multipart path` };
+        }
+      }
+      return { pass: true };
+    } finally {
+      Object.assign(production, { buildProductionDeps: buildDeps });
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
+      Object.assign(env.QUERY_DECOMPOSITION, { ENABLED: decompositionEnabled });
+    }
+  },
+});
+
+cases.push({
   label: 'Agentic generation and revision use the selected style for every repeated question',
   run: async () => {
     const production = await import('../rag/agentic-graph/production-deps');
@@ -759,12 +876,18 @@ cases.push({
         studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode: 'SOCRATIC',
       }, guided.deps));
       const guidedPrompt = guided.spies.generate[0]?.args;
+      const savedSummary = 'Saved overview for the active lecture version';
+      const summaryWorld = newWorld({ storedSummaries: [{ lectureId: 4, versionId: VERSION_ID, summary: savedSummary }] });
+      const summary = await inWorld(summaryWorld, () => askLectureAgent({
+        studentId: STUDENT, lectureId: 4, question: 'Give me the key points of this lecture.', sessionId: sessionOf(4), tutoringMode: 'SOCRATIC',
+      }, { ...guided.deps, classifyRoute: undefined }));
       return {
         pass: JSON.stringify(observed) === JSON.stringify(expected)
           && answers.every((answer, index) => answer === `Revised ${modes[index]}. ${evidence}`)
           && world.history.length === modes.length
           && guidedPrompt?.[9] === 'SOCRATIC'
-          && (guidedPrompt[10] as { stage: number } | undefined)?.stage === 0,
+          && (guidedPrompt[10] as { stage: number } | undefined)?.stage === 0
+          && summary.answer === savedSummary && guided.spies.generate.length === 1 && guided.spies.summaryCalls === 0,
         detail: observed.map(item => `${item.mode}:${item.revision ? 'revision' : 'draft'}`).join(', '),
       };
     } finally {

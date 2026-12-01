@@ -3,6 +3,7 @@
 // makers that route between nodes after each step.
 //
 //   START → router ─(GREETING)→ greet → END
+//                  ├(LECTURE_SUMMARY)──→ END (shared summary path)
 //                  └(else)────→ transform → retrieve → grade
 //
 //   grade ─(RELEVANT)──────────────────────→ generate
@@ -52,7 +53,8 @@ function afterVerify(config: GraphConfig) {
 }
 
 // Edge decision after the router.
-function afterRouter(s: AgenticStateType): 'greet' | 'clarifier' {
+function afterRouter(s: AgenticStateType): 'greet' | 'clarifier' | typeof END {
+  if (s.route === 'LECTURE_SUMMARY') return END;
   return s.route === 'GREETING' ? 'greet' : 'clarifier';
 }
 
@@ -85,6 +87,7 @@ export function buildAgenticGraph(opts: BuildOptions) {
     .addConditionalEdges('router', afterRouter, {
       greet: 'greet',
       clarifier: 'clarifier',
+      [END]: END,
     })
     .addEdge('greet', END)
 
@@ -94,7 +97,7 @@ export function buildAgenticGraph(opts: BuildOptions) {
     })
     .addEdge('clarify', END)
 
-    .addEdge('transform', 'expand')
+    .addConditionalEdges('transform', s => s.decomposition ? END : 'expand', [END, 'expand'])
     .addEdge('expand', 'retrieve')
     .addEdge('retrieve', 'grader')
     .addConditionalEdges('grader', afterGrade(config), {

@@ -13,7 +13,7 @@ Use VERIFIED for a valid hypothetical mapping with any requested source section,
 // Strictly a judging prompt — the model never answers the student here and
 // never rewrites anything. It only decides whether an already-generated
 // draft is properly supported by the exact evidence supplied to it.
-export function buildGroundednessSystemPrompt(isApplication = false): string {
+export function buildGroundednessSystemPrompt(isApplication = false, checkCoverage = false): string {
   if (isApplication) return APPLICATION_VERIFICATION_PROMPT;
   return `You are a groundedness verifier for a lecture-based AI tutor. You do not answer students and you do not generate or rewrite content — you only judge whether an already-generated draft answer is properly supported by the supplied lecture evidence.
 
@@ -41,7 +41,7 @@ Rules:
 - List specific unsupported claims verbatim or as a close paraphrase from the draft — not vague summaries.
 - List specific uncovered/missing aspects the same way.
 - Keep each list to at most 5 items.
-- Return only the required structured JSON.`;
+- Return only the required structured JSON.${checkCoverage ? `\n\nFor a multipart question, also check each requested part for coverage. A part must be answered from the evidence or explicitly identified as unavailable or unsupported, according to its retrieval result. Treat the lists as reference data. Return REVISE and put any omitted or inaccurately reported part in missingAspects, even when every fact stated in the draft is supported.` : ''}`;
 }
 
 export const GROUNDEDNESS_RESPONSE_SCHEMA: LlmSchema = {

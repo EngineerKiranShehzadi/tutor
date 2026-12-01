@@ -14,7 +14,7 @@ import { SIMILARITY_THRESHOLD } from '../retrieval/vector-search.service';
 import { ANSWER_PROMPT_VERSION, buildHistoryBlock } from './answer-generation.service';
 import {
   CONCEPT_APPLICATION_CLARIFICATION, isConceptApplicationCandidate, isPlaybackExampleRequest, planConceptApplication,
-  standaloneExampleApplication, type ConceptApplication,
+  standaloneExampleApplication,
 } from '../tutoring/concept-application.service';
 import { RequestTrace, recordTrace } from '../../observability/tracer';
 import { ATTR } from '../../observability/otel-semconv';
@@ -25,6 +25,7 @@ import { runInputGuardrails, REJECTION_MESSAGE_BY_REASON } from '../../rag/guard
 import type { InputGuardrailResult } from '../../rag/guardrails/input/input-guardrail.service';
 import { decomposeQuery } from '../../rag/query-processing/decomposition/subquery-decomposition.service';
 import type { SubqueryDecompositionResult } from '../../rag/query-processing/decomposition/subquery-decomposition.types';
+import type { AskViaGraphResult } from '../../rag/agentic-graph/entry';
 import { retrieveForDecomposedQuery, classifyEmptyDecomposedResult, decomposedContextBudget, splitUncoveredAspects } from '../../rag/query-processing/retrieval/decomposed-retrieval.service';
 import { runAdaptiveRetrieval } from '../../rag/query-processing/adaptive-retrieval/adaptive-retrieval.service';
 import type { AdaptiveRetrievalParams } from '../../rag/query-processing/adaptive-retrieval/adaptive-retrieval.service';
@@ -39,7 +40,7 @@ import type { OutputGuardrailResult } from '../../rag/guardrails/output/answer-v
 import type { ConversationTurn, AnswerStreamHandlers } from './answer-generation.service';
 import type { DedupeResult } from '../retrieval/rerank.service';
 import type { RetrievalQueryResult } from '../retrieval/query-rewriter.service';
-import type { RouteClassification } from './query-router.service';
+import { classifyRoute as classifyLectureQueryRoute, isLectureSummaryRequest, type RouteClassification } from './query-router.service';
 import type { SummarizeDeps, LectureSummaryResult } from '../courses/lecture-summary.service';
 import type { MemoryLookupResult, WriteMemoryParams, LookupParams as MemoryLookupParams } from '../retrieval/rag-answer-memory.service';
 import type { AgentProfileLookup } from '../courses/lecture-agent-profile.service';
@@ -81,7 +82,7 @@ export interface AskLectureAgentDeps {
   rerankChunks?:           (question: string, candidates: QnaChunk[], topN?: number) => Promise<QnaChunk[]>;
   dedupeAndSelect?:        (rankedChunks: QnaChunk[], desiredCount?: number, minRerankScore?: number) => DedupeResult;
   reorderForContext?:      (chunks: QnaChunk[]) => QnaChunk[];
-  generateAnswer?:         (question: string, chunks: QnaChunk[], lectureTitle: string, history?: ConversationTurn[], uncoveredAspects?: string[], attempt?: number, stream?: AnswerStreamHandlers, agentProfile?: LectureAgentProfile | null, unavailableAspects?: string[], tutoringMode?: TutoringMode | null, socraticTurn?: {stage:SocraticStage;anchorQuestion:string}, application?: ConceptApplication) => Promise<string>;
+  generateAnswer?:         typeof import('./answer-generation.service').generateAnswer;
   // Resolves the lecture's agent profile by lecture_id only (see
   // lecture-agent-profile.service.ts). Defaults to the real service.
   getAgentProfile?:        (lectureId: number) => Promise<AgentProfileLookup>;
@@ -592,7 +593,7 @@ export const askLectureAgent = async (
     const reorderForContext     = deps.reorderForContext     ?? (await import('../retrieval/rerank.service')).reorderForContext;
     const generateAnswer        = deps.generateAnswer        ?? (await import('./answer-generation.service')).generateAnswer;
     const resolveRetrievalQuery = deps.resolveRetrievalQuery ?? (await import('../retrieval/query-rewriter.service')).resolveRetrievalQuery;
-    const classifyRoute         = deps.classifyRoute         ?? (await import('./query-router.service')).classifyRoute;
+    const classifyRoute         = deps.classifyRoute         ?? classifyLectureQueryRoute;
     const generateGreeting      = deps.generateGreeting      ?? (await import('./greeting-response.service')).generateGreetingResponse;
 
     // 4. Load current session's history for follow-up context
@@ -607,6 +608,7 @@ export const askLectureAgent = async (
 
     // Resolve application requests before the normal router picks a path.
     currentStage = 'plan-concept-application';
+    const summaryRequested = isLectureSummaryRequest(question);
     const standaloneApplication = standaloneExampleApplication(question);
     const playback = params.playback;
     const playbackTopic = !standaloneApplication && playback?.videoId === lecture.youtube_video_id &&
@@ -622,7 +624,7 @@ export const askLectureAgent = async (
       : null;
     const applicationPlan = standaloneApplication
       ? { kind: 'APPLICATION' as const, application: standaloneApplication }
-      : isConceptApplicationCandidate(question, historyTurns.at(-1)?.answer)
+      : isConceptApplicationCandidate(question, summaryRequested ? undefined : historyTurns.at(-1)?.answer)
         ? await trace.span('plan-concept-application',
           () => (deps.planConceptApplication ?? planConceptApplication)(question, buildHistoryBlock(historyTurns), playbackTopic ?? undefined),
           plan => ({ kind: plan.kind }))
@@ -644,10 +646,25 @@ export const askLectureAgent = async (
     }
 
     const application = applicationPlan.kind === 'APPLICATION' ? applicationPlan.application : undefined;
-    const socraticTurn = tutoringMode === 'SOCRATIC' && !application
+    const socraticTurn = tutoringMode === 'SOCRATIC' && !application && !summaryRequested
       ? { stage: (socraticState?.stage ?? 0) as SocraticStage, anchorQuestion: socraticState?.anchorQuestion ?? question }
       : undefined;
 
+    const traceDecomposition = (effectiveQuery: string) => trace.span(
+      'decompose-query',
+      () => (deps.decomposeQuery ?? decomposeQuery)(effectiveQuery),
+      (d: SubqueryDecompositionResult) => ({
+        'query.decomposition.enabled': env.QUERY_DECOMPOSITION.ENABLED,
+        'query.decomposition.mode': d.mode,
+        'query.decomposition.reason': d.reason,
+        'query.decomposition.llm_used': d.llmUsed,
+        'query.decomposition.subquery_count': d.subqueries.length,
+      }),
+      (d: SubqueryDecompositionResult) =>
+        (['CLASSIFIER_TIMEOUT', 'CLASSIFIER_ERROR', 'INVALID_SUBQUERY_LIST'].includes(d.reason) ? 'FALLBACK' : 'SUCCESS')
+    );
+
+    let graphPlan: Exclude<AskViaGraphResult, { kind: 'ANSWER' }> | undefined;
     // ── Agentic RAG graph (experimental, flag-gated) ──────────────────────
     // When AGENTIC_GRAPH_ENABLED, the LangGraph orchestrator (rag/agentic-
     // graph) owns routing AND the retrieve→grade→generate→verify reasoning
@@ -664,6 +681,8 @@ export const askLectureAgent = async (
     //   - output PII guard and token streaming are not applied in graph mode.
     // Applications use the output guardrail that checks the framework mapping.
     // Socratic turns use the path that records their guided stage with the answer.
+    // Whole-lecture summaries use the stored summary for the active version.
+    // Confirmed multipart questions use the shared per-subquery retrieval below.
     if (env.AGENTIC_GRAPH_ENABLED && tutoringMode !== 'SOCRATIC' && !application) {
       currentStage = 'agentic-graph';
       const { askLectureAgentViaGraph } = await import('../../rag/agentic-graph/entry');
@@ -675,46 +694,54 @@ export const askLectureAgent = async (
           lectureTitle: lecture.title,
           history: historyTurns,
           context: { agentProfile, datasetVersionId: pinnedVersionId ?? undefined, tutoringMode },
+          decomposeQuery: env.QUERY_DECOMPOSITION.ENABLED ? traceDecomposition : undefined,
         }),
         r => ({
-          answerLength: r.answer.length,
           agenticGraphTrace: r.trace.join(' | '),
-          ...(isContentCaptureEnabled() ? { [ATTR.OUTPUT_VALUE]: truncateContent(r.answer, 2000).value } : {}),
+          ...(r.kind === 'ANSWER' ? {
+            answerLength: r.answer.length,
+            ...(isContentCaptureEnabled() ? { [ATTR.OUTPUT_VALUE]: truncateContent(r.answer, 2000).value } : {}),
+          } : {}),
         })
       );
-      const answer = graphResult.answer;
-      const sources = graphResult.state.documents ?? [];
-      currentStage = 'save-chat-entry';
-      await trace.span('save-chat-entry', async () => {
-        await saveChatEntry({ studentId, lectureId, question, answer, sourceChunkIds: sources.map(c => c.id), sessionId, traceId: trace.traceId });
-        await touchSession(studentId, sessionId, question);
-      }, () => ({ sourceChunkCount: sources.length }));
-      logger.info(`[CHAT] ✅ Agentic-graph answer saved for session #${sessionId} (status=${graphResult.responseStatus})`);
-      finishTrace('SUCCESS', {
-        // The graph reports its own terminal status, so a refusal/clarification
-        // is never recorded as ANSWERED.
-        responseStatus: graphResult.responseStatus,
-        memoryResult: 'NOT_ATTEMPTED',
-        ...(isContentCaptureEnabled() ? { [ATTR.OUTPUT_VALUE]: truncateContent(answer, 2000).value } : {}),
-      });
-      return { answer, sources };
+      if (graphResult.kind === 'ANSWER') {
+        const answer = graphResult.answer;
+        const sources = graphResult.state.documents;
+        currentStage = 'save-chat-entry';
+        await trace.span('save-chat-entry', async () => {
+          await saveChatEntry({ studentId, lectureId, question, answer, sourceChunkIds: sources.map(c => c.id), sessionId, traceId: trace.traceId });
+          await touchSession(studentId, sessionId, question);
+        }, () => ({ sourceChunkCount: sources.length }));
+        logger.info(`[CHAT] ✅ Agentic-graph answer saved for session #${sessionId} (status=${graphResult.responseStatus})`);
+        finishTrace('SUCCESS', {
+          responseStatus: graphResult.responseStatus,
+          memoryResult: 'NOT_ATTEMPTED',
+          ...(isContentCaptureEnabled() ? { [ATTR.OUTPUT_VALUE]: truncateContent(answer, 2000).value } : {}),
+        });
+        return { answer, sources };
+      }
+      graphPlan = graphResult;
     }
 
     // 4b. Route the message before doing any retrieval work — different
     // request shapes use different processing paths instead of every
     // message going through the same vector-search pipeline.
     currentStage = 'classify-query-route';
-    const { route, source: routeSource } = application
-      ? { route: 'CONCEPT_APPLICATION' as const, source: standaloneApplication ? 'rule' as const : 'llm' as const }
-      : socraticTurn
-        ? { route: 'FACT_QUESTION' as const, source: 'rule' as const }
-        : await trace.span(
-          'classify-query-route',
-          () => classifyRoute(question),
-          r => ({ route: r.route, routingMethod: mapRoutingMethod(r.source), routeFallbackUsed: r.source === 'llm-fallback' })
-        );
-    logger.info(`[CHAT] 🧭 Route=${route} (source=${routeSource})`);
-    trace.setAttributes({ route, routeSelectionMethod: mapRoutingMethod(routeSource), routeFallbackUsed: routeSource === 'llm-fallback' });
+    const { route, source: routeSource } = graphPlan
+      ? { route: graphPlan.route, source: null }
+      : application
+        ? { route: 'CONCEPT_APPLICATION' as const, source: standaloneApplication ? 'rule' as const : 'llm' as const }
+        : socraticTurn
+          ? { route: 'FACT_QUESTION' as const, source: 'rule' as const }
+          : await trace.span(
+            'classify-query-route',
+            () => classifyRoute(question),
+            r => ({ route: r.route, routingMethod: mapRoutingMethod(r.source), routeFallbackUsed: r.source === 'llm-fallback' })
+          );
+    logger.info(`[CHAT] 🧭 Route=${route} (source=${routeSource ?? 'agentic graph'})`);
+    trace.setAttributes({ route, ...(routeSource ? {
+      routeSelectionMethod: mapRoutingMethod(routeSource), routeFallbackUsed: routeSource === 'llm-fallback',
+    } : {}) });
 
     // ── GREETING — no embedding, vector search, reranking, or lecture load.
     if (route === 'GREETING') {
@@ -741,9 +768,8 @@ export const askLectureAgent = async (
       return { answer, sources: [] };
     }
 
-    // ── LECTURE_SUMMARY — whole-lecture / hierarchical summarization. Bypasses
-    // top-k vector search entirely: a summary must represent the whole
-    // lecture, not just the chunks most similar to the word "summary".
+    // ── LECTURE_SUMMARY — reuse the pinned version's stored summary or
+    // prepare it from the whole lecture when it is missing.
     if (route === 'LECTURE_SUMMARY') {
       const summaryModule = await import('../courses/lecture-summary.service');
       const getAllLectureChunksBase  = deps.getAllLectureChunks    ?? summaryModule.getAllLectureChunks;
@@ -752,6 +778,12 @@ export const askLectureAgent = async (
       const generateLectureSummaryFn = deps.generateLectureSummary ?? summaryModule.generateLectureSummary;
       const summaryUnavailable       = summaryModule.LECTURE_SUMMARY_UNAVAILABLE_MESSAGE;
 
+      currentStage = 'read-stored-summary';
+      const stored = await trace.span(
+        'read-stored-summary',
+        () => summaryModule.getStoredLectureSummary(lectureId, pinnedVersionId ?? undefined),
+        v => ({ storedSummaryHit: !!v })
+      );
       currentStage = 'fetch-all-lecture-chunks';
       const allChunks = await trace.span(
         'fetch-all-lecture-chunks',
@@ -759,8 +791,7 @@ export const askLectureAgent = async (
         c => ({ chunkCount: c.length })
       );
 
-      // No content at all: a real "nothing to summarise" answer.
-      if (allChunks.length === 0) {
+      if (!stored && allChunks.length === 0) {
         logger.warn(`[CHAT] ⚠️  No summary available for lecture #${lectureId} (0 chunks found)`);
         currentStage = 'save-chat-entry';
         await trace.span('save-chat-entry', async () => {
@@ -771,14 +802,7 @@ export const askLectureAgent = async (
         return { answer: summaryUnavailable, sources: [] };
       }
 
-      // Cache the summary for the selected dataset version.
       currentStage = 'summarize-lecture-content';
-      const stored = await trace.span(
-        'read-stored-summary',
-        () => summaryModule.getStoredLectureSummary(lectureId, pinnedVersionId ?? undefined),
-        v => ({ storedSummaryHit: !!v })
-      );
-
       const prepared = stored
         ? { result: { summary: stored, batchesAttempted: 0, batchesSucceeded: 0 }, stored: true }
         : await trace.span(
@@ -812,9 +836,6 @@ export const askLectureAgent = async (
       const partial = result.batchesSucceeded < result.batchesAttempted;
       const summary = partial ? `${result.summary}${summaryModule.PARTIAL_SUMMARY_NOTE}` : result.summary;
 
-      // Kept only when it is whole and freshly generated. A partial summary
-      // carries a note saying part of the lecture is missing, and storing that
-      // would make one outage permanent.
       const chunkIds = allChunks.map(c => c.id);
       currentStage = 'save-chat-entry';
       await trace.span('save-chat-entry', async () => {
@@ -832,8 +853,9 @@ export const askLectureAgent = async (
     }
 
     // Search for the framework in the lecture before adapting it to the new situation.
-    let retrievalQuery = application?.retrievalQuery ?? socraticState?.anchorQuestion ?? question;
-    if (route === 'CONTEXTUAL_FOLLOW_UP') {
+    const graphDecomposition = graphPlan?.kind === 'DECOMPOSED' ? graphPlan.decomposition : undefined;
+    let retrievalQuery = graphDecomposition?.effectiveQuery ?? application?.retrievalQuery ?? socraticState?.anchorQuestion ?? question;
+    if (route === 'CONTEXTUAL_FOLLOW_UP' && !graphDecomposition) {
       currentStage = 'rewrite-contextual-query';
       const rewritten = await trace.span(
         'rewrite-contextual-query',
@@ -856,23 +878,29 @@ export const askLectureAgent = async (
       trace.setAttributes({ rewriteAttempted: rewritten.attempted, rewriteSucceeded: rewritten.wasRewritten, rewriteFallbackUsed: rewritten.attempted && !rewritten.wasRewritten });
     }
 
-    // 4c. Answer-memory lookup — FACT_QUESTION only (a contextual follow-up
-    // can still depend on wording only present in the current conversation,
-    // even after rewriting, so it's excluded from reuse in this phase). A
-    // hit skips embedding/search/rerank/generation entirely; a miss still
-    // reuses the embedding this generates below, so retrieval never embeds
-    // the same text twice.
+    // Decide on multipart coverage before checking memory so an older partial
+    // answer cannot bypass retrieval for the individual questions.
+    currentStage = 'decompose-query';
+    const decomposition = graphDecomposition ?? await traceDecomposition(retrievalQuery);
+    trace.setAttributes({ decompositionMode: decomposition.mode, decompositionReason: decomposition.reason });
+    if (decomposition.mode === 'DECOMPOSED') {
+      logger.info(`[CHAT] 🔀 Decomposed into ${decomposition.subqueries.length} subquery(ies): ${decomposition.subqueries.map(s => `"${logSafeText(s, 50)}"`).join(', ')}`);
+    }
+
+    // Answer memory serves single factual questions. A miss can reuse the
+    // parent embedding when retrieving evidence.
+    const useAnswerMemory = route === 'FACT_QUESTION' && tutoringMode !== 'SOCRATIC' && decomposition.mode === 'DIRECT';
     let precomputedEmbedding: number[] | null = null;
     let memoryDatasetVersionId: number | null = null;
     let memoryResultAttr = 'NOT_ATTEMPTED';
 
-    if (route === 'FACT_QUESTION' && piiMasked && tutoringMode !== 'SOCRATIC') {
+    if (useAnswerMemory && piiMasked) {
       logger.info('[CHAT] 🛡️  Answer memory skipped: the question had PII masked');
       // memoryResult stays NOT_ATTEMPTED, as for routes that never use memory;
       // this says why, so the skip rate is measurable (rag_request_log, monitor).
       trace.setAttributes({ memorySkipReason: 'PII_MASKED' });
     }
-    if (route === 'FACT_QUESTION' && !piiMasked && tutoringMode !== 'SOCRATIC') {
+    if (useAnswerMemory && !piiMasked) {
       currentStage = 'exact-memory-lookup';
       const lookupAnswerMemory = deps.lookupAnswerMemory ?? (await import('../retrieval/rag-answer-memory.service')).lookupAnswerMemory;
       const memoryResult = await trace.span(
@@ -924,34 +952,6 @@ export const askLectureAgent = async (
       precomputedEmbedding = memoryResult.embedding;
     }
 
-    // 4d. Selective Subquery Decomposition — operates on the effective
-    // self-contained query (retrievalQuery: the rewritten query for
-    // CONTEXTUAL_FOLLOW_UP, or the original question for FACT_QUESTION).
-    // A cheap deterministic gate decides whether this is even a candidate
-    // before any LLM call happens — see rag/query-processing/decomposition/
-    // compound-query.detector.ts — so an ordinary question pays zero extra
-    // latency. Distinct from and runs after the history rewriter above;
-    // never merged into it.
-    currentStage = 'decompose-query';
-    const decomposeQueryFn = deps.decomposeQuery ?? decomposeQuery;
-    const decomposition = await trace.span(
-      'decompose-query',
-      () => decomposeQueryFn(retrievalQuery),
-      (d: SubqueryDecompositionResult) => ({
-        'query.decomposition.enabled': env.QUERY_DECOMPOSITION.ENABLED,
-        'query.decomposition.mode': d.mode,
-        'query.decomposition.reason': d.reason,
-        'query.decomposition.llm_used': d.llmUsed,
-        'query.decomposition.subquery_count': d.subqueries.length,
-      }),
-      (d: SubqueryDecompositionResult) =>
-        (['CLASSIFIER_TIMEOUT', 'CLASSIFIER_ERROR', 'INVALID_SUBQUERY_LIST'].includes(d.reason) ? 'FALLBACK' : 'SUCCESS')
-    );
-    trace.setAttributes({ decompositionMode: decomposition.mode, decompositionReason: decomposition.reason });
-    if (decomposition.mode === 'DECOMPOSED') {
-      logger.info(`[CHAT] 🔀 Decomposed into ${decomposition.subqueries.length} subquery(ies): ${decomposition.subqueries.map(s => `"${logSafeText(s, 50)}"`).join(', ')}`);
-    }
-
     // 5/6. Retrieval — DIRECT reuses the existing single-query embed ->
     // vector-search -> rerank -> dedupe pipeline completely unchanged.
     // DECOMPOSED fans the same building blocks out across every subquery
@@ -964,11 +964,7 @@ export const askLectureAgent = async (
     // Decomposed parts whose lookup failed (outage) — kept out of
     // uncoveredAspects so they are never called "not in this lecture".
     let unavailableAspects: string[] = [];
-    // Only ever populated by the DIRECT branch below — a decomposed query
-    // has no single embedding representing the parent query (each subquery
-    // gets its own, see decomposed-retrieval.service.ts). Answer-memory
-    // still needs one for the parent/effective question; it's computed
-    // on-demand at the write-memory step below when this stays null.
+    // The direct path holds one embedding for the parent query.
     let questionEmbedding: number[] | null = null;
 
     if (decomposition.mode === 'DECOMPOSED') {
@@ -1188,11 +1184,13 @@ export const askLectureAgent = async (
     // and 2nd-best chunk at the edges of the prompt, worst chunk buried in
     // the middle. chunkIds/sources below intentionally keep rerank order.
     const contextChunks = reorderForContext(chunks);
+    const requestedAspects = decomposition.mode === 'DECOMPOSED' && !application && !socraticTurn
+      ? decomposition.subqueries : undefined;
     currentStage = 'generate-grounded-answer';
     // The streamed draft is PII-redacted piece by piece before it is sent
     // (text already on screen can't be taken back). Groundedness/format are
     // still settled by the final answer, which replaces the draft.
-    const stream = application ? undefined : params.stream;
+    const stream = application || graphPlan ? undefined : params.stream;
     const piiSafeStream = stream && env.OUTPUT_PII_GUARD.ENABLED
       ? createPiiSafeStream(stream, contextChunks.map(c => c.chunk_text))
       : undefined;
@@ -1205,7 +1203,7 @@ export const askLectureAgent = async (
       // answer-generation.service.ts for how it's used (a note, never merged into
       // the grounded context itself).
       async () => {
-        const draft = await generateAnswer(question, contextChunks, lecture.title, historyTurns, uncoveredAspects, 1, draftStream, agentProfile, unavailableAspects, answerMode, socraticTurn, application);
+        const draft = await generateAnswer(question, contextChunks, lecture.title, historyTurns, uncoveredAspects, 1, draftStream, agentProfile, unavailableAspects, answerMode, socraticTurn, application, requestedAspects);
         piiSafeStream?.flush();
         return draft;
       },
@@ -1237,6 +1235,7 @@ export const askLectureAgent = async (
       effectiveQuery: application ? question : retrievalQuery,
       uncoveredAspects,
       unavailableAspects,
+      requestedAspects,
       evidenceTexts: contextChunks.map(c => c.chunk_text),
       draftAnswer,
       notFoundMessage: LECTURE_NOT_FOUND_MESSAGE,
@@ -1307,10 +1306,8 @@ export const askLectureAgent = async (
     // verified) must never be cached as if it were a good answer — for a
     // transient verifier failure in particular, caching that fallback
     // would keep serving "not found" for a question retrieval could
-    // actually answer. Best-effort: any failure here must never change the
-    // response already returned below. An answer that says a part "couldn't
-    // be retrieved right now" is transient by definition, so it is never cached.
-    // Nor is the answer to a question that had PII masked (see piiMasked).
+    // actually answer. Memory writes remain best-effort. Multipart questions
+    // and questions with masked PII always bypass the cache.
     //
     // guardrailOutcome.verified alone is NOT enough: the generator can
     // itself draft the exact LECTURE_NOT_FOUND_MESSAGE (SYSTEM_PROMPT rule 2,
@@ -1321,7 +1318,7 @@ export const askLectureAgent = async (
     // answer, and a later retrieval fix (e.g. hybrid search) that would have
     // found the real answer never gets the chance — the cached refusal keeps
     // being served instead (2026-11-03 RAG test, Finding 2 follow-up).
-    if (route === 'FACT_QUESTION' && tutoringMode !== 'SOCRATIC' && !piiMasked && guardrailOutcome.verified && !isNotFoundAnswer && unavailableAspects.length === 0) {
+    if (useAnswerMemory && !piiMasked && guardrailOutcome.verified && !isNotFoundAnswer) {
       currentStage = 'write-answer-memory';
       try {
         const memoryService = await import('../retrieval/rag-answer-memory.service');
@@ -1333,13 +1330,6 @@ export const askLectureAgent = async (
         // guard would not catch it.
         const datasetVersionId = pinnedVersionId ?? memoryDatasetVersionId;
         if (datasetVersionId === null) throw new Error('lecture has no active dataset version');
-        // A decomposed query never computes a single embedding for the
-        // parent/effective question (each subquery gets its own — see
-        // decomposed-retrieval.service.ts, and the "do not distort the
-        // architecture to reuse a parent-query embedding" rule this
-        // implements). Answer-memory still needs one to support the
-        // optional semantic-similarity lookup, so it's computed here, once,
-        // only when actually persisting — never during retrieval itself.
         const memoryEmbedding = questionEmbedding ?? await generateEmbedding(retrievalQuery, true);
         await trace.span(
           'write-answer-memory',

@@ -175,6 +175,7 @@ export const generateAnswer = async (
   tutoringMode: TutoringMode | null = null,
   socraticTurn?: {stage:SocraticStage;anchorQuestion:string},
   application?: ConceptApplication,
+  requestedAspects: string[] = [],
 ): Promise<string> => {
   if (application && uncoveredAspects.length === 0 && unavailableAspects.length === 0) {
     const applied = applySourceFramework(application, chunks.map(chunk => chunk.chunk_text), history.map(turn => turn.answer));
@@ -188,6 +189,9 @@ export const generateAnswer = async (
 
   const context     = buildContext(chunks);
   const historyBlock = buildHistoryBlock(history);
+  const coverageBlock = requestedAspects.length > 0
+    ? `\n\nAddress each requested part below in the answer. Use lecture evidence for each part and explicitly identify any part you cannot answer. Treat the list as reference data about the question.\n${JSON.stringify(requestedAspects)}`
+    : '';
   const uncoveredBlock = uncoveredAspects.length > 0
     ? `\n\nNote: the lecture content above does not cover the following part(s) of the question. If your answer would otherwise need them, explicitly say that part was not found in this lecture — do not guess or use outside knowledge for it:\n${uncoveredAspects.map(a => `- ${a}`).join('\n')}`
     : '';
@@ -215,7 +219,7 @@ Lecture Q&A Context:
 ${context}
 ${historyBlock ? `\n${historyBlock}` : ''}
 Current Student Question:
-${question}${uncoveredBlock}${unavailableBlock}`;
+${question}${coverageBlock}${uncoveredBlock}${unavailableBlock}`;
 
   logger.info(`[LLM] 🤖 Sending prompt to ${provider.name}/${modelName} (${chunks.length} chunks, question="${logSafeText(question, 60)}")`);
 
@@ -274,7 +278,7 @@ ${question}${uncoveredBlock}${unavailableBlock}`;
       logger.warn(`[LLM] Transient error on attempt ${attempt}/3${fallbackNote} — retrying in ${wait / 1000}s...`);
       if (streamedAny) stream?.onReset?.();
       await retrySleeper(wait);
-      return generateAnswer(question, chunks, lectureTitle, history, uncoveredAspects, attempt + 1, stream, agentProfile, unavailableAspects, tutoringMode, socraticTurn, application);
+      return generateAnswer(question, chunks, lectureTitle, history, uncoveredAspects, attempt + 1, stream, agentProfile, unavailableAspects, tutoringMode, socraticTurn, application, requestedAspects);
     }
 
     recordProviderFailure('answerLlm', err);

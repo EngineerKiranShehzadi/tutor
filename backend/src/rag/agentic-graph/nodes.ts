@@ -71,9 +71,16 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
         s.retrieveAttempts,
       );
       const changed = retrievalQuery !== s.question;
+      const decomposition = s.retrieveAttempts === 0 && (s.route === 'FACT_QUESTION' || s.route === 'CONTEXTUAL_FOLLOW_UP')
+        ? await deps.decomposeQuery?.(retrievalQuery)
+        : undefined;
       return {
         retrievalQuery,
-        trace: [`transform: attempt=${s.retrieveAttempts} rewritten=${changed}`],
+        ...(decomposition?.mode === 'DECOMPOSED' ? { decomposition } : {}),
+        trace: [
+          `transform: attempt=${s.retrieveAttempts} rewritten=${changed}`,
+          ...(decomposition?.mode === 'DECOMPOSED' ? [`decompose: handing off ${decomposition.subqueries.length} subqueries`] : []),
+        ],
       };
     },
 

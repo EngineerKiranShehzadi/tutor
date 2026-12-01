@@ -14,6 +14,7 @@ import { Annotation } from '@langchain/langgraph';
 import type { QnaChunk } from '../../types';
 import type { ConversationTurn } from '../../services/chat/answer-generation.service';
 import type { LectureQueryRoute } from '../../services/chat/query-router.service';
+import type { SubqueryDecompositionResult } from '../query-processing/decomposition/subquery-decomposition.types';
 
 // The grade a retrieval pass earns from the Relevance Grader node. '' is the
 // pre-grade zero value (no grading has happened yet).
@@ -60,6 +61,7 @@ export const AgenticState = Annotation.Root({
   retrievalQuery: Annotation<string>({ reducer: replace,
     // Provide the default retrieval query value.
     default: () => '' }),
+  decomposition: Annotation<SubqueryDecompositionResult | null>({ reducer: replace, default: () => null }),
   // The retrieval texts to embed + fuse (Phase 2, HyDE + Multi-query). Always
   // includes the contextualized query; HyDE adds a hypothetical answer and
   // multi-query adds paraphrases. One element in the simplest case.

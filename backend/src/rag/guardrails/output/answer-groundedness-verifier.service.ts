@@ -62,12 +62,17 @@ function buildVerifierUserPrompt(params: VerifyAnswerParams): string {
     : '(none)';
 
   const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application)}` : '';
-  return `Question:\n${params.question}${applicationBlock}\n\nKnown unsupported aspects (must NOT be answered from the evidence):\n${uncoveredBlock}\n\nEvidence:\n${evidenceBlock}\n\nDraft answer:\n${params.draftAnswer}`;
+  const coverageBlock = params.requestedAspects?.length
+    ? `\n\nRequested parts: ${JSON.stringify(params.requestedAspects)}\nTemporarily unavailable parts: ${JSON.stringify(params.unavailableAspects ?? [])}`
+    : '';
+  return `Question:\n${params.question}${applicationBlock}${coverageBlock}\n\nKnown unsupported aspects (must NOT be answered from the evidence):\n${uncoveredBlock}\n\nEvidence:\n${evidenceBlock}\n\nDraft answer:\n${params.draftAnswer}`;
 }
 
 export interface VerifyAnswerParams {
   question: string;
   uncoveredAspects: string[];
+  requestedAspects?: string[];
+  unavailableAspects?: string[];
   // Clean text only — the same chunk_text actually supplied to the
   // generator, never raw QnaChunk rows (no ids, timestamps, or other
   // internal fields reach the verifier prompt).
@@ -109,7 +114,7 @@ async function verifyOnce(params: VerifyAnswerParams): Promise<VerifierOutcome> 
       () => provider.generate({
         model,
         userPrompt: buildVerifierUserPrompt(params),
-        systemPrompt: buildGroundednessSystemPrompt(Boolean(params.application)),
+        systemPrompt: buildGroundednessSystemPrompt(Boolean(params.application), Boolean(params.requestedAspects?.length)),
         temperature: env.LLM.ANSWER_VERIFICATION.TEMPERATURE,
         maxOutputTokens: env.LLM.ANSWER_VERIFICATION.MAX_OUTPUT_TOKENS,
         // The verdict is a small JSON object; with thinking on, Gemini can

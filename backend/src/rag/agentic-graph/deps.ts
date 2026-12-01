@@ -16,6 +16,7 @@
 import type { QnaChunk } from '../../types';
 import type { ConversationTurn } from '../../services/chat/answer-generation.service';
 import type { LectureQueryRoute } from '../../services/chat/query-router.service';
+import type { SubqueryDecompositionResult } from '../query-processing/decomposition/subquery-decomposition.types';
 
 export interface GenerateArgs {
   question: string;
@@ -61,6 +62,9 @@ export interface GraphDeps {
     history: ConversationTurn[],
     attempt: number,
   ) => Promise<string>;
+
+  // A confirmed multipart query is handed back for coverage-aware retrieval.
+  decomposeQuery?: (query: string) => Promise<SubqueryDecompositionResult>;
 
   // 2b. Query expansion (Phase 2, HyDE + Multi-query). Given the
   //     contextualized query, returns the set of texts to embed and fuse:

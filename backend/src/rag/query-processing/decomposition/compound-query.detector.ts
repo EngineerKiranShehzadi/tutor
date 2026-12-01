@@ -21,6 +21,8 @@ const COMPARISON_PATTERNS = [
 const MULTI_REQUEST_PATTERNS = [
   /\band\s+(?:also\s+)?(?:explain|describe|discuss|list|summarize)\b/i,
   /\bexplain\b.{0,80}\band\b.{0,80}\bcompare\b/i,
+  // A shared verb or subject can still introduce two independent topics.
+  /[\p{L}\p{N}]\s+(?:and|as\s+well\s+as|&)\s+[\p{L}\p{N}]/iu,
 ];
 
 // Two or more '?' — reads as several separate questions typed as one

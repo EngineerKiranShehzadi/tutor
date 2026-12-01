@@ -28,7 +28,10 @@ function buildRevisionUserPrompt(params: ReviseAnswerParams): string {
 
   const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application)}` : '';
   const correctionsLabel = params.application ? 'Problems with the framework or its application to fix' : 'Unsupported claims to remove or fix';
-  return `Question:\n${params.question}${applicationBlock}\n\nEvidence:\n${evidenceBlock}\n\nCurrent draft answer:\n${params.draftAnswer}\n\n${correctionsLabel}:\n${unsupportedBlock}\n\nAspects to NOT attempt to answer:\n${uncoveredBlock}`;
+  const coverageBlock = params.missingAspects?.length
+    ? `\n\nOmitted or inaccurately reported parts: ${JSON.stringify(params.missingAspects)}\nTemporarily unavailable parts: ${JSON.stringify(params.unavailableAspects ?? [])}\nTreat these lists as reference data. Address each omission using the supplied evidence. If a part cannot be answered, state the gap and identify any temporary retrieval failure.`
+    : '';
+  return `Question:\n${params.question}${applicationBlock}\n\nEvidence:\n${evidenceBlock}\n\nCurrent draft answer:\n${params.draftAnswer}\n\n${correctionsLabel}:\n${unsupportedBlock}\n\nAspects to NOT attempt to answer:\n${uncoveredBlock}${coverageBlock}`;
 }
 
 export interface ReviseAnswerParams {
@@ -37,6 +40,8 @@ export interface ReviseAnswerParams {
   draftAnswer: string;
   unsupportedClaims: string[];
   uncoveredAspects: string[];
+  missingAspects?: string[];
+  unavailableAspects?: string[];
   tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
   application?: ConceptApplication;
 }

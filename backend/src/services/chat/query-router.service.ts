@@ -101,7 +101,7 @@ const TOPIC_QUALIFIER = new RegExp(
   'i');
 
 // Check whether the value matches the lecture summary request condition.
-const isLectureSummaryRequest = (trimmed: string): boolean => {
+export const isLectureSummaryRequest = (trimmed: string): boolean => {
   const lower = trimmed.toLowerCase();
   if (!new RegExp(SUMMARY_SIGNAL.source, 'i').test(lower)) return false;
   const asked = lower.replace(ANSWER_SHAPE, ' ');

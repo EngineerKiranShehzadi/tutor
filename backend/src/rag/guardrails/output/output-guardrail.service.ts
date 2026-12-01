@@ -32,6 +32,7 @@ export interface OutputGuardrailParams {
   // generateAnswer's unavailableAspects. The verifier/revision treat them as
   // parts that must not be answered; the fallback names them honestly.
   unavailableAspects?: string[];
+  requestedAspects?: string[];
   // The exact chunk_text values supplied to the generator — not the whole
   // candidate pool, not raw QnaChunk rows.
   evidenceTexts: string[];
@@ -256,13 +257,15 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     });
   }
 
-  const firstPass = await verifyAnswerGroundedness({
+  const verificationEvidence = {
     question: params.question,
     uncoveredAspects: aspectsNotToAnswer(params),
     evidenceTexts: params.evidenceTexts,
-    draftAnswer: params.draftAnswer,
     application: params.application,
-  });
+    requestedAspects: params.requestedAspects,
+    unavailableAspects: params.unavailableAspects,
+  };
+  const firstPass = await verifyAnswerGroundedness({ ...verificationEvidence, draftAnswer: params.draftAnswer });
 
   if (!firstPass.ok) {
     if (env.ANSWER_VERIFICATION.FAIL_OPEN_ON_VERIFIER_ERROR && !params.application) {
@@ -327,6 +330,8 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
       ? [...verdict.unsupportedClaims, ...verdict.missingAspects]
       : verdict.unsupportedClaims,
     uncoveredAspects: aspectsNotToAnswer(params),
+    missingAspects: params.requestedAspects?.length ? verdict.missingAspects : undefined,
+    unavailableAspects: params.unavailableAspects,
     tutoringMode: params.tutoringMode,
     application: params.application,
   });
@@ -341,13 +346,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
   }
 
   // Never assume the revision succeeded — verify it exactly once more.
-  const finalPass = await verifyAnswerGroundedness({
-    question: params.question,
-    uncoveredAspects: aspectsNotToAnswer(params),
-    evidenceTexts: params.evidenceTexts,
-    draftAnswer: revision.revisedAnswer,
-    application: params.application,
-  });
+  const finalPass = await verifyAnswerGroundedness({ ...verificationEvidence, draftAnswer: revision.revisedAnswer });
 
   if (!finalPass.ok) {
     logger.warn(`[OUTPUT-GUARDRAIL] ⚠️  Final verification failed (${finalPass.failureReason}) — failing closed, answer not served`);

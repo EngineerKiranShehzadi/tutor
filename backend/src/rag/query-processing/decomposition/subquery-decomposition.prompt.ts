@@ -10,6 +10,7 @@ Decide whether the student's question contains multiple genuinely independent in
 
 Rules:
 - Choose DECOMPOSE only when separate retrieval would meaningfully improve coverage — e.g. comparing two distinct concepts, or several clearly separate questions bundled into one message.
+- Separate independent topics that share a subject or a request verb, such as a lecturer's publications and student supervision. Include the shared subject in each retrieval query.
 - Choose DIRECT for a single concept, even one with multiple simple aspects (e.g. "advantages and disadvantages of X" is usually still one retrieval need about X). Do not split simple aspects of one concept.
 - Never answer the student's question.
 - Never introduce facts, concepts, or scope not present in the student's own wording.
