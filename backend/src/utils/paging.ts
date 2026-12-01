@@ -14,6 +14,7 @@ export const likePattern = (search: string): string => `%${search.replace(/[\\%_
 // time: at most ADMIN_PAGE_MAX rows.
 export const ADMIN_PAGE_MAX = 100;
 export const ADMIN_PAGE_DEFAULT = 25;
+export const ADMIN_EXPORT_MAX = 20_000;
 
 // Build the page args value.
 export const pageArgs = (f: { limit?: number | null; offset?: number | null; search?: string | null }) => ({
