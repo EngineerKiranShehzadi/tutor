@@ -6,7 +6,7 @@ import { sendPasswordChangedEmail } from './email.service';
 import { logger } from '../utils/logger';
 import { notifyRoleGranted } from './admin-invite.service';
 import { revokeOtherSessions } from './auth.service';
-import { pageArgs, likePattern } from '../utils/paging';
+import { ADMIN_EXPORT_MAX, pageArgs, likePattern } from '../utils/paging';
 
 // One page of users (both roles), with server-side search over name/e-mail and
 // an optional role filter — never the whole table of e-mail addresses (AD6).
@@ -23,13 +23,20 @@ const SORTS: Record<string, string> = {
   JOINED_ASC:  'created_at ASC, id',
 };
 
-// Read the all users.
-export const getAllUsers = async (
-  f: { limit?: number | null; offset?: number | null; search?: string | null;
-       role?: string | null; sort?: string | null } = {}
-) => {
-  const { limit, offset, search } = pageArgs(f);
-  const orderBy = SORTS[f.sort ?? ''] ?? SORTS.JOINED_DESC;
+interface UserFilter {
+  limit?: number | null;
+  offset?: number | null;
+  search?: string | null;
+  role?: string | null;
+  sort?: string | null;
+}
+
+const readUsers = async (f: UserFilter, exporting: boolean) => {
+  const paging = pageArgs(f);
+  const { search } = paging;
+  const limit = exporting ? ADMIN_EXPORT_MAX : paging.limit;
+  const offset = exporting ? 0 : paging.offset;
+  const orderBy = f.sort === 'JOINED_ASC' ? SORTS.JOINED_ASC : SORTS.JOINED_DESC;
   const where: string[] = [];
   const params: unknown[] = [];
   if (search) {
@@ -41,20 +48,20 @@ export const getAllUsers = async (
     where.push(`role = $${params.length}`);
   }
   const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const [{ rows }, { rows: cnt }, { rows: summary }] = await Promise.all([
+  const [{ rows }, count, summary] = await Promise.all([
     query<{ id: string; name: string; email: string; role: string; is_verified: boolean; created_at: Date }>(
       `SELECT id, name, email, role, is_verified, created_at FROM users ${whereSql}
        ORDER BY ${orderBy}
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     ),
-    query<{ n: string }>(`SELECT COUNT(*) AS n FROM users ${whereSql}`, params),
-    query<{ total: string; students: string; admins: string }>(
+    exporting ? null : query<{ n: string }>(`SELECT COUNT(*) AS n FROM users ${whereSql}`, params),
+    exporting ? null : query<{ total: string; students: string; admins: string }>(
       `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE role = 'STUDENT') AS students, COUNT(*) FILTER (WHERE role = 'ADMIN') AS admins FROM users`
     ),
   ]);
-  const total = Number(cnt[0]?.n ?? 0);
-  logger.info(`[USER] allUsers: ${rows.length} of ${total} (offset ${offset}${search ? ', search' : ''}${f.role ? `, ${f.role}` : ''})`);
+  const total = Number(count?.rows[0]?.n ?? rows.length);
+  logger.info(`[USER] ${exporting ? 'usersExport' : 'allUsers'}: ${rows.length} of ${total} (offset ${offset}${search ? ', search' : ''}${f.role ? `, ${f.role}` : ''})`);
   return {
     items: rows.map(r => ({
       id:         r.id,
@@ -66,11 +73,15 @@ export const getAllUsers = async (
     })),
     total,
     hasMore: offset + rows.length < total,
-    totalUsers:   Number(summary[0]?.total ?? 0),
-    studentCount: Number(summary[0]?.students ?? 0),
-    adminCount:   Number(summary[0]?.admins ?? 0),
+    totalUsers:   Number(summary?.rows[0]?.total ?? 0),
+    studentCount: Number(summary?.rows[0]?.students ?? 0),
+    adminCount:   Number(summary?.rows[0]?.admins ?? 0),
   };
 };
+
+export const getAllUsers = (f: UserFilter = {}) => readUsers(f, false);
+
+export const getUsersExport = async (f: UserFilter) => (await readUsers(f, true)).items;
 
 /**
  * Refuse a change that would leave the system with no administrator.
