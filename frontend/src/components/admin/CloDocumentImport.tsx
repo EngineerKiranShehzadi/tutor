@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import api from '@/lib/api';
 type Lecture = {
   id: number;
@@ -17,6 +17,10 @@ type Preview = {
 };
 const field =
   'w-full rounded-control border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-label text-[var(--text)]';
+const uploadAction =
+  'inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-5 py-2.5 bg-[var(--accent)] text-white rounded-control text-label font-semibold hover:bg-[var(--accent-deep)] transition-colors';
+const extensions = ['.pdf', '.docx'];
+
 // Render the CLO document import.
 export function CloDocumentImport({
   courseId,
@@ -25,11 +29,36 @@ export function CloDocumentImport({
   courseId: number | null;
   onApproved: () => Promise<unknown>;
 }) {
+  const picker = useRef<HTMLInputElement>(null);
+  const analysis = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [approving, setApproving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+
+  useEffect(() => () => analysis.current?.abort(), []);
+
+  function selectFile(event: ChangeEvent<HTMLInputElement>) {
+    const selected = event.target.files?.[0];
+    event.target.value = '';
+    if (!selected) return;
+
+    analysis.current?.abort();
+    analysis.current = null;
+    setAnalyzing(false);
+    setPreview(null);
+    setNotice('');
+    if (!selected.size || !extensions.some(extension => selected.name.toLowerCase().endsWith(extension))) {
+      setFile(null);
+      setError('Choose a non-empty PDF or DOCX file.');
+      return;
+    }
+    setFile(selected);
+    setError('');
+  }
+
   // Update the CLO document import data.
   const update = (index: number, changes: Partial<Outcome>) =>
     setPreview((p) =>
@@ -37,45 +66,55 @@ export function CloDocumentImport({
     );
   // Load the extract result.
   async function extract() {
-    if (!file || courseId === null) return;
-    setBusy(true);
+    if (!file || courseId === null || analysis.current || approving) return;
+    const request = new AbortController();
+    analysis.current = request;
+    setAnalyzing(true);
     setError('');
     setNotice('');
-    setPreview(null);
     try {
       const data = new FormData();
       data.append('file', file);
       const response = await api.post<{
         data: Preview;
-      }>(`/clo-documents/preview/${courseId}`, data, { headers: { 'Content-Type': 'multipart/form-data' } });
-      setPreview(response.data.data);
+      }>(`/clo-documents/preview/${courseId}`, data, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        signal: request.signal,
+      });
+      if (!request.signal.aborted) setPreview(response.data.data);
     } catch (e: any) {
-      setError(e?.response?.data?.message ?? e?.message ?? 'Could not read CLO document.');
+      if (!request.signal.aborted) {
+        setError(e?.response?.data?.message ?? e?.message ?? 'Could not read CLO document.');
+      }
     } finally {
-      setBusy(false);
+      if (!request.signal.aborted) {
+        analysis.current = null;
+        setAnalyzing(false);
+      }
     }
   }
   // Load the approve result.
   async function approve() {
-    if (!preview || courseId === null || busy) return;
+    if (!preview || courseId === null || approving) return;
     if (
       !window.confirm(
         'Approve these CLO definitions and selected lecture mappings? Existing CLO performance will not be deleted.',
       )
     )
       return;
-    setBusy(true);
+    setApproving(true);
     setError('');
     setNotice('');
     try {
       await api.post(`/clo-documents/approve/${courseId}`, { outcomes: preview.outcomes });
       await onApproved();
-      setNotice('CLO definitions and lecture mappings approved. Future quizzes can use approved CLO scope.');
+      setFile(current => current === file ? null : current);
       setPreview(null);
+      setNotice('CLO definitions and lecture mappings approved. Future quizzes can use approved CLO scope.');
     } catch (e: any) {
       setError(e?.response?.data?.message ?? e?.message ?? 'Could not approve CLO mappings.');
     } finally {
-      setBusy(false);
+      setApproving(false);
     }
   }
   return (
@@ -86,28 +125,29 @@ export function CloDocumentImport({
         material. Review and approve before use in quiz generation; uploaded content is not used as answer
         evidence.
       </p>
-      <div className="flex flex-wrap gap-3 items-center">
-        <input
-          aria-label="CLO document"
-          className="text-label"
-          type="file"
-          accept=".pdf,.docx"
-          disabled={busy || courseId === null}
-          onChange={(e) => {
-            setFile(e.target.files?.[0] ?? null);
-            setPreview(null);
-            setNotice('');
-          }}
-        />
-        <button
-          type="button"
-          disabled={!file || courseId === null || busy}
-          onClick={() => void extract()}
-          className="rounded-control bg-[var(--accent)] text-white font-semibold px-4 py-2 text-label disabled:opacity-50"
-        >
-          {busy ? 'Processing…' : 'Analyze document'}
-        </button>
-      </div>
+      {courseId !== null && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+          <input ref={picker} aria-label="CLO document" type="file" accept={extensions.join(',')}
+            className="hidden" onChange={selectFile} />
+          <div className="flex min-w-0 max-w-full items-center gap-3">
+            <button type="button" onClick={() => picker.current?.click()} className={`${uploadAction} shadow-sm`}>
+              <i aria-hidden="true" className="fas fa-cloud-arrow-up" /> Choose File
+            </button>
+            {file && <span className="min-w-0 break-all font-mono text-label text-[var(--muted)]">{file.name}</span>}
+          </div>
+          {file && !analyzing && !preview && !approving && (
+            <button type="button" onClick={() => void extract()} className={`${uploadAction} ml-auto`}>
+              <i aria-hidden="true" className="fas fa-magnifying-glass" /> Analyze Document
+            </button>
+          )}
+          {(analyzing || approving) && (
+            <p role="status" className="ml-auto flex items-center gap-2 text-label text-[var(--muted)]">
+              <span aria-hidden="true" className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-[var(--accent)] border-t-transparent" />
+              {analyzing ? 'Analyzing document…' : 'Approving CLOs and mappings…'}
+            </p>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="mt-3 text-label text-red-700">
           {error}
@@ -183,7 +223,7 @@ export function CloDocumentImport({
           <div className="flex gap-3 mt-4">
             <button
               type="button"
-              disabled={busy}
+              disabled={approving}
               onClick={() => void approve()}
               className="rounded-control bg-[var(--accent)] px-4 py-2 text-white text-label font-semibold disabled:opacity-50"
             >
@@ -191,7 +231,7 @@ export function CloDocumentImport({
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={approving}
               onClick={() => setPreview(null)}
               className="rounded-control border border-[var(--border)] px-4 py-2 text-label"
             >
