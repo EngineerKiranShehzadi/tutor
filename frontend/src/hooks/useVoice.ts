@@ -31,6 +31,7 @@ interface UseVoiceProps {
   enabled: boolean;
 }
 
+// Provide voice for the calling component.
 export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
   const [status,      setStatus]      = useState<VoiceStatus>('idle');
   const [interimText, setInterimText] = useState('');
@@ -53,10 +54,12 @@ export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
     });
   }, []);
 
+  // Clear the silence.
   const clearSilence = () => {
     if (silenceTimerRef.current) { clearTimeout(silenceTimerRef.current); silenceTimerRef.current = null; }
   };
 
+  // Stop the listening.
   const stopListening = useCallback((deliver = false) => {
     clearSilence();
     const heard = finalRef.current.trim();
@@ -69,6 +72,7 @@ export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
     if (deliver && heard) onTranscriptReadyRef.current(heard);
   }, []);
 
+  // Start the listening.
   const startListening = useCallback(() => {
     if (!isSupported.stt) return;
     // Cancel any ongoing speech first
@@ -128,6 +132,7 @@ export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
     rec.start();
   }, [isSupported.stt, stopListening]);
 
+  // Start speech playback for the answer.
   const speak = useCallback((text: string) => {
     if (!isSupported.tts) return;
     window.speechSynthesis.cancel();
@@ -135,10 +140,12 @@ export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
     const clean = stripHtml(text).trim();
     if (!clean) return;
 
+    // Run the speak action.
     const doSpeak = () => {
       const voice  = getBestVoice();
       const chunks = toChunks(clean);
 
+      // Speak the at.
       const speakAt = (idx: number) => {
         if (idx >= chunks.length) { setStatus('idle'); return; }
         const { text, pause } = chunks[idx];
@@ -164,11 +171,13 @@ export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
     }
   }, [isSupported.tts]);
 
+  // Stop the speaking.
   const stopSpeaking = useCallback(() => {
     window.speechSynthesis?.cancel();
     setStatus('idle');
   }, []);
 
+  // Toggle the listening.
   const toggleListening = useCallback(() => {
     // deliver = true: pressing stop means "I have finished saying it", so the
     // sentence goes into the box straight away instead of waiting on, or being
@@ -196,6 +205,7 @@ export const useVoice = ({ onTranscriptReady, enabled }: UseVoiceProps) => {
     interimText,
     isSupported,
     error,
+    // Clear the error.
     clearError: () => setError(null),
     isListening:     status === 'listening',
     isSpeaking:      status === 'speaking',

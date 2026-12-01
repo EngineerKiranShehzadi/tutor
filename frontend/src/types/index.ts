@@ -7,6 +7,7 @@ export interface User {
   id:          string;
   name:        string;
   email:       string;
+  admin_username?: string | null;
   role:        UserRole;
   avatar_url?: string | null;
   created_at?: string;

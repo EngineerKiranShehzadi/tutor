@@ -9,6 +9,7 @@ import { MessageBubble }  from '@/components/chat/MessageBubble';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 import { ChatInput }       from '@/components/chat/ChatInput';
 import { ChatSidebar }     from '@/components/chat/ChatSidebar';
+import { LectureVideoPlayer, type LectureVideoHandle } from '@/components/chat/LectureVideoPlayer';
 import { useChat }         from '@/hooks/useChat';
 import { useAvatarSpeech } from '@/hooks/useAvatarSpeech';
 import { TeacherAvatarPanel } from '@/components/avatar/TeacherAvatarPanel';
@@ -27,11 +28,13 @@ import { useRouter }       from 'next/navigation';
  * the two are compared and only the words decide.
  */
 const wordsOnly = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+// Build the same as title value.
 const sameAsTitle = (description: string, title: string) =>
   wordsOnly(description) === wordsOnly(title);
 
 interface Props { params: { id: string } }
 
+// Render the lecture page.
 export default function LecturePage({ params }: Props) {
   const router    = useRouter();
   const lectureId = parseInt(params.id, 10);
@@ -59,6 +62,7 @@ export default function LecturePage({ params }: Props) {
   const [avatarVisible, setAvatarVisible] = useState(true);
   const [avatarError, setAvatarError]     = useState(false);
   const avatarSpeaksRef = useRef(false);
+  const playerRef = useRef<LectureVideoHandle>(null);
   avatarSpeaksRef.current = avatarVisible && speech.supported;
 
   useEffect(() => {
@@ -70,6 +74,7 @@ export default function LecturePage({ params }: Props) {
     lectureId,
     agentName,
     {
+      getPausedPlayback: () => playerRef.current?.getPausedPlayback(),
       // Returning true tells useChat the avatar speaks this answer, so the
       // built-in auto-speak is skipped (never two voices).
       //
@@ -93,6 +98,7 @@ export default function LecturePage({ params }: Props) {
         speech.speak(answer);
         return true;
       },
+      // Handle the answer error event.
       onAnswerError: () => { speech.stop(); setAvatarError(true); },
     }
   );
@@ -151,6 +157,7 @@ export default function LecturePage({ params }: Props) {
     hasError:          avatarError,
   });
 
+  // Toggle the avatar.
   const toggleAvatar = (visible: boolean) => {
     setAvatarVisible(visible);
     if (!visible) speech.stop();
@@ -196,12 +203,7 @@ export default function LecturePage({ params }: Props) {
           {/* Player */}
           <div className="relative w-full aspect-video rounded-card overflow-hidden bg-black shadow-md">
             {lecture.youtubeVideoId ? (
-              <iframe
-                src={`https://www.youtube.com/embed/${lecture.youtubeVideoId}?rel=0&modestbranding=1`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="w-full h-full border-0"
-              />
+              <LectureVideoPlayer ref={playerRef} videoId={lecture.youtubeVideoId} />
             ) : (
               <div className="w-full h-full flex items-center justify-center text-white">
                 <i className="fas fa-video-slash text-4xl" />

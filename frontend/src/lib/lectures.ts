@@ -58,6 +58,7 @@ export const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   FAILED:           { label: 'Failed',      color: 'bg-red-50 text-red-700' },
 };
 
+// Build the status badge value.
 export const statusBadge = (status?: string | null) =>
   STATUS_BADGE[status ?? ''] ?? STATUS_BADGE.NO_DATASET;
 

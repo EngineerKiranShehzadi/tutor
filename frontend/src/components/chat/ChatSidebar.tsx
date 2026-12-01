@@ -8,6 +8,7 @@ import {
 } from '@/graphql/chat.mutations';
 import { cn } from '@/lib/cn';
 
+// Render the pinned key.
 const PINNED_KEY = (lectureId: number) => `askaitutor_pinned_sessions_${lectureId}`;
 
 export interface Session {
@@ -32,13 +33,16 @@ interface MenuState { id: number; top: number; right: number }
  */
 const COLLAPSED_KEY = 'askaitutor:chat-groups:collapsed';
 
+// Build the days since value.
 function daysSince(dateStr: string): number {
   const then = new Date(dateStr);
   if (Number.isNaN(then.getTime())) return Number.MAX_SAFE_INTEGER;
+  // Start the of day.
   const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   return Math.round((startOfDay(new Date()) - startOfDay(then)) / 86400000);
 }
 
+// Build the time ago value.
 function timeAgo(dateStr: string): string {
   const d    = new Date(dateStr);
   const now  = new Date();
@@ -55,6 +59,7 @@ function timeAgo(dateStr: string): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+// Return the session label.
 function sessionLabel(s: Session): string {
   if (s.title !== 'New Chat') return s.title;
   return s.firstQuestion ?? s.title;
@@ -69,6 +74,7 @@ interface Props {
   onClose:          () => void;
 }
 
+// Render the chat sidebar.
 export const ChatSidebar = ({
   lectureId, activeSessionId, refreshKey, onNewChat, onSelectSession, onClose,
 }: Props) => {
@@ -115,11 +121,13 @@ export const ChatSidebar = ({
   // Close menu on outside click
   useEffect(() => {
     if (!menu) return;
+    // Close the current view or connection.
     const close = () => setMenu(null);
     window.addEventListener('click', close);
     return () => window.removeEventListener('click', close);
   }, [menu]);
 
+  // Handle the open menu.
   const handleOpenMenu = useCallback((e: React.MouseEvent<HTMLButtonElement>, id: number) => {
     // stopPropagation keeps the outside-click listener from firing for this
     // same click, which is why pressing the button twice used to leave the
@@ -133,6 +141,7 @@ export const ChatSidebar = ({
     );
   }, []);
 
+  // Start the rename.
   const startRename = (id: number) => {
     const current = sessions.find(s => s.id === id);
     setRenameValue(sessionLabel(current ?? { id, title: 'New Chat', messageCount: 0, firstQuestion: null, createdAt: '', updatedAt: '' }));
@@ -140,6 +149,7 @@ export const ChatSidebar = ({
     setMenu(null);
   };
 
+  // Handle the rename commit.
   const handleRenameCommit = async (id: number) => {
     const title = renameValue.trim();
     if (!title) { setRenamingId(null); return; }
@@ -154,6 +164,7 @@ export const ChatSidebar = ({
     }
   };
 
+  // Handle the delete.
   const handleDelete = async (id: number) => {
     const snapshot = [...sessions];
     setSessions(prev => prev.filter(s => s.id !== id));
@@ -174,6 +185,7 @@ export const ChatSidebar = ({
     } catch { /* ignore */ }
   }, [pinnedIds, lectureId]);
 
+  // Handle the pin.
   const handlePin = useCallback((id: number) => {
     setPinnedIds(prev => {
       const next = new Set(prev);
@@ -208,6 +220,7 @@ export const ChatSidebar = ({
     } catch { /* storage unavailable, or stored value is not usable */ }
   }, []);
 
+  // Toggle the group.
   const toggleGroup = (label: string) => {
     setCollapsed(prev => {
       const next = new Set(prev);
@@ -240,6 +253,7 @@ export const ChatSidebar = ({
     { label: 'Older',            items: inRange(30, Number.MAX_SAFE_INTEGER) },
   ].filter(g => g.items.length > 0);
 
+  // Render the session.
   const renderSession = (s: Session) => {
     const isActive   = s.id === activeSessionId;
     const label      = sessionLabel(s);

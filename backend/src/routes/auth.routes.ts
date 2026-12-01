@@ -7,6 +7,8 @@ import * as C from '../controllers/auth.controller';
 const router = Router();
 
 router.post('/login',             authLimiter, C.loginValidators,           validate, C.login);
+router.post('/student-login',     authLimiter, C.loginValidators,           validate, C.studentLogin);
+router.post('/admin-login',       authLimiter, C.adminLoginValidators,      validate, C.adminLogin);
 router.post('/resend-login-otp',  authLimiter, C.resendLoginOtpValidators,   validate, C.resendLoginOtp);
 router.post('/refresh-token',                                               C.refreshToken);
 router.post('/logout',                                                      C.logout);

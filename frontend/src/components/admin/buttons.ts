@@ -68,6 +68,7 @@ export const filterOff = `${filterBase} bg-[var(--accent-soft)] text-[var(--acce
 // text and leaves the arrow on the border. pr-9 is the room the drawn arrow
 // needs; globals.css decides how far in it sits.
 const filterSelectBase = 'select-arrow h-9 rounded-control pl-3 pr-9 text-caption font-semibold transition-colors cursor-pointer border-0 focus:outline-none focus:ring-2 focus:ring-[var(--accent-dim)]';
+// Filter the select.
 export const filterSelect = (active: boolean): string => (active
   ? `${filterSelectBase} bg-[var(--accent-soft)] text-[var(--accent)] hover:bg-[#dde6f0]`
   : `${filterSelectBase} bg-[var(--card)] text-[var(--text)] hover:bg-[var(--surface)]`);

@@ -26,9 +26,9 @@ const READ = `
 const {env}=require('../config/env');
 const {resolveEmbeddingProvider}=require('../embedding/embedding-provider.resolver');
 const {resolveRerankProvider}=require('../rerank/rerank-provider.resolver');
-const e=require('../services/embedding.service');
-const r=require('../services/rerank.service');
-const v=require('../services/vector-search.service');
+const e=require('../services/retrieval/embedding.service');
+const r=require('../services/retrieval/rerank.service');
+const v=require('../services/retrieval/vector-search.service');
 console.log(JSON.stringify({
   ep:resolveEmbeddingProvider(env.RETRIEVAL.EMBEDDING_PROVIDER).name,
   rp:resolveRerankProvider(env.RETRIEVAL.RERANK_PROVIDER).name,
@@ -48,8 +48,8 @@ async function main() {
   const { resolveEmbeddingProvider } = await import('../embedding/embedding-provider.resolver');
   const { resolveRerankProvider } = await import('../rerank/rerank-provider.resolver');
   const { EmbeddingUnavailableError } = await import('../embedding/embedding-errors');
-  const emb = await import('../services/embedding.service');
-  const rr = await import('../services/rerank.service');
+  const emb = await import('../services/retrieval/embedding.service');
+  const rr = await import('../services/retrieval/rerank.service');
 
   const realFetch = globalThis.fetch;
   const stub = (fn: (url: string, init?: { body?: string }) => Response | Promise<Response>) => {
@@ -91,7 +91,7 @@ async function main() {
       && blank.sim === 0.55 && blank.min === 0.5;
   } });
   cases.push({ label: 'dedupeAndSelect default floor follows RERANK_MIN_SCORE', run: () => {
-    const code = `const r=require('../services/rerank.service');
+    const code = `const r=require('../services/retrieval/rerank.service');
       const c=(id,s)=>({id,answer:'a'+id,chunk_index:0,rerankScore:s});
       console.log(JSON.stringify(r.dedupeAndSelect([c(1,0.9),c(2,0.4),c(3,0.2)],5).selected.map(x=>x.id)));`;
     return childJson(code, { RERANK_MIN_SCORE: '0.3' }).out === '[1,2]' && childJson(code, {}).out === '[1]';

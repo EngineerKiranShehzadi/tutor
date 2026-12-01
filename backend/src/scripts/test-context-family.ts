@@ -1,5 +1,5 @@
 import assert from 'assert/strict';
-import {contextFamilyKey,boundedNewNeighbors} from '../services/context-family.service';
+import {contextFamilyKey,boundedNewNeighbors} from '../services/retrieval/context-family.service';
 
 assert.equal(contextFamilyKey({question:'What is a prompt?',start_time:'lesson.docx | Slide 4'}),
  'lesson.docx | Slide 4|Q:what is a prompt?');

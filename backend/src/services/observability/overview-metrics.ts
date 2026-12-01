@@ -58,6 +58,7 @@
 import { OBSERVABILITY_SCHEMA_VERSION } from '../../observability/types';
 import type { FallbackBreakdown, MemoryMetrics, MetricResult, TraceSummary, ZeroRetrievalMetric } from './types';
 
+// Build the coverage fields value.
 function coverageFields(eligible: number, incomplete: number): { eligibleSampleSize: number; incompleteSampleSize: number; partial: boolean; coveragePercent: number } {
   const total = eligible + incomplete;
   return {
@@ -132,6 +133,7 @@ export function computeMemoryMetrics(summaries: TraceSummary[], sampled: boolean
   // Every enriched trace lacked memoryResult entirely — we have zero real
   // signal, not a real zero. Report unavailable rather than a fake "0 hits".
   if (eligible === 0 && missing > 0) {
+    // Return the state used when the service is unavailable.
     const unavailable = (): MetricResult<number> => ({
       value: null, available: false, sampled, sampleSize, ...coverage, unavailableReason: NO_COMPATIBLE_MEMORY_TELEMETRY,
     });
@@ -192,6 +194,7 @@ export function classifyRetrievalCoverage(
 const NO_COMPATIBLE_RETRIEVAL_TELEMETRY =
   'No traces with compatible retrieval telemetry were found — older traces missing candidateCount were excluded, not counted as non-retrieval routes.';
 
+// Compute the zero retrieval metric.
 export function computeZeroRetrievalMetric(summaries: TraceSummary[], sampled: boolean, sampleSize: number): ZeroRetrievalMetric {
   let attempted = 0, zero = 0, incomplete = 0;
   for (const s of summaries) {
@@ -235,6 +238,7 @@ const EMPTY_CHUNKS_FALLBACK = new Set(['ALL_CANDIDATES_BELOW_RERANK_FLOOR']);
 const ERROR_RECOVERY_FALLBACK = new Set(['EMBEDDING_FAILURE', 'VECTOR_SEARCH_FAILURE', 'RERANKER_FAILURE']);
 const LECTURE_UNAVAILABLE_FALLBACK = new Set(['EMPTY_LECTURE', 'SUMMARY_CONTENT_EMPTY']);
 
+// Classify the fallback reason.
 export function classifyFallbackReason(reason: string | null): keyof FallbackBreakdown | null {
   if (reason === null) return null;
   if (RETRIEVAL_FALLBACK.has(reason)) return 'retrieval';
@@ -256,6 +260,7 @@ export function classifyFallbackEligibility(schemaVersion: string | null): 'ELIG
 
 const NO_COMPATIBLE_FALLBACK_TELEMETRY = 'No traces with compatible fallback telemetry were found';
 
+// Compute the fallback metrics.
 export function computeFallbackMetrics(
   summaries: TraceSummary[],
   sampled: boolean,

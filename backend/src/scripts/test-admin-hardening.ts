@@ -23,9 +23,9 @@ import { join } from 'path';
 import pool, { query } from '../config/database';
 import { env } from '../config/env';
 import { assertSafeXlsx } from '../utils/xlsx-guard';
-import { parseExcel } from '../services/chunk.service';
-import { findPossibleDuplicates } from '../services/dataset-plan';
-import { enforceAskQuota, AskQuotaExceededError, resetAskQuotaForTests, askQuotaTrackedUsers } from '../services/ask-quota.service';
+import { parseExcel } from '../services/datasets/chunk.service';
+import { findPossibleDuplicates } from '../services/datasets/dataset-plan';
+import { enforceAskQuota, AskQuotaExceededError, resetAskQuotaForTests, askQuotaTrackedUsers } from '../services/chat/ask-quota.service';
 import { chatResolvers } from '../graphql/resolvers/chat.resolver';
 import chatRoutes from '../routes/chat.routes';
 import { generateAccessToken } from '../utils/jwt';
@@ -40,8 +40,8 @@ import { makeExecutableSchema } from '@graphql-tools/schema';
 import { ApolloServer } from '@apollo/server';
 import { applyMigrations } from './db-setup';
 import { getRecentQuestions, getRecentQuestionsPage, getContentGaps, CONTENT_GAPS_QUESTIONS_PER_LECTURE, getMyStats,
-  getLectureChunks, getLectureAgentDetails, getRegisteredStudents, getStudentJourney } from '../services/analytics.service';
-import { getAllUsers } from '../services/user.service';
+  getLectureChunks, getLectureAgentDetails, getRegisteredStudents, getStudentJourney } from '../services/analytics/analytics.service';
+import { getAllUsers } from '../services/accounts/user.service';
 import { analyticsResolvers } from '../graphql/resolvers/analytics.resolver';
 import { queryLimitsRule } from '../graphql/query-limits';
 import { typeDefs } from '../graphql/typeDefs';
@@ -50,6 +50,7 @@ import { learningOutcomeTypeDefs } from '../graphql/learning-outcome.schema';
 import { facultyLearningGapTypeDefs } from '../graphql/faculty-learning-gap.schema';
 import { revisionPlanTypeDefs } from '../graphql/revision-plan.schema';
 import { ragBenchmarkTypeDefs } from '../graphql/rag-benchmark.schema';
+import { goldenCaseTypeDefs } from '../graphql/golden-case.schema';
 import { learningEffectivenessTypeDefs } from '../graphql/learning-effectiveness.schema';
 import { misconceptionTypeDefs } from '../graphql/misconception.schema';
 import datasetRoutes from '../routes/dataset.routes';
@@ -61,11 +62,11 @@ import { rateLimitStore } from '../graphql/resolvers/auth.resolver';
 import { ExpiringMap } from '../utils/expiring-map';
 import { globalLimiter, userLimiter } from '../middleware/rateLimiter';
 import { startMaintenanceScheduler, stopMaintenanceScheduler, maintenanceSchedulerState, runRetention } from '../observability/maintenance.scheduler';
-import { finishDatasetVersion, rollbackDataset, failDatasetVersion, reconcileLectureStatuses, resumePendingVersions } from '../services/dataset-version.service';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
+import { finishDatasetVersion, rollbackDataset, failDatasetVersion, reconcileLectureStatuses, resumePendingVersions } from '../services/datasets/dataset-version.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
 import observabilityRoutes from '../routes/observability.routes';
 import { resolveLlmProvider } from '../llm/llm-provider.resolver';
-import { generateAnswer, setAnswerRetrySleeperForTests } from '../services/answer-generation.service';
+import { generateAnswer, setAnswerRetrySleeperForTests } from '../services/chat/answer-generation.service';
 import { STAGE_SPAN_KIND, OpenInferenceSpanKind } from '../observability/otel-semconv';
 import { OUTPUT_GUARDRAIL_REASONS } from '../rag/guardrails/output/answer-verification.types';
 
@@ -457,7 +458,7 @@ const run = async () => {
   {
     const completeTypeDefs = [typeDefs, practiceQuizRetakeTypeDefs, learningOutcomeTypeDefs,
       misconceptionTypeDefs, facultyLearningGapTypeDefs, revisionPlanTypeDefs,
-      ragBenchmarkTypeDefs, learningEffectivenessTypeDefs];
+      ragBenchmarkTypeDefs, goldenCaseTypeDefs, learningEffectivenessTypeDefs];
     const schema = makeExecutableSchema({ typeDefs: completeTypeDefs });
     const rule = queryLimitsRule({ maxDepth: env.GRAPHQL.MAX_DEPTH, maxFields: env.GRAPHQL.MAX_FIELDS });
     const errs = (q: string) => validate(schema, parse(q), [...specifiedRules, rule]).map(e => e.message);
@@ -942,7 +943,7 @@ const run = async () => {
   // ── AD7: the S3 pointer is written only for an accepted build ────────
   {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const s3 = require('../services/s3-storage.service') as { isS3Configured: () => boolean; uploadRawDataset: (...a: unknown[]) => Promise<{ bucket: string; key: string }> };
+    const s3 = require('../services/datasets/s3-storage.service') as { isS3Configured: () => boolean; uploadRawDataset: (...a: unknown[]) => Promise<{ bucket: string; key: string }> };
     const realS3 = { cfg: s3.isS3Configured, up: s3.uploadRawDataset };
     const uploads: string[] = [];
     s3.isS3Configured = () => true;
@@ -1276,7 +1277,7 @@ const run = async () => {
   // ── AD-N4/AD-N5: upload reports the real version status; a server fault is a 500 ──
   {
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const s3 = require('../services/s3-storage.service') as { isS3Configured: () => boolean; uploadRawDataset: (...a: unknown[]) => Promise<{ bucket: string; key: string }> };
+    const s3 = require('../services/datasets/s3-storage.service') as { isS3Configured: () => boolean; uploadRawDataset: (...a: unknown[]) => Promise<{ bucket: string; key: string }> };
     const realS3 = { cfg: s3.isS3Configured, up: s3.uploadRawDataset };
     const RAW = 'getaddrinfo ENOTFOUND askai-raw.s3.internal while archiving';
     let s3Fails = false;
@@ -1745,7 +1746,7 @@ const run = async () => {
       missingStages.length === 0, `missing=[${missingStages.join(', ')}]`);
     // ...and every label belongs to a span the pipeline really opens: no dead keys,
     // and the two stages that had a label but no span (so no latency) now have one.
-    const chatSrc = readFileSync(join(__dirname, '../services/chat.service.ts'), 'utf8');
+    const chatSrc = readFileSync(join(__dirname, '../services/chat/chat.service.ts'), 'utf8');
     const deadLabels = Object.keys(labels.STAGE_LABELS).filter(k => !Object.prototype.hasOwnProperty.call(STAGE_SPAN_KIND, k));
     check('X3-2. No stage label without a span (validate-request, llm-fallback removed); load-agent-profile and validate-chat-session are spans, so their latency reaches the chart',
       deadLabels.length === 0 && chatSrc.includes("trace.span('load-agent-profile'") && chatSrc.includes("trace.span('validate-chat-session'"),

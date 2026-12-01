@@ -119,6 +119,7 @@ function ChartCard({ title, subtitle, children, empty, unavailable }: { title: s
 // private window, and the notice simply shows in that case.
 const NOTICE_DISMISSED_KEY = 'askaitutor.observability.monitorNotice.dismissed';
 
+// Render the observability overview page.
 export default function ObservabilityOverviewPage() {
   const router = useRouter();
   const [showNotice, setShowNotice] = useState(false);
@@ -128,6 +129,7 @@ export default function ObservabilityOverviewPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
+  // Load the RAG traces data.
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
       const [s, o] = await Promise.all([
@@ -151,6 +153,7 @@ export default function ObservabilityOverviewPage() {
     catch { setShowNotice(true); }
   }, []);
 
+  // Build the dismiss notice value.
   const dismissNotice = () => {
     setShowNotice(false);
     try { localStorage.setItem(NOTICE_DISMISSED_KEY, '1'); } catch { /* private window */ }

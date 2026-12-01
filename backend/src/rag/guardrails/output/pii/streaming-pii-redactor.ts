@@ -1,5 +1,5 @@
 import { scanForPii } from '../../shared/pii/pii-detector.service';
-import type { AnswerStreamHandlers } from '../../../../services/answer-generation.service';
+import type { AnswerStreamHandlers } from '../../../../services/chat/answer-generation.service';
 
 // Redacts PII in the streamed draft BEFORE it is sent, using the same shared
 // detector as the final-answer PII guard (output-pii-leakage.guard.ts).
@@ -43,6 +43,7 @@ export interface PiiSafeStream extends AnswerStreamHandlers {
   flush(): void;
 }
 
+// Create the PII safe stream.
 export function createPiiSafeStream(target: AnswerStreamHandlers, evidenceTexts: string[] = []): PiiSafeStream {
   let raw = '';
   // The redacted text already sent — the text itself, not its length. A longer
@@ -54,6 +55,7 @@ export function createPiiSafeStream(target: AnswerStreamHandlers, evidenceTexts:
   // anyway). Without onReset nothing more is sent until the two agree.
   let shown = '';
 
+  // Emit the up to.
   const emitUpTo = (end: number): void => {
     const redacted = scanForPii(raw.slice(0, end), evidenceTexts).sanitizedText;
     if (redacted.startsWith(shown)) {
@@ -68,15 +70,18 @@ export function createPiiSafeStream(target: AnswerStreamHandlers, evidenceTexts:
   };
 
   return {
+    // Handle the next piece of the streamed response.
     onDelta(text: string): void {
       raw += text;
       emitUpTo(settledLength(raw));
     },
+    // Clear the state for a new run.
     onReset(): void {
       raw = '';
       shown = '';
       target.onReset?.();
     },
+    // Send or save the buffered data.
     flush(): void {
       emitUpTo(raw.length);
     },

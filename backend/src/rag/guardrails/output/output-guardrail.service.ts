@@ -9,6 +9,9 @@ import { repairResponseFormat } from './format/response-format-repair.service';
 import { checkFormatRepair } from './format/response-format-repair-check.service';
 import { detectOutputPiiLeakage } from './pii/output-pii-leakage.guard';
 import type { ExpectedResponseFormat } from './format/response-format.types';
+import type { TutoringMode } from '../../../services/tutoring/tutoring-mode.service';
+import type { ConceptApplication } from '../../../services/tutoring/concept-application.service';
+import { applySourceFramework } from '../../../services/tutoring/source-framework-application.service';
 import type { OutputGuardrailResult, OutputGuardrailReason, AnswerVerificationDecision } from './answer-verification.types';
 
 export interface OutputGuardrailParams {
@@ -33,6 +36,9 @@ export interface OutputGuardrailParams {
   // candidate pool, not raw QnaChunk rows.
   evidenceTexts: string[];
   draftAnswer: string;
+  tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
+  application?: ConceptApplication;
+  recentApplicationAnswers?: readonly string[];
   // Reused verbatim for a total-support-failure fallback — keeps the
   // conservative response consistent with the existing not-found wording
   // used everywhere else in chat.service.ts, instead of inventing new copy.
@@ -64,12 +70,15 @@ const VERIFIER_INFRA_FAILURES: ReadonlySet<OutputGuardrailReason> = new Set<Outp
 ]);
 export const VERIFICATION_UNAVAILABLE_MESSAGE =
   "I couldn't check this answer against the lecture right now. Please ask again in a moment.";
+export const APPLICATION_UNVERIFIED_MESSAGE =
+  "I couldn't verify that the new example follows the lecture's framework.";
 
 // Parts the verifier/revision must treat as "do not answer": the ones not in
 // the lecture and the ones that couldn't be looked up.
 const aspectsNotToAnswer = (params: OutputGuardrailParams): string[] =>
   [...params.uncoveredAspects, ...(params.unavailableAspects ?? [])];
 
+// Build the result.
 function buildResult(args: {
   finalAnswer: string;
   verified: boolean;
@@ -230,7 +239,17 @@ async function applyFormatAndPiiGuards(
 // return value are still at buildResult()'s defaults — runOutputGuardrail
 // below fills those in via applyFormatAndPiiGuards().
 async function runGroundednessVerification(params: OutputGuardrailParams): Promise<OutputGuardrailResult> {
-  if (!env.ANSWER_VERIFICATION.ENABLED) {
+  if (params.application && aspectsNotToAnswer(params).length === 0) {
+    // Rebuild the source-mapped answer to check the draft against the evidence.
+    const sourceAnswer = applySourceFramework(params.application, params.evidenceTexts, params.recentApplicationAnswers);
+    if (sourceAnswer === params.draftAnswer) {
+      return buildResult({
+        finalAnswer: params.draftAnswer, verified: true, decision: 'VERIFIED',
+        reason: 'VERIFIED', revisionAttempted: false, revisionSucceeded: false,
+      });
+    }
+  }
+  if (!env.ANSWER_VERIFICATION.ENABLED && !params.application) {
     return buildResult({
       finalAnswer: params.draftAnswer, verified: false, decision: null,
       reason: 'VERIFICATION_DISABLED', revisionAttempted: false, revisionSucceeded: false,
@@ -242,10 +261,11 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     uncoveredAspects: aspectsNotToAnswer(params),
     evidenceTexts: params.evidenceTexts,
     draftAnswer: params.draftAnswer,
+    application: params.application,
   });
 
   if (!firstPass.ok) {
-    if (env.ANSWER_VERIFICATION.FAIL_OPEN_ON_VERIFIER_ERROR) {
+    if (env.ANSWER_VERIFICATION.FAIL_OPEN_ON_VERIFIER_ERROR && !params.application) {
       // Opt-in only (ANSWER_VERIFICATION_FAIL_OPEN=true; default is fail
       // closed, below). No verdict was reached — the verifier couldn't run.
       // verified stays false so the draft is never written to answer
@@ -292,7 +312,8 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
   // revise loop.
   if (env.ANSWER_VERIFICATION.MAX_REVISIONS < 1) {
     return buildResult({
-      finalAnswer: conservativeFallback(params), verified: false, decision: verdict.decision,
+      finalAnswer: params.application ? APPLICATION_UNVERIFIED_MESSAGE : conservativeFallback(params),
+      verified: false, decision: verdict.decision,
       reason: verdict.reason, revisionAttempted: false, revisionSucceeded: false, ...counts,
     });
   }
@@ -302,8 +323,12 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     question: params.question,
     evidenceTexts: params.evidenceTexts,
     draftAnswer: params.draftAnswer,
-    unsupportedClaims: verdict.unsupportedClaims,
+    unsupportedClaims: params.application
+      ? [...verdict.unsupportedClaims, ...verdict.missingAspects]
+      : verdict.unsupportedClaims,
     uncoveredAspects: aspectsNotToAnswer(params),
+    tutoringMode: params.tutoringMode,
+    application: params.application,
   });
 
   if (!revision.ok) {
@@ -321,6 +346,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     uncoveredAspects: aspectsNotToAnswer(params),
     evidenceTexts: params.evidenceTexts,
     draftAnswer: revision.revisedAnswer,
+    application: params.application,
   });
 
   if (!finalPass.ok) {
@@ -345,7 +371,8 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
   // fallback, never a second regeneration attempt.
   logger.warn(`[OUTPUT-GUARDRAIL] ⚠️  Revision still not verified (${finalPass.result.decision}) — using conservative fallback`);
   return buildResult({
-    finalAnswer: conservativeFallback(params), verified: false, decision: finalPass.result.decision,
+    finalAnswer: params.application ? APPLICATION_UNVERIFIED_MESSAGE : conservativeFallback(params),
+    verified: false, decision: finalPass.result.decision,
     reason: 'REVISED_BUT_UNVERIFIED', revisionAttempted: true, revisionSucceeded: false, ...finalCounts,
   });
 }
@@ -357,6 +384,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
 // (VERIFIED/REVISE/INSUFFICIENT_EVIDENCE, bounded revision, conservative
 // fallback) is completely unchanged by this wrapper.
 export async function runOutputGuardrail(params: OutputGuardrailParams): Promise<OutputGuardrailResult> {
+  // Run the output guardrail operation.
   const run = async (): Promise<OutputGuardrailResult> => {
     const groundedness = await runGroundednessVerification(params);
     return applyFormatAndPiiGuards(params.effectiveQuery, groundedness, params.draftAnswer, params.notFoundMessage, params.evidenceTexts);
@@ -368,7 +396,7 @@ export async function runOutputGuardrail(params: OutputGuardrailParams): Promise
     'output-guardrail',
     run,
     (r: OutputGuardrailResult) => ({
-      'answer_verification.enabled': env.ANSWER_VERIFICATION.ENABLED,
+      'answer_verification.enabled': env.ANSWER_VERIFICATION.ENABLED || Boolean(params.application),
       'answer_verification.decision': r.decision,
       'answer_verification.reason': r.reason,
       'answer_verification.unsupported_claim_count': r.unsupportedClaimCount,

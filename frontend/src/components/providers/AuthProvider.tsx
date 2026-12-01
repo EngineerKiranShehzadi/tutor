@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { User } from '@/types';
 import { authApi } from '@/lib/api';
 import { refreshAccessToken, setAccessToken } from '@/lib/auth-token';
+import { ADMIN_LOGIN_PATH, STUDENT_LOGIN_PATH } from '@/lib/login-path';
 
 interface AuthContextValue {
   user:      User | null;
@@ -15,6 +16,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Render the auth provider.
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const router = useRouter();
   const [user,      setUser]   = useState<User | null>(null);
@@ -43,13 +45,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     return () => { cancelled = true; };
   }, []);
 
+  // Clear the current session and return to sign in.
   const endSession = useCallback(async (call: () => Promise<unknown>) => {
     try { await call(); } catch { /* ignore */ }
     setAccessToken(null);
     setUser(null);
-    router.push('/login');
-  }, [router]);
+    router.push(user?.role === 'ADMIN' ? ADMIN_LOGIN_PATH : STUDENT_LOGIN_PATH);
+  }, [router, user?.role]);
 
+  // End the current session.
   const logout    = useCallback(() => endSession(authApi.logout), [endSession]);
   // Ends every session of this account, on every device.
   const logoutAll = useCallback(() => endSession(authApi.logoutAll), [endSession]);
@@ -61,6 +65,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
+// Provide auth context for the calling component.
 export const useAuthContext = () => {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuthContext must be used within <AuthProvider>');

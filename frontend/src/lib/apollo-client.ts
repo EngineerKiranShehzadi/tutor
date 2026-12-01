@@ -2,6 +2,7 @@ import { ApolloClient, InMemoryCache, createHttpLink, fromPromise } from '@apoll
 import { setContext } from '@apollo/client/link/context';
 import { onError } from '@apollo/client/link/error';
 import { getAccessToken, refreshAccessToken } from './auth-token';
+import { loginPathFor } from './login-path';
 
 const httpLink = createHttpLink({
   uri: `${process.env.NEXT_PUBLIC_API_URL?.replace('/api/v1', '')}/graphql`,
@@ -30,7 +31,7 @@ const errorLink = onError(({ graphQLErrors, operation, forward }) => {
     refreshAccessToken().then((newToken) => {
       if (!newToken) {
         // Refresh failed — redirect to login
-        if (typeof window !== 'undefined') window.location.href = '/login';
+        if (typeof window !== 'undefined') window.location.href = loginPathFor(window.location.pathname);
         return false;
       }
       // Inject fresh token into the retried request

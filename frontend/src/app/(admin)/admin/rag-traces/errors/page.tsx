@@ -21,6 +21,7 @@ const CHART_TOOLTIP_STYLE = { borderRadius: 10, border: '1px solid #e5e3df', fon
 // belongs to, which is what the band was there to do.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
+// Build the error figures value.
 function errorFigures(m: OverviewMetrics | null): Figure[] {
   if (!m) return [
     { label: 'Requests checked', value: null },
@@ -40,6 +41,7 @@ function errorFigures(m: OverviewMetrics | null): Figure[] {
   ];
 }
 
+// Render the errors page.
 export default function ErrorsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -50,6 +52,7 @@ export default function ErrorsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Load the errors data.
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {

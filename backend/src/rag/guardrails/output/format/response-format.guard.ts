@@ -7,6 +7,7 @@ const MIN_LIST_ITEMS = 2;
 const BULLET_LIST_LINE = /^[ \t]*[-*+][ \t]+\S/;
 const NUMBERED_LIST_LINE = /^[ \t]*\d+[.)][ \t]+\S/;
 
+// Check for list structure.
 function hasListStructure(text: string): boolean {
   const lines = text.split('\n');
   const bulletCount = lines.filter(line => BULLET_LIST_LINE.test(line)).length;
@@ -20,6 +21,7 @@ function hasListStructure(text: string): boolean {
 const TABLE_ROW = /^\|.*\|$/;
 const TABLE_SEPARATOR_ROW = /^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?$/;
 
+// Check for table structure.
 function hasTableStructure(text: string): boolean {
   const lines = text.split('\n').map(line => line.trim()).filter(Boolean);
   for (let i = 0; i < lines.length - 1; i++) {

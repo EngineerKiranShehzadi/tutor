@@ -37,6 +37,7 @@ export interface ReadinessResult {
 // what is uncertain rather than down: an answer provider with no probe
 // (UNVERIFIED_PROVIDER) — never `healthy` for something that wasn't checked.
 type ComponentName = keyof ReadinessResult['components'];
+// List the components checked for system readiness.
 export const requiredComponents = (): ComponentName[] => [
   'database', 'pgvector', 'embeddingServer', 'reranker', 'answerLlm',
 ];
@@ -88,6 +89,7 @@ const cache = new Map<string, CacheEntry>();
 /** Tests only. */
 export const resetHealthCache = (): void => cache.clear();
 
+// Measure the time taken by this check.
 async function timed<T>(fn: () => Promise<T>): Promise<{ result: T; latencyMs: number }> {
   const start = process.hrtime.bigint();
   const result = await fn();
@@ -99,6 +101,7 @@ async function timed<T>(fn: () => Promise<T>): Promise<{ result: T; latencyMs: n
 // dependency rejoins the load balancer within seconds, not a full TTL.
 export const UNHEALTHY_CACHE_TTL_MS = 5_000;
 
+// Reuse a recent health check result.
 async function cached(
   key: string,
   ttlMs: number,
@@ -118,6 +121,7 @@ async function cached(
   return result;
 }
 
+// Check the database.
 async function checkDatabase(): Promise<ComponentHealth> {
   try {
     const { latencyMs } = await timed(() => query('SELECT 1'));
@@ -127,6 +131,7 @@ async function checkDatabase(): Promise<ComponentHealth> {
   }
 }
 
+// Check the pgvector.
 async function checkPgvector(): Promise<ComponentHealth> {
   try {
     const { result, latencyMs } = await timed(() =>
@@ -188,10 +193,12 @@ export function overallStatus(components: ReadinessResult['components'], require
   return Object.values(components).some(c => c.status !== 'healthy') ? 'degraded' : 'healthy';
 }
 
+// Check the liveness.
 export function checkLiveness(): { status: 'ok'; timestamp: string } {
   return { status: 'ok', timestamp: new Date().toISOString() };
 }
 
+// Check the readiness.
 export async function checkReadiness(): Promise<ReadinessResult> {
   const ttl = env.HEALTH.CACHE_TTL_MS;
 

@@ -34,6 +34,7 @@ export interface CompoundQueryDetection {
   matchedSignals: CompoundQuerySignal[];
 }
 
+// Detect the compound query candidate.
 export function detectCompoundQueryCandidate(text: string): CompoundQueryDetection {
   const matchedSignals: CompoundQuerySignal[] = [];
   if (COMPARISON_PATTERNS.some(re => re.test(text))) matchedSignals.push('COMPARISON');

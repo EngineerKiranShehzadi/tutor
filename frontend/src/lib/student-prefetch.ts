@@ -4,6 +4,7 @@ export function createPrefetchGate(ttlMs = 30_000, limit = 64, now = Date.now) {
   const pending = new Map<string, Promise<void>>();
   let generation = 0;
   return {
+    // Run the student prefetch operation.
     run(key: string, work: () => Promise<unknown>): Promise<void> {
       const existing = pending.get(key);
       if (existing) return existing;
@@ -22,9 +23,11 @@ export function createPrefetchGate(ttlMs = 30_000, limit = 64, now = Date.now) {
       pending.set(key, job);
       return job;
     },
+    // Clear the student prefetch data.
     clear() { generation++; recent.clear(); pending.clear(); },
   };
 }
+// Build the student destination value.
 export function studentDestination(href: string, origin: string): { path: string; lectureId?: string } | null {
   try {
     const url = new URL(href, origin);

@@ -9,9 +9,11 @@ import type { DBCourse } from '@/types/course';
 import type { DBLecture } from '@/types';
 import { sortLectures, statusBadge, isLectureReady } from '@/lib/lectures';
 
+// Render the loading lectures.
 function LoadingLectures() {
   return <div role="status" aria-label="Loading lectures" className="px-6 py-8"><div className="h-8 w-56 rounded-control bg-[var(--surface)] animate-pulse"/><div className="mt-5 h-64 rounded-card border border-[var(--border)] bg-white animate-pulse"/></div>;
 }
+// Render the lecture list.
 function LectureList() {
   const params=useSearchParams();
   const filterId=params.get('courseId');
@@ -56,4 +58,5 @@ function LectureList() {
     </div>
   </div>;
 }
+// Render the lectures page.
 export default function LecturesPage(){return <Suspense fallback={<LoadingLectures/>}><LectureList/></Suspense>;}

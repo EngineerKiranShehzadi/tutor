@@ -10,6 +10,7 @@ interface Props extends InputHTMLAttributes<HTMLInputElement> {
   showPasswordToggle?:  boolean;
 }
 
+// Render the input.
 export const Input = forwardRef<HTMLInputElement, Props>(
   ({ label, icon, iconInField, error, className, showPasswordToggle, type, ...props }, ref) => {
     const [visible, setVisible] = useState(false);

@@ -6,9 +6,11 @@ type Result={
  firstPercent:number|null;latestPercent:number|null;changePoints:number|null;
  firstSubmittedAt:string|null;latestSubmittedAt:string|null;interpretation:string;
 };
+// Render the my observed progress.
 export function MyObservedProgress({courseId}:{courseId:number}){
  const result=useQuery(GET_MY_OBSERVED_PROGRESS,{variables:{courseId},fetchPolicy:'cache-and-network'});
  const rows:Result[]=result.data?.myObservedLearningProgress??[];
+ // Format the my observed progress data.
  const format=(v:number|null)=>v===null?'Not measured':v.toFixed(1)+'%';
  return <section className="mt-5 rounded-card border border-[var(--border)] bg-[var(--card)] p-5" aria-label="Observed learning progress">
   <h2 className="text-h3 font-semibold text-[var(--text)]">Your Learning Progress Over Time</h2>

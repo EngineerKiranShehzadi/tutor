@@ -4,12 +4,14 @@ import type { LlmThinking } from '../llm/llm.types';
 
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 
+// Read a required environment setting.
 const required = (key: string): string => {
   const val = process.env[key];
   if (!val) throw new Error(`Missing required env var: ${key}`);
   return val;
 };
 
+// Read an optional environment value with a fallback.
 const optional = (key: string, fallback: string): string =>
   process.env[key] ?? fallback;
 
@@ -17,6 +19,7 @@ const optional = (key: string, fallback: string): string =>
 // brute-forced offline from a single captured token. Production refuses to boot
 // with one; other environments get a warning so throwaway setups still run.
 const MIN_JWT_SECRET_BYTES = 32;
+// Read the signing secret and check its length.
 const jwtSecret = (key: string): string => {
   const val = required(key);
   if (Buffer.byteLength(val, 'utf8') < MIN_JWT_SECRET_BYTES) {
@@ -33,6 +36,7 @@ const jwtSecret = (key: string): string => {
 // guard silently off) or quietly fell back to the default.
 const rawEnv = (key: string): string => (process.env[key] ?? '').trim();
 
+// Read an environment setting as a nonnegative integer.
 const nonNegativeInt = (key: string, fallback: number): number => {
   const raw = rawEnv(key);
   if (raw === '') return fallback;
@@ -53,6 +57,7 @@ const finiteFloat = (key: string, fallback: number): number => {
   return n;
 };
 
+// Read an environment setting as a positive integer.
 const positiveInt = (key: string, fallback: number): number => {
   const raw = rawEnv(key);
   if (raw === '') return fallback;
@@ -63,6 +68,7 @@ const positiveInt = (key: string, fallback: number): number => {
 // Per-task thinking effort (off|minimal|low|medium|high). An unrecognised
 // value falls back to the task's default rather than failing boot.
 const THINKING_LEVELS: readonly LlmThinking[] = ['off', 'minimal', 'low', 'medium', 'high'];
+// Read the selected reasoning setting.
 const thinking = (key: string, fallback: LlmThinking): LlmThinking => {
   const raw = (process.env[key] ?? '').trim().toLowerCase();
   return (THINKING_LEVELS as readonly string[]).includes(raw) ? (raw as LlmThinking) : fallback;
@@ -156,6 +162,26 @@ export const env = {
   // not done by then, the process exits with code 1. See server.ts.
   SHUTDOWN_TIMEOUT_MS: positiveInt('SHUTDOWN_TIMEOUT_MS', 10000),
 
+  // Experimental: route askLectureAgent through the agentic RAG graph
+  // (rag/agentic-graph) instead of the legacy straight-line pipeline. Off by
+  // default — when off, behaviour is exactly as before. See the graph's
+  // README for what the graph mode currently does and does not re-apply
+  // (output guardrail, answer-memory, streaming).
+  AGENTIC_GRAPH_ENABLED: optional('AGENTIC_GRAPH_ENABLED', 'false') === 'true',
+
+  // Agentic graph: whether the Clarification agent may ask the student a
+  // clarifying question. When false, the graph always proceeds straight to
+  // retrieval (an off-topic or vague question gets the honest "not found"
+  // instead of a clarifying question). Set false for single-shot evaluation
+  // runs, where a clarifying question would otherwise count as a wrong answer.
+  CLARIFICATION_ENABLED: optional('CLARIFICATION_ENABLED', 'true') === 'true',
+
+  // Agentic graph: whether the CRAG Relevance Grader runs. When false, the
+  // grader always returns RELEVANT, so generation proceeds on the retrieved
+  // chunks (the generator still refuses truly-uncovered context). Useful to
+  // A/B the grader's value on a corpus whose retrieval is already strong.
+  GRADER_ENABLED: optional('GRADER_ENABLED', 'true') === 'true',
+
   // Production only: also write logs/error.log and logs/combined.log (10 MB
   // size rotation, 5 files). Off by default — production logs go to the
   // console as JSON. See utils/logger.ts.
@@ -228,7 +254,13 @@ export const env = {
     CALLBACK_URL:  optional('GOOGLE_CALLBACK_URL', 'http://localhost:5000/api/v1/auth/google/callback'),
   },
 
-  // Raw dataset archival only — see services/s3-storage.service.ts. Not
+  // Optional, server-only credentials for explicit student video requests.
+  // Ordinary lecture chat does not require or use this key.
+  YOUTUBE: {
+    API_KEY: optional('YOUTUBE_API_KEY', '').trim(),
+  },
+
+  // Raw dataset archival only — see services/datasets/s3-storage.service.ts. Not
   // read anywhere else in the app. Left unset by default (not `required()`)
   // so the app still boots without AWS configured; the upload endpoint fails
   // fast with a clear error only if a dataset is actually uploaded before
@@ -451,6 +483,41 @@ export const env = {
       TIMEOUT_MS:  positiveInt('OUTPUT_FORMAT_REPAIR_LLM_TIMEOUT_MS', 4000),
       TEMPERATURE: finiteFloat('OUTPUT_FORMAT_REPAIR_LLM_TEMPERATURE', 0),
     },
+    // ── Agentic RAG graph agents (rag/agentic-graph) ──────────────────
+    // Each has its own task config so provider/model can be tuned per agent.
+    // TEMPERATURE defaults to 0 for every one of them: these are judgment /
+    // expansion steps whose output must be stable run-to-run, which is what
+    // keeps the graph reproducible for evaluation.
+    RELEVANCE_GRADER: {
+      PROVIDER:    optional('RELEVANCE_GRADER_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
+      MODEL:       optional('RELEVANCE_GRADER_LLM_MODEL', DEFAULT_LLM_MODEL),
+      TIMEOUT_MS:  positiveInt('RELEVANCE_GRADER_LLM_TIMEOUT_MS', 6000),
+      TEMPERATURE: finiteFloat('RELEVANCE_GRADER_LLM_TEMPERATURE', 0),
+    },
+    ANSWER_USEFULNESS: {
+      PROVIDER:    optional('ANSWER_USEFULNESS_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
+      MODEL:       optional('ANSWER_USEFULNESS_LLM_MODEL', DEFAULT_LLM_MODEL),
+      TIMEOUT_MS:  positiveInt('ANSWER_USEFULNESS_LLM_TIMEOUT_MS', 6000),
+      TEMPERATURE: finiteFloat('ANSWER_USEFULNESS_LLM_TEMPERATURE', 0),
+    },
+    CLARITY_ASSESSOR: {
+      PROVIDER:    optional('CLARITY_ASSESSOR_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
+      MODEL:       optional('CLARITY_ASSESSOR_LLM_MODEL', DEFAULT_LLM_MODEL),
+      TIMEOUT_MS:  positiveInt('CLARITY_ASSESSOR_LLM_TIMEOUT_MS', 5000),
+      TEMPERATURE: finiteFloat('CLARITY_ASSESSOR_LLM_TEMPERATURE', 0),
+    },
+    HYDE: {
+      PROVIDER:    optional('HYDE_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
+      MODEL:       optional('HYDE_LLM_MODEL', DEFAULT_LLM_MODEL),
+      TIMEOUT_MS:  positiveInt('HYDE_LLM_TIMEOUT_MS', 6000),
+      TEMPERATURE: finiteFloat('HYDE_LLM_TEMPERATURE', 0),
+    },
+    MULTI_QUERY: {
+      PROVIDER:    optional('MULTI_QUERY_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
+      MODEL:       optional('MULTI_QUERY_LLM_MODEL', DEFAULT_LLM_MODEL),
+      TIMEOUT_MS:  positiveInt('MULTI_QUERY_LLM_TIMEOUT_MS', 6000),
+      TEMPERATURE: finiteFloat('MULTI_QUERY_LLM_TEMPERATURE', 0),
+    },
   },
 
   // ── Input Guardrail (pre-query) ─────────────────────────────────
@@ -505,7 +572,7 @@ export const env = {
     // and answer prompt as follow-up context. 0 disables history.
     HISTORY_TURNS: nonNegativeInt('CHAT_HISTORY_TURNS', 10),
     // Per-student limits on asking the tutor (both GraphQL and /chat/ask-stream).
-    // 0 disables. See services/ask-quota.service.ts.
+    // 0 disables. See services/chat/ask-quota.service.ts.
     RATE_LIMIT_PER_MINUTE: nonNegativeInt('CHAT_RATE_LIMIT_PER_MINUTE', 10),
     DAILY_QUESTION_LIMIT:  nonNegativeInt('CHAT_DAILY_QUESTION_LIMIT', 200),
   },

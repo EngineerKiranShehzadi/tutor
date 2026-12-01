@@ -1,3 +1,4 @@
+// Render the profile layout.
 export default function ProfileLayout({ children }: { children: React.ReactNode }) {
   // The profile pages used to carry their own 240px dark sidebar, their own
   // indigo palette and their own copy of the navigation, which made them look

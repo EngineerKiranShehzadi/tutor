@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
+import api from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
-import { useApolloClient, useQuery, useMutation } from '@apollo/client';
+import { useQuery, useMutation } from '@apollo/client';
 import { GET_ALL_USERS, GET_ADMIN_INVITATIONS } from '@/graphql/admin.queries';
 import { DELETE_USER_MUTATION, UPDATE_USER_ROLE_MUTATION,
          INVITE_ADMIN_MUTATION, REVOKE_ADMIN_INVITATION_MUTATION } from '@/graphql/admin.mutations';
@@ -18,9 +19,6 @@ interface Invitation {
 }
 
 const PAGE_SIZE = 10;
-// Export pages through the same server API, 100 rows at a time (AD6).
-const EXPORT_PAGE = 100;
-const EXPORT_MAX = 20_000;
 
 interface UserPage {
   items: User[]; total: number; hasMore: boolean;
@@ -33,6 +31,7 @@ type RoleFilter = 'ALL' | 'STUDENT' | 'ADMIN';
 // same size. They were px-3 py-1.5 here and px-3.5 py-2 there.
 const outlineBtn = btnRow;
 
+// Export the CSV.
 function exportCSV(users: User[]) {
   const rows = [['Name', 'Email', 'Role', 'Verified', 'Joined']];
   users.forEach(u => rows.push([
@@ -57,7 +56,6 @@ function exportCSV(users: User[]) {
  */
 export default function AdminUsersPage() {
   const { user: currentUser } = useAuth();
-  const client = useApolloClient();
   const [deleteUser]     = useMutation(DELETE_USER_MUTATION);
   const [updateUserRole] = useMutation(UPDATE_USER_ROLE_MUTATION);
   const [inviteAdmin]    = useMutation(INVITE_ADMIN_MUTATION);
@@ -114,20 +112,11 @@ export default function AdminUsersPage() {
   const safePage = Math.min(page, totalPages);
   useEffect(() => { if (result && page > totalPages) setPage(totalPages); }, [result, page, totalPages]);
 
-  // Every user matching the current filters, fetched page by page.
+  // Export users matching the current filters.
   const handleExport = async () => {
     setExporting(true); setPageError('');
     try {
-      const all: User[] = [];
-      for (let offset = 0; offset < EXPORT_MAX; offset += EXPORT_PAGE) {
-        const { data: d } = await client.query<{ allUsers: UserPage }>({
-          query: GET_ALL_USERS,
-          variables: { limit: EXPORT_PAGE, offset, ...filters },
-          fetchPolicy: 'network-only',
-        });
-        all.push(...d.allUsers.items);
-        if (!d.allUsers.hasMore) break;
-      }
+      const { data: { data: all } } = await api.post<{ data: User[] }>('/admin/exports/users', filters);
       exportCSV(all);
     } catch {
       setPageError('Export failed. Please try again.');
@@ -136,7 +125,9 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Check whether the value matches the self condition.
   const isSelf = (u: User) => !!currentUser && u.id === currentUser.id;
+  // Build the msg of value.
   const msgOf = (err: unknown, fallback: string) =>
     (err as { graphQLErrors?: { message: string }[] })?.graphQLErrors?.[0]?.message ?? fallback;
 
@@ -156,6 +147,7 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Load the confirm role result.
   const confirmRole = async (u: User) => {
     const newRole = u.role === 'ADMIN' ? 'STUDENT' : 'ADMIN';
     setUpdatingId(u.id);
@@ -171,6 +163,7 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Submit the invite.
   const submitInvite = async () => {
     setInviting(true); setPageError(''); setNotice('');
     try {
@@ -192,6 +185,7 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Load the withdraw invite result.
   const withdrawInvite = async (id: number) => {
     setPageError(''); setNotice('');
     try {

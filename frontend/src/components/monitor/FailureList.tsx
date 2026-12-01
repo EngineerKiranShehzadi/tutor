@@ -53,6 +53,7 @@ function where(g: FailureGroup): string {
   return `${g.lectures} lectures`;
 }
 
+// Render the failure list.
 export function FailureList({ windowKey, tick }: { windowKey: MonitorWindow; tick: number }) {
   const { data, loading, error, reload } = useMonitorData<FailureGroup[]>(
     (s) => monitorApi.getFailures(windowKey, s), windowKey, tick);

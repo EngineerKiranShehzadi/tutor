@@ -6,6 +6,7 @@ export interface User {
   id: string;           // UUID
   name: string;
   email: string;
+  admin_username?: string | null;
   password_hash: string | null;
   google_id: string | null;
   avatar_url: string | null;
@@ -41,7 +42,7 @@ export interface EmailVerificationToken {
 }
 
 export interface AuthenticatedRequest extends Request {
-  user?: Pick<User, 'id' | 'name' | 'email' | 'role'>;
+  user?: Pick<User, 'id' | 'name' | 'email' | 'role' | 'admin_username'>;
 }
 
 export interface JwtPayload {
@@ -79,7 +80,7 @@ export interface Lecture {
   progress_current: number;
   progress_total: number;
   // Pointer to the raw uploaded dataset file archived in S3 (see
-  // services/s3-storage.service.ts) — null until a dataset has been
+  // services/datasets/s3-storage.service.ts) — null until a dataset has been
   // uploaded at least once.
   dataset_s3_bucket: string | null;
   dataset_s3_key: string | null;
@@ -96,7 +97,7 @@ export interface Lecture {
 // ── Lecture Agent Profile ─────────────────────────────────────
 // One row per lecture (lecture_id is the primary key) — see migration
 // src/db/migrations/005_lecture_agent_profiles.sql. Mirrors that table
-// column for column; read through services/lecture-agent-profile.service.ts.
+// column for column; read through services/courses/lecture-agent-profile.service.ts.
 export interface LectureAgentProfile {
   lecture_id: number;
   agent_name: string;

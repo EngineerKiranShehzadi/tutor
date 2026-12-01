@@ -51,6 +51,7 @@ export interface FormatRepairVerdict {
 
 export type FormatRepairCheckOutcome = { ok: true; verdict: FormatRepairVerdict } | { ok: false };
 
+// Limit the list to the allowed number of items.
 function clampList(items: unknown): string[] | null {
   if (!Array.isArray(items)) return null;
   return items
@@ -84,6 +85,7 @@ export function parseFormatRepairCheck(raw: string): FormatRepairVerdict | null 
   return { rejected, added, dropped, changed };
 }
 
+// Build the format repair check prompt.
 export function buildFormatRepairCheckPrompt(format: ExpectedResponseFormat, original: string, repaired: string): string {
   const shape = format === 'TABLE' ? 'a table' : 'a list';
   return `Original answer:\n<<<\n${original}\n>>>\n\nReformatted answer (asked for: ${shape}):\n<<<\n${repaired}\n>>>`;

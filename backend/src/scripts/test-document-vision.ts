@@ -1,7 +1,7 @@
 import assert from 'assert/strict';
 
 process.env.OPENAI_API_KEY = 'offline-test-vision-key';
-const { mergeVisionIntoUnits, describeVisual, formatVisualDescription } = require('../services/document-vision.service') as typeof import('../services/document-vision.service');
+const { mergeVisionIntoUnits, describeVisual, formatVisualDescription } = require('../services/datasets/document-vision.service') as typeof import('../services/datasets/document-vision.service');
 
 const originalFetch = globalThis.fetch;
 

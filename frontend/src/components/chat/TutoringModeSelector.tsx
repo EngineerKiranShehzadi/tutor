@@ -1,6 +1,7 @@
 'use client';
 import { TUTORING_MODES, type TutoringMode } from '@/lib/tutoring-mode';
 interface Props {value:TutoringMode;onChange:(value:TutoringMode)=>void;disabled?:boolean}
+// Render the tutoring mode selector.
 export function TutoringModeSelector({value,onChange,disabled=false}:Props){
  if(process.env.NEXT_PUBLIC_ADAPTIVE_TUTORING_MODES_ENABLED!=='true')return null;
  return <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-t border-[var(--border)] bg-[var(--card)]">

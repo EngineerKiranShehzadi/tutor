@@ -2,7 +2,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { env } from '../../config/env';
 import { logger } from '../../utils/logger';
 import { abortableSleep, checkAborted } from '../../utils/abortable';
-import { quizSetting } from '../../services/quiz-runtime';
+import { quizSetting } from '../../services/quizzes/quiz-runtime';
 import { toJsonSchema } from '../json-schema';
 import type { LlmRequest, LlmResponse } from '../llm.types';
 import type { LlmProvider } from './llm-provider.interface';
@@ -13,9 +13,11 @@ type GeminiReply = {
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number };
 };
 export class GeminiQuizError extends AppError {
+  // Initialize this gemini quiz error.
   constructor(readonly code: string, message: string) { super(message, 503); }
 }
 const queue = new GeminiRequestQueue(() => env.LLM.GEMINI.QUIZ_MAX_RPM);
+// Prepare the value for use as a log tag.
 const safeTag = (s?: string) => (s ?? '-').replace(/[^a-zA-Z0-9_.:-]/g, '').slice(0, 80);
 
 // Inject queue/fetch in offline tests, not keys or quota from another account.
@@ -24,9 +26,11 @@ export function createGeminiLlmProvider(deps: {
 } = {}): LlmProvider {
   return {
     name: 'gemini',
+    // Check that the provider has the settings it needs.
     assertConfigured() {
       if (!env.LLM.GEMINI.API_KEY) throw new AppError('Quiz generation requires GEMINI_API_KEY in backend/.env.', 503);
     },
+    // Generate the response for this request.
     async generate(request: LlmRequest): Promise<LlmResponse> {
       if (!env.LLM.GEMINI.API_KEY) throw new AppError('Quiz generation requires GEMINI_API_KEY in backend/.env.', 503);
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -37,6 +41,7 @@ export function createGeminiLlmProvider(deps: {
         let httpStatus: number | undefined;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const controller = new AbortController();
+        // Forward the incoming abort signal.
         const relay = () => controller.abort(request.signal?.reason);
         const started = performance.now();
         try {

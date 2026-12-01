@@ -13,14 +13,17 @@ const DEFAULT_RETRY: RetryOptions = { maxRetries: 2, baseDelayMs: 250, maxDelayM
 // bump it if the server's model changes.
 const MODEL_VERSION = 'bge-reranker-large';
 
+// Create the local HTTP rerank provider.
 export function createLocalHttpRerankProvider(retry: RetryOptions = DEFAULT_RETRY): RerankProvider {
   return {
     name: 'local-http',
     modelVersion: MODEL_VERSION,
     healthUrl: LOCAL_RERANK_URL,
 
+    // Check that the provider has the settings it needs.
     assertConfigured(): void { /* no credentials needed */ },
 
+    // Reorder the candidates by relevance to the query.
     async rerank(query: string, candidates: RerankCandidate[]): Promise<RerankScore[]> {
       let res: Response;
       try {

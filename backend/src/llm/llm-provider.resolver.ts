@@ -15,6 +15,7 @@ const PROVIDERS: Record<string, LlmProvider> = {
   // register a name here without a real adapter backing it.
 };
 
+// Resolve the LLM provider.
 export function resolveLlmProvider(name: string): LlmProvider {
   const provider = PROVIDERS[name];
   if (!provider) {

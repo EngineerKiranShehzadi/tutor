@@ -2,6 +2,7 @@
 import { Suspense, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
+import { homePathFor, STUDENT_LOGIN_PATH } from '@/lib/login-path';
 
 // The backend's Google callback sets only the httpOnly refresh cookie and
 // redirects here (the access token is never put in a URL). AuthProvider, which
@@ -14,10 +15,10 @@ function GoogleCallbackInner() {
 
   useEffect(() => {
     const error = params.get('error');
-    if (error) { router.replace(`/login?error=${encodeURIComponent(error)}`); return; }
+    if (error) { router.replace(`${STUDENT_LOGIN_PATH}?error=${encodeURIComponent(error)}`); return; }
     if (isLoading) return;
-    if (user) router.replace(user.role === 'ADMIN' ? '/admin/dashboard' : '/courses');
-    else router.replace('/login?error=oauth_failed');
+    if (user) router.replace(homePathFor(user.role));
+    else router.replace(`${STUDENT_LOGIN_PATH}?error=oauth_failed`);
   }, [params, router, user, isLoading]);
 
   return (
@@ -30,6 +31,7 @@ function GoogleCallbackInner() {
   );
 }
 
+// Render the google callback page.
 export default function GoogleCallbackPage() {
   return (
     <Suspense fallback={null}>

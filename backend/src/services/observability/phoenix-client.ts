@@ -7,6 +7,7 @@ import { ObservabilityError, toObservabilityError } from './errors';
 // module), and construction itself does no network I/O.
 let client: PhoenixClient | null = null;
 
+// Read the phoenix client.
 export function getPhoenixClient(): PhoenixClient {
   if (!client) {
     const headers: Record<string, string> = {};
@@ -18,10 +19,12 @@ export function getPhoenixClient(): PhoenixClient {
   return client;
 }
 
+// Read the configured phoenix project.
 export function phoenixProject(): { projectName: string } {
   return { projectName: env.OBSERVABILITY.PHOENIX_PROJECT_NAME };
 }
 
+// Check the phoenix enabled.
 export function assertPhoenixEnabled(): void {
   if (!env.OBSERVABILITY.ENABLED || !env.OBSERVABILITY.PHOENIX_ENABLED) {
     throw new ObservabilityError('PHOENIX_DISABLED', 'Observability/Phoenix is disabled in this environment');

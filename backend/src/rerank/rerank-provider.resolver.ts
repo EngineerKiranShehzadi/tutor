@@ -8,6 +8,7 @@ import type { RerankProvider } from './providers/rerank-provider.interface';
 // Adding a provider means one adapter under providers/ and one entry here —
 // no other file changes.
 const FACTORIES: Record<string, () => RerankProvider> = {
+  // Build the local HTTP value.
   'local-http': () => localHttpRerankProvider,
   // Building the adapter never throws for a missing key — assertConfigured()
   // does, at startup.
@@ -19,6 +20,7 @@ const FACTORIES: Record<string, () => RerankProvider> = {
 
 const resolved = new Map<string, RerankProvider>();
 
+// Resolve the rerank provider.
 export function resolveRerankProvider(name: string): RerankProvider {
   const cached = resolved.get(name);
   if (cached) return cached;

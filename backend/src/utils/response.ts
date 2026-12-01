@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { ApiResponse } from '../types';
 
+// Send the success.
 export const sendSuccess = <T>(
   res: Response,
   message: string,
@@ -9,6 +10,7 @@ export const sendSuccess = <T>(
 ): Response =>
   res.status(statusCode).json({ success: true, message, data } as ApiResponse<T>);
 
+// Send the error.
 export const sendError = (
   res: Response,
   message: string,

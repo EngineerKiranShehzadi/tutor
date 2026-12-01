@@ -44,6 +44,7 @@ function Action({ icon, label, onClick, active = false }: {
   );
 }
 
+// Render the message bubble.
 export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Props) => {
   const isUser   = message.role === 'user';
   const time     = message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -55,6 +56,7 @@ export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Prop
   });
   const [copied, setCopied] = useState(false);
 
+  // Copy the answer.
   const copyAnswer = async () => {
     try {
       await navigator.clipboard.writeText(message.content);
@@ -80,6 +82,9 @@ export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Prop
         .map(s => [`${s.startTime}-${s.endTime}`, s])
     ).values()
   );
+
+  // Temporarily hide answer reference chips. Set to true to restore.
+  const SHOW_SOURCES = false;
 
   return (
     <div className={`flex gap-3 items-end ${isUser ? 'flex-row-reverse' : ''}`}>
@@ -120,7 +125,7 @@ export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Prop
         </div>
 
         {/* Lecture timestamps or document page/slide references — visual only, never spoken. */}
-        {!isUser && !message.isStreaming && timestampedSources.length > 0 && (
+        {SHOW_SOURCES && !isUser && !message.isStreaming && timestampedSources.length > 0 && (
           <div className="flex flex-wrap gap-1.5 mt-0.5">
             {timestampedSources.map((src, i) => (
               <span

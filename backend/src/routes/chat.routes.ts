@@ -2,10 +2,11 @@ import { Router, Response } from 'express';
 import { protect } from '../middleware/auth.middleware';
 import { AuthenticatedRequest, QnaChunk } from '../types';
 import { AppError } from '../middleware/errorHandler';
-import { askLectureAgent } from '../services/chat.service';
-import { enforceAskQuota, AskQuotaExceededError } from '../services/ask-quota.service';
+import { askLectureAgent } from '../services/chat/chat.service';
+import { enforceAskQuota, AskQuotaExceededError } from '../services/chat/ask-quota.service';
 import { logger } from '../utils/logger';
 import { logSafeText } from '../observability/sanitize';
+import { readPlaybackPosition, type PlaybackPosition } from '../services/transcripts/lecture-transcript.service';
 
 const router = Router();
 
@@ -34,8 +35,8 @@ const chunkToSource = (c: QnaChunk) => ({
 //   error  {message}   — request failed
 router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Response) => {
   const student = req.user;
-  const { lectureId, question, sessionId, tutoringMode } = (req.body ?? {}) as {
-    lectureId?: unknown; question?: unknown; sessionId?: unknown; tutoringMode?: unknown;
+  const { lectureId, question, sessionId, tutoringMode, playback: rawPlayback } = (req.body ?? {}) as {
+    lectureId?: unknown; question?: unknown; sessionId?: unknown; tutoringMode?: unknown; playback?: unknown;
   };
 
   if (!student) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
@@ -44,6 +45,14 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
     typeof question !== 'string' || !question.trim() || question.length > MAX_QUESTION_CHARS
   ) {
     res.status(400).json({ success: false, message: 'Invalid lectureId, sessionId or question' });
+    return;
+  }
+
+  let playback: PlaybackPosition | undefined;
+  try {
+    playback = readPlaybackPosition(rawPlayback);
+  } catch (error) {
+    res.status(400).json({ success: false, message: (error as Error).message });
     return;
   }
 
@@ -85,6 +94,7 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
     if (!res.writableEnded) logger.info(`[CHAT-STREAM] client disconnected before the answer — heartbeat stopped (session #${String(sessionId)})`);
   });
 
+  // Send the prepared payload to the receiver.
   const send = (event: string, data: unknown): void => {
     if (clientGone || res.writableEnded) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -102,10 +112,13 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
       question:  question.trim(),
       sessionId: sessionId as number,
       tutoringMode,
+      playback,
       // Preserve the internal streaming generation path and its PII checks,
       // but never send provisional tokens before verification settles.
       stream: {
+        // Handle the next piece of the streamed response.
         onDelta: () => {},
+        // Clear the state for a new run.
         onReset: () => {},
       },
     });

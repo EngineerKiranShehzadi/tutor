@@ -14,18 +14,21 @@ import {
   createChatSession,
   deleteChatSession,
   renameChatSession,
-} from '../../services/chat.service';
+} from '../../services/chat/chat.service';
 import { AppError } from '../../middleware/errorHandler';
-import { enforceAskQuota, AskQuotaExceededError } from '../../services/ask-quota.service';
+import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-quota.service';
 import { logger } from '../../utils/logger';
 import { logSafeText } from '../../observability/sanitize';
+import { readPlaybackPosition } from '../../services/transcripts/lecture-transcript.service';
 
+// Read the student.
 function getStudent(ctx: GraphQLContext) {
   const user = (ctx.req as AuthenticatedRequest).user;
   if (!user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHENTICATED' } });
   return user;
 }
 
+// Convert the evidence chunk to its API response shape.
 function chunkToGql(c: QnaChunk) {
   return {
     id:        c.id,
@@ -36,6 +39,7 @@ function chunkToGql(c: QnaChunk) {
   };
 }
 
+// Run the operation and translate errors for the caller.
 function wrap(fn: () => Promise<unknown>) {
   return fn().catch((err: unknown) => {
     if (err instanceof AskQuotaExceededError) {
@@ -75,6 +79,7 @@ function mapEntry(e: Record<string, unknown>) {
 
 export const chatResolvers = {
   Query: {
+    // Resolve the request for chat sessions.
     // ── Session queries ──────────────────────────────────────
     chatSessions: (
       _: unknown,
@@ -86,6 +91,7 @@ export const chatResolvers = {
         return getChatSessions(student.id, lectureId);
       }),
 
+    // Resolve the request for session history.
     sessionHistory: (
       _: unknown,
       { sessionId }: { sessionId: number },
@@ -97,6 +103,7 @@ export const chatResolvers = {
         return entries.map(e => mapEntry(e as unknown as Record<string, unknown>));
       }),
 
+    // Resolve the request for chat history.
     // ── Legacy queries (kept for ChatDrawer / backward compat) ──
     chatHistory: (
       _: unknown,
@@ -109,6 +116,7 @@ export const chatResolvers = {
         return entries.map(e => mapEntry(e as unknown as Record<string, unknown>));
       }),
 
+    // Resolve the request for paginated chat history.
     paginatedChatHistory: (
       _: unknown,
       { lectureId, limit, offset }: { lectureId: number; limit: number; offset: number },
@@ -124,6 +132,7 @@ export const chatResolvers = {
         };
       }),
 
+    // Search the chat history.
     searchChatHistory: (
       _: unknown,
       { lectureId, query }: { lectureId: number; query: string },
@@ -137,6 +146,7 @@ export const chatResolvers = {
   },
 
   Mutation: {
+    // Create the chat session.
     // ── Session mutations ─────────────────────────────────────
     createChatSession: (
       _: unknown,
@@ -148,6 +158,7 @@ export const chatResolvers = {
         return createChatSession(student.id, lectureId);
       }),
 
+    // Delete the chat session.
     deleteChatSession: (
       _: unknown,
       { id }: { id: number },
@@ -158,6 +169,7 @@ export const chatResolvers = {
         return deleteChatSession(student.id, id);
       }),
 
+    // Rename the chat session.
     renameChatSession: (
       _: unknown,
       { id, title }: { id: number; title: string },
@@ -168,10 +180,11 @@ export const chatResolvers = {
         return renameChatSession(student.id, id, title);
       }),
 
+    // Ask the lecture agent.
     // ── Core AI mutation ──────────────────────────────────────
     askLectureAgent: (
       _: unknown,
-      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string } },
+      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string; playback?: unknown } },
       ctx: GraphQLContext
     ) =>
       wrap(async () => {
@@ -179,6 +192,7 @@ export const chatResolvers = {
         if (!input.question.trim()) {
           throw new GraphQLError('Question cannot be empty', { extensions: { code: 'BAD_REQUEST' } });
         }
+        const playback = readPlaybackPosition(input.playback);
         await enforceAskQuota(student.id);
         logger.info(`[CHAT] "${student.email}" → session #${input.sessionId}: "${logSafeText(input.question, 80)}"`);
         const { answer, sources } = await askLectureAgent({
@@ -187,10 +201,12 @@ export const chatResolvers = {
           question:  input.question.trim(),
           sessionId: input.sessionId,
           tutoringMode: input.tutoringMode,
+          playback,
         });
         return { answer, sources: sources.map(chunkToGql) };
       }),
 
+    // Clear the chat.
     // ── Legacy mutations ──────────────────────────────────────
     clearChat: (
       _: unknown,
@@ -203,6 +219,7 @@ export const chatResolvers = {
         return { success: true, message: 'Chat cleared.' };
       }),
 
+    // Delete the chat entry.
     deleteChatEntry: (
       _: unknown,
       { id }: { id: number },
@@ -213,6 +230,7 @@ export const chatResolvers = {
         return deleteChatEntry(student.id, id);
       }),
 
+    // Rename the chat entry.
     renameChatEntry: (
       _: unknown,
       { id, label }: { id: number; label: string },

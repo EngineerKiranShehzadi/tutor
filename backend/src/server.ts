@@ -1,8 +1,8 @@
 import './config/network'; // first: IPv4-only connections (see config/network.ts)
 import { createApp } from './app';
 import pool, { connectDB } from './config/database';
-import { verifyEmailTransport } from './services/email.service';
-import { purgeExpiredRefreshTokens } from './services/auth.service';
+import { verifyEmailTransport } from './services/accounts/email.service';
+import { purgeExpiredRefreshTokens } from './services/accounts/auth.service';
 import { env } from './config/env';
 import { assertRetrievalProvidersConfigured } from './config/retrieval-providers';
 import { assertLlmProvidersConfigured } from './config/llm-providers';
@@ -18,7 +18,9 @@ import type { Server } from 'http';
 // resume interval below is unref()'d, so it never holds shutdown up.
 let shuttingDown = false;
 
+// Install the shutdown handlers.
 const installShutdownHandlers = (server: Server): void => {
+  // Read the configured shutdown.
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -58,6 +60,7 @@ const installShutdownHandlers = (server: Server): void => {
   process.on('SIGINT',  () => { void shutdown('SIGINT'); });
 };
 
+// Read the configured start.
 const start = async () => {
   try {
     assertRetrievalProvidersConfigured();
@@ -93,7 +96,7 @@ const start = async () => {
       setTimeout(purgeRefreshTokens, 60_000).unref();
       setInterval(purgeRefreshTokens, 6 * 60 * 60 * 1000).unref();
 
-      import('./services/dataset-version.service')
+      import('./services/datasets/dataset-version.service')
         .then(m => {
           void m.resumePendingVersions().catch(err => logger.error('[DATASET] resume on startup failed', err));
           // Safety net: if a retry timer was ever lost, a build still finishes on its own.
@@ -106,7 +109,7 @@ const start = async () => {
       // Warm summaries missing for the active dataset version. The stored
       // provider/model/prompt fingerprint also makes this the rebuild path
       // after summary generation settings change.
-      import('./services/lecture-summary.service')
+      import('./services/courses/lecture-summary.service')
         .then(m => {
           void m.warmMissingLectureSummaries()
             .then(count => logger.info(`[LECTURE-SUMMARY] Startup warm-up checked ${count} active lecture version(s)`))

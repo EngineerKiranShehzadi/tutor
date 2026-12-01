@@ -21,12 +21,14 @@ export const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([429, 500, 502, 5
 
 // The request never produced an HTTP response (DNS, refused, reset, timeout).
 export class NetworkError extends Error {
+  // Initialize this network error.
   constructor(message: string) {
     super(message);
     this.name = 'NetworkError';
   }
 }
 
+// Build the default sleep value.
 const defaultSleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 // Retry-After is not documented by OpenAI or Voyage, but honour it when sent.
@@ -52,6 +54,7 @@ export async function postJsonWithRetry(
   const baseDelayMs = opts.baseDelayMs ?? 500;
   const maxDelayMs = opts.maxDelayMs ?? 30_000;
   const sleep = opts.sleep ?? defaultSleep;
+  // Build the backoff value.
   const backoff = (attempt: number): number =>
     Math.min(maxDelayMs, baseDelayMs * 2 ** attempt) * (1 + Math.random() * 0.25);
 

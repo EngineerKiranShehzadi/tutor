@@ -2,7 +2,7 @@
 // Run only against the disposable local integration database.
 import assert from 'assert/strict';
 import pool from '../config/database';
-import { expandContextCandidates } from '../services/context-family.service';
+import { expandContextCandidates } from '../services/retrieval/context-family.service';
 import type { QnaChunk } from '../types';
 
 async function run(): Promise<void> {

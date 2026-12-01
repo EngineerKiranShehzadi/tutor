@@ -47,6 +47,7 @@ export const pickBestVoice = <V extends VoiceLike>(voices: V[]): V | null => {
   return voices.find(v => v.lang.startsWith('en')) ?? voices[0] ?? null;
 };
 
+// Choose an available voice for speech playback.
 export const getBestVoice = (): SpeechSynthesisVoice | null =>
   pickBestVoice(window.speechSynthesis.getVoices());
 

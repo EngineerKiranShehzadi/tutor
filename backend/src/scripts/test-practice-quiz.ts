@@ -1,5 +1,5 @@
 import assert from 'assert/strict';
-import {allocateByLecture,validateGenerated,verifiedQuestionIndexes,mapWithConcurrency} from '../services/practice-quiz.service';
+import {allocateByLecture,validateGenerated,verifiedQuestionIndexes,mapWithConcurrency} from '../services/quizzes/practice-quiz.service';
 
 const plan=allocateByLecture([10,11,12,13,14,15,16]);
 assert.equal([...plan.values()].reduce((sum,n)=>sum+n,0),10);

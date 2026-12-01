@@ -6,11 +6,17 @@ import { getAccessToken, refreshAccessToken } from './auth-token';
 // send a POST body or an Authorization header, so this reads the response
 // stream directly with fetch.
 
+export interface PlaybackPosition {
+  videoId: string;
+  positionMs: number;
+}
+
 export interface AskStreamParams {
   lectureId: number;
   sessionId: number;
   question:  string;
   tutoringMode?: TutoringMode;
+  playback?: PlaybackPosition;
 }
 
 export interface AskStreamHandlers {
@@ -56,12 +62,14 @@ function drainEvents(buffer: string): { events: ParsedEvent[]; rest: string } {
   return { events, rest };
 }
 
+// Read the configured stream ask.
 export async function streamAsk(
   params: AskStreamParams,
   handlers: AskStreamHandlers,
   signal: AbortSignal
 ): Promise<AskStreamResult> {
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? '';
+  // Send the prepared payload to the receiver.
   const send = (token: string | null) => fetch(`${apiBase}/chat/ask-stream`, {
     method: 'POST',
     headers: {

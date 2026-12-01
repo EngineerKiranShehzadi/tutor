@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
+import api from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
 import { useRouter } from 'next/navigation';
-import { useApolloClient, useQuery, useMutation } from '@apollo/client';
+import { useQuery, useMutation } from '@apollo/client';
 import { GET_REGISTERED_STUDENTS } from '@/graphql/analytics.queries';
 import { DELETE_USER_MUTATION } from '@/graphql/admin.mutations';
 import { AdminPageHero } from '@/components/admin/AdminPageHero';
@@ -18,9 +19,6 @@ interface Student {
 }
 
 const PAGE_SIZE = 10;
-// Export pages through the same server API, 100 rows at a time (AD6).
-const EXPORT_PAGE = 100;
-const EXPORT_MAX = 20_000;
 
 interface StudentPage {
   items: Student[]; total: number; hasMore: boolean;
@@ -45,7 +43,6 @@ const outlineBtn = btnRow;
  */
 export default function AdminStudents() {
   const router = useRouter();
-  const client = useApolloClient();
   const [deleteUser, { loading: deleting }] = useMutation(DELETE_USER_MUTATION);
 
   const [searchInput,  setSearchInput]  = useState('');
@@ -96,20 +93,11 @@ export default function AdminStudents() {
     { key: 'INACTIVE', label: 'Have not asked yet' },
   ];
 
-  // Every student matching the current filters, fetched page by page.
+  // Export students matching the current filters.
   const handleExport = async () => {
     setExporting(true); setPageError('');
     try {
-      const all: Student[] = [];
-      for (let offset = 0; offset < EXPORT_MAX; offset += EXPORT_PAGE) {
-        const { data: d } = await client.query<{ registeredStudents: StudentPage }>({
-          query: GET_REGISTERED_STUDENTS,
-          variables: { limit: EXPORT_PAGE, offset, ...filters },
-          fetchPolicy: 'network-only',
-        });
-        all.push(...d.registeredStudents.items);
-        if (!d.registeredStudents.hasMore) break;
-      }
+      const { data: { data: all } } = await api.post<{ data: Student[] }>('/admin/exports/students', filters);
       const rows = [['Name', 'Email', 'Questions asked', 'Joined']];
       all.forEach(s => rows.push([
         s.name, s.email, String(s.questionCount), new Date(s.createdAt).toLocaleDateString(),
@@ -122,8 +110,10 @@ export default function AdminStudents() {
     }
   };
 
+  // Start the delete.
   const startDelete = (id: string) => { setDeleteId(id); setPageError(''); setNotice(''); };
 
+  // Load the confirm delete result.
   const confirmDelete = async (student: Student) => {
     try {
       await deleteUser({ variables: { id: student.id } });

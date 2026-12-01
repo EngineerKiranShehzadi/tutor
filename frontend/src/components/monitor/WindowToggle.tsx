@@ -1,6 +1,7 @@
 'use client';
 import { MONITOR_WINDOWS, type MonitorWindow } from './monitor-api';
 
+// Render the window toggle.
 export function WindowToggle({ value, onChange }: { value: MonitorWindow; onChange: (w: MonitorWindow) => void }) {
   return (
     /* Was built for the old dark heading band: white on white/10, which on

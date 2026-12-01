@@ -1,14 +1,16 @@
 // Offline integration checks for document section mapping.
 // No database, model or network requests are made.
 import assert from 'assert/strict';
-import { visualTimeConflict } from '../services/document-vision.service';
+import { visualTimeConflict } from '../services/datasets/document-vision.service';
 import {
   documentToRows,
   supportedDatasetExtension,
   runDocumentExtractor,
-} from '../services/document-ingestion.service';
-import { buildChunkPieces, buildChunkPiecesReport, MAX_PIECES_PER_ROW, SPLIT_THRESHOLD_CHARS, toFileRowsReport } from '../services/chunk.service';
-import { matchRows } from '../services/dataset-plan';
+  applyVisualReviewDecisions,
+} from '../services/datasets/document-ingestion.service';
+import { buildChunkPieces, buildChunkPiecesReport, MAX_PIECES_PER_ROW, SPLIT_THRESHOLD_CHARS, toFileRowsReport } from '../services/datasets/chunk.service';
+import { matchRows } from '../services/datasets/dataset-plan';
+import { subtitleToRows, timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
 
 async function run() {
   const sourceSchedule = 'Spend Time in Park (with Kids) | 16:30 to 17:315';
@@ -39,6 +41,46 @@ async function run() {
   assert.equal(supportedDatasetExtension('lesson.srt'), '.srt');
   assert.equal(supportedDatasetExtension('lesson.vtt'), '.vtt');
   assert.equal(supportedDatasetExtension('virus.exe'), null);
+
+  const transcriptRows = (source: string) => timestampedTextToRows('intro.txt', Buffer.from(source));
+  assert.equal(transcriptRows('Chapter 1: Introduction\nOrdinary lecture notes.'), null);
+  assert.equal(transcriptRows('[12:2020] Reference followed by ordinary text.'), null);
+  const transcript = transcriptRows(
+    '\uFEFFChapter 1: Welcome\r\n[00:04] [Music]\r\n[00:08] Welcome to the course.\r\n\r\n' +
+    'Chapter 2: Practice\r\n[00:12] Try the first example.\r\n[01:45] Try the second example.\r\n' +
+    '[01:02:03] Recap.'
+  );
+  assert.ok(transcript);
+  assert.equal(transcript.units, 5);
+  const { rows: timedRows, skipped: skippedTimedRows } = toFileRowsReport(transcript.rows);
+  assert.deepEqual(skippedTimedRows, []);
+  assert.deepEqual(timedRows.map(row => [row.start_time, row.end_time, row.topic, row.answer]), [
+    ['00:00:04.000', null, 'Chapter 1: Welcome', '[Music] Welcome to the course.'],
+    ['00:00:12.000', null, 'Chapter 2: Practice', 'Try the first example.'],
+    ['00:01:45.000', null, 'Chapter 2: Practice', 'Try the second example.'],
+    ['01:02:03.000', null, 'Chapter 2: Practice', 'Recap.'],
+  ]);
+  const longCue = 'x'.repeat(2400);
+  const longTranscript = transcriptRows(`[00:04] ${longCue}`);
+  assert.ok(longTranscript);
+  assert.equal(longTranscript.rows.map(row => row.answer).join(''), longCue);
+  assert.equal(new Set(longTranscript.rows.map(row => row.question)).size, longTranscript.rows.length);
+  assert.ok(longTranscript.rows.every(row => row.start_time === '00:00:04.000' && row.end_time === undefined));
+  assert.throws(() => transcriptRows('[00:61] Invalid.'), /Invalid transcript timestamp on line 1/);
+  assert.throws(() => transcriptRows('[00:08] First.\n[00:04] Second.'), /out of order on line 2/);
+  assert.throws(() => transcriptRows('[00:04] First.\n[00:12]'), /Transcript line 2/);
+  assert.throws(() => timestampedTextToRows('intro.txt', Buffer.concat([Buffer.from('[00:04] '), Buffer.from([0xff])])), /UTF-8 text/);
+
+  for (const [extension, source] of [
+    ['.srt', '1\n00:00:04,250 --> 00:00:08,000\nWelcome.\n'],
+    ['.vtt', 'WEBVTT\n\n00:04.250 --> 00:08.000\nWelcome.\n'],
+  ]) {
+    const { rows: [row], units } = subtitleToRows(`intro${extension}`, Buffer.from(source), extension);
+    assert.equal(units, 1);
+    assert.equal(row.start_time, '00:00:04.250');
+    assert.equal(row.end_time, '00:00:08.000');
+    assert.equal(row.answer, 'Welcome.');
+  }
 
   const rows = await documentToRows('chapter-one.pdf', {
     units: [{ locator: 'Page 3', text: 'Python variables store values. '.repeat(95) }],
@@ -262,6 +304,39 @@ async function run() {
     documentToRows('empty.txt', { units: [], warnings: [] }),
     /No selectable text/
   );
+  // --- applyVisualReviewDecisions: a visual must appear exactly once ---
+  const inlineRow = () => ({
+    qa_id: 'x1', is_document_chunk: true,
+    question: 'Source excerpt: deck.pptx | Slide 16 | Part 1',
+    answer: 'Native slide text.\n\n[Diagram and figure interpretation from Slide 16]\n\nVisual topic: Ethics\nThe table shows A, B, C.',
+    topic: 'Slide 16', start_time: 'deck.pptx | Slide 16',
+  });
+  const page16 = { locator: 'Slide 16', confidence: 1, reason: '', image: '', candidateDescription: 'The table shows A, B, C in detail.', candidateIncluded: true };
+
+  const inlineIncluded = applyVisualReviewDecisions([inlineRow()], [page16], { 'Slide 16': { include: true, reviewed: true } }, 'deck.pptx');
+  assert.equal(inlineIncluded.length, 1, 'inline visual + include must not add a duplicate record');
+  assert.ok(inlineIncluded[0].answer!.includes('[Diagram and figure interpretation from Slide 16]'), 'inline visual preserved when included');
+  assert.ok(!inlineIncluded.some(r => typeof r.question === 'string' && r.question.includes('| Slide 16 | Visual')), 'no separate Visual row added for an inline visual');
+
+  const inlineExcluded = applyVisualReviewDecisions([inlineRow()], [page16], { 'Slide 16': { include: false, reviewed: true } }, 'deck.pptx');
+  assert.equal(inlineExcluded.length, 1, 'excluding an inline visual keeps the native row');
+  assert.ok(!inlineExcluded[0].answer!.includes('[Diagram and figure interpretation'), 'excluded inline visual is stripped out');
+  assert.equal(inlineExcluded[0].answer!.trim(), 'Native slide text.', 'native slide text is retained after stripping the visual');
+
+  const nativeOnly = () => ({
+    qa_id: 'y1', is_document_chunk: true,
+    question: 'Source excerpt: deck.pptx | Slide 27 | Part 1',
+    answer: 'Common Approaches heading only.', topic: 'Slide 27', start_time: 'deck.pptx | Slide 27',
+  });
+  const page27 = { locator: 'Slide 27', confidence: 1, reason: '', image: '', candidateDescription: 'A four-row approaches table with principles.', candidateIncluded: false };
+
+  const separateAdded = applyVisualReviewDecisions([nativeOnly()], [page27], { 'Slide 27': { include: true, reviewed: true } }, 'deck.pptx');
+  assert.equal(separateAdded.length, 2, 'a non-inline visual that is included becomes one separate record');
+  assert.ok(separateAdded.some(r => typeof r.question === 'string' && r.question.includes('| Slide 27 | Visual 1')), 'separate Visual 1 row is added');
+
+  const separateExcluded = applyVisualReviewDecisions([nativeOnly()], [page27], { 'Slide 27': { include: false, reviewed: true } }, 'deck.pptx');
+  assert.equal(separateExcluded.length, 1, 'excluding a non-inline visual adds nothing');
+
   console.log('Document ingestion checks passed');
 }
 

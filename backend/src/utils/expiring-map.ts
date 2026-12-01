@@ -8,8 +8,10 @@ export class ExpiringMap<V> {
   private readonly entries = new Map<string, { value: V; expiresAt: number }>();
   private lastSweep = 0;
 
+  // Initialize this expiring map.
   constructor(private readonly maxEntries: number, private readonly sweepEveryMs = 60_000) {}
 
+  // Get the expiring map data.
   get(key: string, now = Date.now()): V | undefined {
     const e = this.entries.get(key);
     if (!e) return undefined;
@@ -17,6 +19,7 @@ export class ExpiringMap<V> {
     return e.value;
   }
 
+  // Set the expiring map data.
   set(key: string, value: V, ttlMs: number, now = Date.now()): void {
     this.entries.delete(key); // re-insert so the newest write is evicted last
     this.entries.set(key, { value, expiresAt: now + ttlMs });
@@ -30,6 +33,8 @@ export class ExpiringMap<V> {
     }
   }
 
+  // Return the current size.
   get size(): number { return this.entries.size; }
+  // Clear the expiring map data.
   clear(): void { this.entries.clear(); }
 }

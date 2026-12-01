@@ -17,7 +17,7 @@ const captured: Record<string, unknown>[] = [];
 
 async function main() {
   const { resolveLlmProvider } = await import('../llm/llm-provider.resolver');
-  const { selectHistoryTurns } = await import('../services/chat.service');
+  const { selectHistoryTurns } = await import('../services/chat/chat.service');
   const { env } = await import('../config/env');
   type Thinking = Parameters<typeof import('../llm/providers/openai-llm.provider').toOpenAiReasoningEffort>[0];
 
@@ -111,7 +111,7 @@ async function main() {
   cases.push({ label: 'selectHistoryTurns: N larger than history returns all; 0 returns none', run: () =>
     selectHistoryTurns(history, 50).length === 15 && selectHistoryTurns(history, 0).length === 0 });
   cases.push({ label: 'chat.service uses env.CHAT.HISTORY_TURNS (no hard-coded window)', run: () => {
-    const src = require('fs').readFileSync(path.join(__dirname, '../services/chat.service.ts'), 'utf8') as string;
+    const src = require('fs').readFileSync(path.join(__dirname, '../services/chat/chat.service.ts'), 'utf8') as string;
     return src.includes('selectHistoryTurns(recentHistory, env.CHAT.HISTORY_TURNS)') && !src.includes('.slice(-10)') && typeof env.CHAT.HISTORY_TURNS === 'number';
   } });
 

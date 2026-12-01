@@ -1,6 +1,6 @@
 import type { QnaChunk } from '../../../types';
 import type { NotFoundReason } from '../../../observability/types';
-import { dedupeAndSelect, DEFAULT_MIN_RERANK_SCORE } from '../../../services/rerank.service';
+import { dedupeAndSelect, DEFAULT_MIN_RERANK_SCORE } from '../../../services/retrieval/rerank.service';
 import { getActiveTrace } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
 import { env } from '../../../config/env';
@@ -42,6 +42,7 @@ export async function retrieveForSubquery(
   lectureId: number,
   deps: SubqueryRetrievalDeps
 ): Promise<SubqueryRetrievalOutcome> {
+  // Run the decomposed retrieval operation.
   const run = async (): Promise<SubqueryRetrievalOutcome> => {
     let stage: NonNullable<SubqueryRetrievalOutcome['failedStage']> = 'EMBEDDING';
     let candidateCount = 0;
@@ -253,6 +254,7 @@ export async function retrieveForDecomposedQuery(
 ): Promise<DecomposedRetrievalResult> {
   const { lectureId, subqueries, desiredCount = SINGLE_QUERY_CONTEXT_CHUNKS } = params;
 
+  // Run the decomposed retrieval operation.
   const run = async (): Promise<DecomposedRetrievalResult> => {
     const perSubquery = await Promise.all(
       subqueries.map((subquery, index) => retrieveForSubquery(index, subquery, lectureId, deps))

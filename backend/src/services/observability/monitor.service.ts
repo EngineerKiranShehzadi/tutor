@@ -15,6 +15,7 @@ const WINDOW_INTERVAL: Record<MonitorWindow, string> = {
   '30d': '30 days',
 };
 
+// Parse the window.
 export const parseWindow = (v: unknown): MonitorWindow =>
   v === '7d' || v === '30d' ? v : '24h';
 
@@ -38,6 +39,7 @@ const VERIFIER_OK = `(${NON_PROBLEM_VERIFIER_REASONS.map(s => `'${s}'`).join(', 
 const VERIFIER_NOT_A_PROBLEM = [...NON_PROBLEM_VERIFIER_REASONS, 'REVISED_AND_VERIFIED'];
 const VERIFIER_FINE = `(${VERIFIER_NOT_A_PROBLEM.map(s => `'${s}'`).join(', ')})`;
 
+// Convert the value to a number.
 const num = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
 // Rates are 0..1; null (not 0) when there were no requests.
@@ -96,6 +98,7 @@ export interface PeriodSummary {
   formatRepairsRefused: number;
 }
 
+// Summarize the period.
 async function summarizePeriod(startOffset: string, endOffset: string): Promise<PeriodSummary> {
   // created_at in [now - startOffset, now - endOffset)
   const { rows } = await query<Record<string, unknown>>(
@@ -139,6 +142,7 @@ async function summarizePeriod(startOffset: string, endOffset: string): Promise<
   };
 }
 
+// Read the summary.
 export async function getSummary(window: MonitorWindow): Promise<{ window: MonitorWindow; current: PeriodSummary; previous: PeriodSummary }> {
   const w = WINDOW_INTERVAL[window];
   const doubled = { '24h': '48 hours', '7d': '14 days', '30d': '60 days' }[window];
@@ -159,6 +163,7 @@ export interface TimeseriesBucket {
   p95Ms: number;
 }
 
+// Read the timeseries.
 export async function getTimeseries(window: MonitorWindow): Promise<{ window: MonitorWindow; bucketSize: 'hour' | 'day'; buckets: TimeseriesBucket[] }> {
   const unit = bucketUnit(window);
   // The series starts at the bucket containing (now - window) so every
@@ -369,6 +374,7 @@ export interface LectureStats {
   p50Ms: number | null;
 }
 
+// Read the lecture stats.
 export async function getLectureStats(window: MonitorWindow): Promise<LectureStats[]> {
   const { rows } = await query<Record<string, unknown>>(
     `SELECT l.id AS lecture_id, l.title,
@@ -401,6 +407,7 @@ export async function getLectureStats(window: MonitorWindow): Promise<LectureSta
 
 export interface StageStats { stage: string; p50Ms: number; p95Ms: number; count: number }
 
+// Read the stage stats.
 export async function getStageStats(window: MonitorWindow): Promise<StageStats[]> {
   const { rows } = await query<Record<string, unknown>>(
     `SELECT s.key AS stage,

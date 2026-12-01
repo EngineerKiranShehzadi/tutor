@@ -13,6 +13,7 @@ export type VisemeKey = 'aa' | 'ih' | 'ou' | 'ee' | 'oh';
 export const VISEME_KEYS: VisemeKey[] = ['aa', 'ih', 'ou', 'ee', 'oh'];
 
 export type MouthWeights = Record<VisemeKey, number>;
+// Build the closed mouth value.
 export const closedMouth = (): MouthWeights => ({ aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 });
 
 export interface VisemeSegment {
@@ -54,6 +55,7 @@ const ROUNDED = new Set(['w', 'q']);                 // lips round
 
 interface Token { viseme: VisemeKey | null; weight: number; ms: number; charIndex: number }
 
+// Check whether the input matches the tokenize pattern.
 const tokenize = (text: string): Token[] => {
   const out: Token[] = [];
   const t = text.toLowerCase();
@@ -117,6 +119,7 @@ export const timeForChar = (tl: LipSyncTimeline, charIndex: number): number => {
   return seg ? seg.startMs : tl.durationMs;
 };
 
+// Build the smooth value.
 const smooth = (x: number) => x * x * (3 - 2 * x);   // smoothstep
 
 /**
@@ -140,8 +143,10 @@ export const sampleTimeline = (tl: LipSyncTimeline, tMs: number): MouthWeights =
 /** Exponential smoothing with separate attack/release so the mouth neither snaps nor lags. */
 export class MouthSmoother {
   private cur = closedMouth();
+  // Initialize this mouth smoother.
   constructor(private attackPerSec = 28, private releasePerSec = 16) {}
 
+  // Build the step value.
   step(dtSec: number, target: MouthWeights): MouthWeights {
     for (const k of VISEME_KEYS) {
       const rate = target[k] > this.cur[k] ? this.attackPerSec : this.releasePerSec;
@@ -153,5 +158,6 @@ export class MouthSmoother {
     return { ...this.cur };
   }
 
+  // Clear the current values and restore the defaults.
   reset(): void { this.cur = closedMouth(); }
 }

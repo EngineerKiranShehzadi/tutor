@@ -22,8 +22,10 @@ import { stageLabel } from '@/lib/monitor-labels';
 // Six, not eight. Past the sixth the bars are stubs and the list is just
 // long; the point is which two or three steps hold everything up.
 const MAX_STEPS = 6;
+// Format the value for display.
 const fmt = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 
+// Render the stage chart.
 export function StageChart({ windowKey, tick }: { windowKey: MonitorWindow; tick: number }) {
   const { data, loading, error, reload } = useMonitorData<StageStats[]>(
     (s) => monitorApi.getStages(windowKey, s), windowKey, tick);

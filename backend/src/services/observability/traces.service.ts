@@ -90,7 +90,9 @@ const SORT_COLUMNS = {
 } as const;
 const INT_ID = /^\d{1,9}$/;
 
+// Encode the cursor.
 const encodeCursor = (sortKey: string, id: string): string => Buffer.from(JSON.stringify([sortKey, id])).toString('base64url');
+// Decode the cursor.
 function decodeCursor(cursor: string): [string, string] {
   try {
     const v = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as unknown;
@@ -104,6 +106,7 @@ function decodeCursor(cursor: string): [string, string] {
 export function buildTraceListQuery(filters: TraceListFilters, limit: number): { sql: string; params: unknown[] } {
   const where: string[] = ['exported_to_phoenix'];
   const params: unknown[] = [];
+  // Build the param value.
   const param = (value: unknown): string => { params.push(value); return `$${params.length}`; };
 
   if (filters.startTime) where.push(`created_at >= ${param(filters.startTime)}::timestamptz`);
@@ -179,6 +182,7 @@ export function summaryFromLogRow(r: LogListRow): TraceSummary {
   };
 }
 
+// List the traces from request log.
 async function listTracesFromRequestLog(filters: TraceListFilters, limit: number): Promise<TraceListResult> {
   const { sql, params } = buildTraceListQuery(filters, limit);
   const { rows } = await query<LogListRow>(sql, params);
@@ -214,10 +218,12 @@ export const FILTER_SCAN_LIMIT = 500;
 // is refused rather than silently matching nothing.
 const NEEDS_REQUEST_LOG: (keyof TraceListFilters)[] = ['lectureId', 'userId', 'route', 'model', 'memoryResult', 'errorCode'];
 
+// Check for page filters.
 const hasPageFilters = (f: TraceListFilters): boolean =>
   !!(f.traceId || f.status || f.errorOnly || f.search)
   || f.minLatencyMs !== undefined || f.maxLatencyMs !== undefined;
 
+// Apply the page filters.
 function applyPageFilters(traces: TraceSummary[], f: TraceListFilters): TraceSummary[] {
   return traces.filter(t => {
     if (f.traceId && t.traceId !== f.traceId) return false;
@@ -262,6 +268,7 @@ async function fetchTracePage(filters: TraceListFilters, cursor: string | null, 
   return { traces: (data?.data ?? []) as PhoenixTracePage['traces'], nextCursor: data?.next_cursor ?? null };
 }
 
+// Convert the value to summary.
 const toSummary = (t: PhoenixTracePage['traces'][number]): TraceSummary => {
   const rawSpans = (t.spans ?? []) as unknown as RawPhoenixSpan[];
   const spans = rawSpans.map(s => mapPhoenixSpan(s, t.trace_id));
@@ -280,6 +287,7 @@ const toSummary = (t: PhoenixTracePage['traces'][number]): TraceSummary => {
   });
 };
 
+// List the traces.
 export async function listTraces(filters: TraceListFilters): Promise<TraceListResult> {
   const caps = await getPhoenixCapabilities();
   if (!caps.reachable) throw new ObservabilityError('PHOENIX_UNREACHABLE', 'Phoenix server is unreachable');
@@ -333,6 +341,7 @@ async function traceSummaryFromLog(traceId: string): Promise<TraceSummary | null
   return rows[0] ?? null;
 }
 
+// Read the trace detail.
 export async function getTraceDetail(traceId: string): Promise<TraceDetail> {
   const caps = await getPhoenixCapabilities();
   if (!caps.reachable) throw new ObservabilityError('PHOENIX_UNREACHABLE', 'Phoenix server is unreachable');

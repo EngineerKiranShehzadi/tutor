@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { ADMIN_LOGIN_PATH, loginPathFor } from './lib/login-path';
 
 // Server-side gate for the signed-in areas: a visitor with no session cookie is
-// redirected to /login before any protected page (or its markup) is sent.
+// redirected to its sign-in screen before any protected page is sent.
 //
 // It checks only that the httpOnly refresh cookie is PRESENT — this server
 // cannot verify it (the signing secret stays with the API), and it does not
@@ -13,10 +14,13 @@ import { NextResponse, type NextRequest } from 'next/server';
 // shared parent domain (see backend/.env.example).
 const REFRESH_COOKIE = 'refreshToken';
 
+// Redirect unsigned visitors to the correct sign-in page.
 export function middleware(req: NextRequest) {
-  if (req.cookies.has(REFRESH_COOKIE)) return NextResponse.next();
+  if (req.nextUrl.pathname === ADMIN_LOGIN_PATH || req.cookies.has(REFRESH_COOKIE)) {
+    return NextResponse.next();
+  }
   const url = req.nextUrl.clone();
-  url.pathname = '/login';
+  url.pathname = loginPathFor(req.nextUrl.pathname);
   url.search = '';
   return NextResponse.redirect(url);
 }

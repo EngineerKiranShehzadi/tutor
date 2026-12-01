@@ -26,6 +26,7 @@ interface MetricCardProps {
   sampleNote?: string;
 }
 
+// Render the metric card.
 export function MetricCard({
   label, value, tooltip, icon, comparisonPct, loading,
   available, unavailableReason, emptyMessage, sampleNote,

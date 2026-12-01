@@ -28,6 +28,7 @@ interface Props {
   isSpeechSupported?:  boolean; // false on Firefox / Safari — disables voice mode tab
 }
 
+// Render the chat drawer.
 export const ChatDrawer = ({
   isOpen, onClose, lectureTitle, agentName, messages, isTyping,
   isLoadingHistory, mode, onSetMode, onSend, onClearChat,
@@ -49,6 +50,7 @@ export const ChatDrawer = ({
     return () => clearInterval(id);
   }, [isRecording]);
 
+  // Handle the clear chat.
   const handleClearChat = () => {
     if (!confirmClear) { setConfirmClear(true); return; }
     onClearChat?.();

@@ -24,14 +24,17 @@ export function classifyErrorCode(err: unknown): string {
 // attributes and (via phoenix.ts's idGenerator) the Phoenix trace itself.
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 
+// Check whether the value matches the valid trace ID condition.
 export function isValidTraceId(id: unknown): id is string {
   return typeof id === 'string' && TRACE_ID_PATTERN.test(id) && /[1-9a-f]/.test(id);
 }
 
+// Generate the trace ID.
 function generateTraceId(): string {
   return randomBytes(16).toString('hex');
 }
 
+// Generate the span ID.
 function generateSpanId(): string {
   // 16 hex chars — same width as a real OTel span ID, so it reads naturally
   // next to Phoenix-native IDs in logs/UI even though it isn't one itself
@@ -67,6 +70,7 @@ export class RequestTrace {
   private attributes: SafeMetadata = {};
   private ended = false;
 
+  // Initialize this request trace.
   constructor(rootName: string, traceId?: string) {
     this.rootName = rootName;
     this.traceId = traceId ?? generateTraceId();
@@ -75,6 +79,7 @@ export class RequestTrace {
     this.startedAtHr = process.hrtime.bigint();
   }
 
+  // Set the attributes.
   setAttributes(attrs: SafeMetadata): void {
     Object.assign(this.attributes, attrs);
   }
@@ -89,6 +94,7 @@ export class RequestTrace {
     return spanContextStorage.run({ trace: this, parentSpanId: this.rootSpanId }, fn);
   }
 
+  // Wrap the operation in a trace span.
   async span<T>(
     name: string,
     fn: () => Promise<T>,
@@ -106,6 +112,7 @@ export class RequestTrace {
     const events: SpanEvent[] = [];
     const start = process.hrtime.bigint();
 
+    // Run the child.
     const runChild = () => spanContextStorage.run({ trace: this, parentSpanId: spanId }, fn);
 
     try {
@@ -159,6 +166,7 @@ export class RequestTrace {
     });
   }
 
+  // Record the end of the current span.
   end(status: SpanStatus, extraAttrs: SafeMetadata = {}): FinishedTrace {
     if (this.ended) {
       // Defensive — a double-end would only happen from a tracing bug, not
@@ -181,6 +189,7 @@ export class RequestTrace {
     };
   }
 
+  // Push the span.
   private pushSpan(args: {
     spanId: string; parentSpanId: string; name: string; kind: OpenInferenceSpanKind;
     start: bigint; status: SpanStatus; metadata: SafeMetadata; events: SpanEvent[];
@@ -205,6 +214,7 @@ export class RequestTrace {
   }
 }
 
+// Run span work safely and handle callback failures.
 function safeCall<T>(fn: () => T, fallback: T): T {
   try {
     return fn();

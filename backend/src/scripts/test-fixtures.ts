@@ -7,7 +7,7 @@
 import { createHash, randomBytes } from 'crypto';
 import * as XLSX from 'xlsx';
 import { query } from '../config/database';
-import { prepareDatasetVersion, finishDatasetVersion } from '../services/dataset-version.service';
+import { prepareDatasetVersion, finishDatasetVersion } from '../services/datasets/dataset-version.service';
 import { assertThrowawayDb } from './test-db-guard-lib';
 
 const EMBED_DIMS = 1024;

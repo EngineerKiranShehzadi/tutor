@@ -1,6 +1,7 @@
 'use client';
 import type { ObservabilityStatus } from '@/types/observability';
 
+// Render the phoenix connection indicator.
 export function PhoenixConnectionIndicator({ status, loading }: { status: ObservabilityStatus | null; loading: boolean }) {
   if (loading) {
     return <span className="inline-flex items-center gap-1.5 text-caption text-[var(--muted2)]"><span className="w-2 h-2 rounded-full bg-[var(--border)] animate-pulse" />Checking…</span>;
@@ -95,6 +96,7 @@ const PHOENIX_FAILURE = /phoenix|observability/i;
  */
 const TRACE_EXPIRED = /no spans found for trace/i;
 
+// Render the error state.
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   /**
    * Phoenix being off is a setting, not a fault.

@@ -16,6 +16,7 @@ import type { AvatarLoadStatus } from './AvatarCanvas';
 const VideoAvatar = dynamic(() => import('./VideoAvatar'), { ssr: false });
 const AvatarCanvas = dynamic(() => import('./AvatarCanvas'), {
   ssr: false,
+  // Build the loading value.
   loading: () => <div className="w-full h-full flex items-center justify-center text-[12px] text-[var(--muted2)]">Loading 3D engine…</div>,
 });
 
@@ -50,6 +51,7 @@ export interface TeacherAvatarPanelProps {
   compact?: boolean;
 }
 
+// Render an avatar control button.
 const Btn = ({ title, onClick, disabled, children, active }: { title: string; onClick: () => void; disabled?: boolean; children: React.ReactNode; active?: boolean }) => (
   <button
     type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}
@@ -58,6 +60,7 @@ const Btn = ({ title, onClick, disabled, children, active }: { title: string; on
   >{children}</button>
 );
 
+// Render the teacher avatar panel.
 export function TeacherAvatarPanel(p: TeacherAvatarPanelProps) {
   const [webgl, setWebgl] = useState<boolean | null>(null);       // null = not probed yet (SSR-safe)
   const [load, setLoad] = useState<{ status: AvatarLoadStatus; detail?: string }>({ status: 'loading' });
@@ -75,6 +78,7 @@ export function TeacherAvatarPanel(p: TeacherAvatarPanelProps) {
     const dot: Record<AvatarState, string> = {
       IDLE: 'bg-slate-400', LISTENING: 'bg-emerald-500', THINKING: 'bg-[var(--gold)]', SPEAKING: 'bg-[var(--accent)]', ERROR: 'bg-red-500',
     };
+    // Render the c btn.
     const CBtn = ({ title, onClick, disabled, active, children }: { title: string; onClick: () => void; disabled?: boolean; active?: boolean; children: React.ReactNode }) => (
       <button
         type="button" title={title} aria-label={title} onClick={onClick} disabled={disabled}

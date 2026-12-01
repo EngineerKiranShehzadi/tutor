@@ -11,6 +11,7 @@ export interface ActiveSpanContext {
 // imports logger, and logger needs this storage.
 export const spanContextStorage = new AsyncLocalStorage<ActiveSpanContext>();
 
+// Read the active trace ID.
 export function getActiveTraceId(): string | undefined {
   return spanContextStorage.getStore()?.trace.traceId;
 }

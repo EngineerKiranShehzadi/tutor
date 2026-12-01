@@ -21,6 +21,7 @@ type Tab = typeof TABS[number];
 
 const CARD = 'bg-[var(--card)] rounded-card border border-[var(--border)]';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
 /**
@@ -40,6 +41,7 @@ function SummaryField({ label, value, wrap = false }: { label: string; value: Re
   );
 }
 
+// Render the trace detail page.
 export default function TraceDetailPage({ params }: { params: { traceId: string } }) {
   const router = useRouter();
   const { traceId } = params;
@@ -52,6 +54,7 @@ export default function TraceDetailPage({ params }: { params: { traceId: string 
   const [noteText, setNoteText] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
+  // Load the trace ID data.
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -123,6 +126,7 @@ export default function TraceDetailPage({ params }: { params: { traceId: string 
   const allSpans = useMemo(() => (detail ? [...(detail.rootSpan ? [detail.rootSpan] : []), ...detail.spans] : []), [detail]);
   const selectedSpan = useMemo(() => allSpans.find(s => s.spanId === selectedSpanId) ?? null, [allSpans, selectedSpanId]);
 
+  // Submit the note.
   const submitNote = async () => {
     if (!noteText.trim()) return;
     setSavingNote(true);

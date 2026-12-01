@@ -3,7 +3,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, createElement, Fragm
 import { useMutation, useLazyQuery } from '@apollo/client';
 import { ChatMessage, ChunkSource } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
-import { streamAsk, StreamUnavailableError } from '@/lib/chat-stream';
+import { streamAsk, StreamUnavailableError, type PlaybackPosition } from '@/lib/chat-stream';
 import { serverMessage, FALLBACK_REPLY } from '@/lib/chat-errors';
 import { ChatSessionGuard } from '@/lib/chat-session-guard';
 import type { TutoringMode } from '@/lib/tutoring-mode';
@@ -33,6 +33,7 @@ export interface ChatSession {
 }
 
 
+// Build the entry to messages value.
 function entryToMessages(entry: HistoryEntry): ChatMessage[] {
   return [
     {
@@ -57,6 +58,7 @@ function entryToMessages(entry: HistoryEntry): ChatMessage[] {
 }
 
 export interface UseChatOptions {
+  getPausedPlayback?: () => PlaybackPosition | undefined;
   /**
    * Called with the server's FINAL (guardrail-checked) answer text once it is
    * known — never with a streamed draft. Return true when the caller speaks it
@@ -68,6 +70,7 @@ export interface UseChatOptions {
   onAnswerError?: () => void;
 }
 
+// Provide chat for the calling component.
 export const useChat = (lectureTitle: string, lectureId: number, agentName: string, options?: UseChatOptions) => {
   const [currentSessionId,  setCurrentSessionId]  = useState<number | null>(null);
   const [sessionMessages,   setSessionMessages]   = useState<ChatMessage[]>([]);
@@ -82,6 +85,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   const [inputText,         setInputText]         = useState('');
   const [tutoringMode, setTutoringMode] = useState<TutoringMode>('ACADEMIC');
   const tutoringModeRef = useRef<TutoringMode>('ACADEMIC');
+  // Choose the tutoring mode.
   const chooseTutoringMode = useCallback((mode:TutoringMode)=>{
     tutoringModeRef.current=mode;
     setTutoringMode(mode);
@@ -127,6 +131,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     timestamp: new Date(),
   }), [agentName, lectureTitle]);
 
+  // Load the session messages.
   // ── Load messages for a session into state ────────────────
   const loadSessionMessages = useCallback(async (sessionId: number) => {
     const { data } = await fetchSessionHistory({ variables: { sessionId } });
@@ -160,6 +165,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
     if (!lectureId || isNaN(lectureId)) return;
 
+    // Load the init result.
     const init = async () => {
       setIsLoadingSession(true);
       try {
@@ -193,6 +199,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
   useEffect(() => { chooseTutoringMode('ACADEMIC'); }, [lectureId, chooseTutoringMode]);
 
+  // Select the session.
   // ── Select an existing session ────────────────────────────
   const selectSession = useCallback(async (sessionId: number) => {
     // Mode is scoped to the active session; do not carry it into another session.
@@ -216,6 +223,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     }
   }, [loadSessionMessages, chooseTutoringMode]);
 
+  // Create the new session.
   // ── Create a new session and switch to it ─────────────────
   const createNewSession = useCallback(async () => {
     chooseTutoringMode('ACADEMIC');
@@ -302,6 +310,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
       // Read once per request and cleared immediately, so a later typed
       // question is never treated as spoken.
       const spokenQuestion = cameFromVoiceRef.current;
+      const playback = optionsRef.current?.getPausedPlayback?.();
       const requestedMode = process.env.NEXT_PUBLIC_ADAPTIVE_TUTORING_MODES_ENABLED === 'true'
         ? tutoringModeRef.current : undefined;
       cameFromVoiceRef.current = false;
@@ -324,6 +333,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
       let liveMsgId: string | null = null;
       let liveText = '';
+      // Update the live.
       const updateLive = (patch: Partial<ChatMessage>) => {
         if (!liveMsgId) return;
         const id = liveMsgId;
@@ -332,8 +342,9 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
       try {
         const result = await streamAsk(
-          { lectureId, sessionId, question: content, tutoringMode: requestedMode },
+          { lectureId, sessionId, question: content, tutoringMode: requestedMode, playback },
           {
+            // Handle the next piece of the streamed response.
             onDelta: text => {
               liveText += text;
               if (!liveMsgId) {
@@ -348,6 +359,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
                 updateLive({ content: liveText });
               }
             },
+            // Clear the state for a new run.
             onReset: () => { liveText = ''; updateLive({ content: '' }); },
           },
           controller.signal
@@ -389,7 +401,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
           console.warn('[CHAT] ⚠️ Stream unavailable, falling back to GraphQL:', (err as Error).message);
           try {
             const { data } = await askLectureAgent({
-              variables: { input: { lectureId, question: content, sessionId, tutoringMode: requestedMode } },
+              variables: { input: { lectureId, question: content, sessionId, tutoringMode: requestedMode, playback } },
             });
             if (!sessionGuardRef.current.isCurrent(requestToken)) return;
             const response = data?.askLectureAgent;
@@ -428,6 +440,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
   // ── Voice ────────────────────────────────────────────────
   const voice = useVoice({
+    // Handle the transcript ready event.
     onTranscriptReady: (text: string) => { cameFromVoiceRef.current = true; setInputText(text); },
     enabled: true,
   });
@@ -442,6 +455,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     };
   }, []);
 
+  // Toggle the auto speak.
   const toggleAutoSpeak = useCallback(() => {
     setAutoSpeak(prev => {
       const next = !prev;

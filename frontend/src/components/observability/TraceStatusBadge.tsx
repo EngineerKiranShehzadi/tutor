@@ -19,6 +19,7 @@ const LABELS: Record<string, string> = {
   FALLBACK: 'Fallback', SKIPPED: 'Skipped', UNSET: 'Not set', UNKNOWN: 'Unknown',
 };
 
+// Render the trace status badge.
 export function TraceStatusBadge({ status, className }: { status: string; className?: string }) {
   const key = (status || 'UNKNOWN').toUpperCase();
   const failed = key === 'ERROR' || key === 'FALLBACK';

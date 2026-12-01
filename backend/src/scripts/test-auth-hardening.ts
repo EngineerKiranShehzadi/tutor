@@ -33,8 +33,8 @@ import jwt from 'jsonwebtoken';
 import pool, { query } from '../config/database';
 import { env } from '../config/env';
 import { AppError } from '../middleware/errorHandler';
-import * as Auth from '../services/auth.service';
-import { updateUserRole, updateAdminProfile } from '../services/user.service';
+import * as Auth from '../services/accounts/auth.service';
+import { updateUserRole, updateAdminProfile } from '../services/accounts/user.service';
 import { generateAccessToken, generateRefreshToken, verifyAccessToken, verifyRefreshToken } from '../utils/jwt';
 import { hashToken } from '../utils/password';
 import { createApp } from '../app';
@@ -755,6 +755,61 @@ test('AU8 updateProfile: a 150-char name or a javascript:/oversized avatar → 4
     pass: is400(longName) && is400(oneChar) && is400(jsAvatar) && is400(svg) && is400(huge)
       && (jsAvatar as AppError).message === 'Invalid avatar image' && okName === null && okHttps === null && okData === null,
     detail: `long=${(longName as AppError)?.statusCode} js=${jsAvatar?.message} svg=${(svg as AppError)?.statusCode} huge=${(huge as AppError)?.statusCode} ok=${[okName, okHttps, okData].every(e => e === null)}`,
+  };
+});
+
+test('Admin username sign-in requires the current admin role and the account password', async (base) => {
+  const id = await insertUser(addr('username'), { role: 'ADMIN' });
+  const adminUsername = `admin-${id}`;
+  const signIn = (username: string, password: string) => fetch(`${base}/api/v1/auth/admin-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const success = await signIn(`  ${adminUsername.toUpperCase()}  `, PW);
+  const payload = await success.json() as {
+    data?: { user: { id: string; admin_username: string } };
+  };
+  const cookie = success.headers.get('set-cookie');
+  const wrongPassword = await signIn(adminUsername, 'WrongPass1');
+  const unknownUsername = await signIn('unknown-admin', PW);
+  await query("UPDATE users SET role = 'STUDENT' WHERE id = $1", [id]);
+  const demoted = await signIn(adminUsername, PW);
+  const rejections = await Promise.all(
+    [wrongPassword, unknownUsername, demoted].map(async response => {
+      const body = await response.json() as { message?: string };
+      return response.status === 401 && response.headers.get('set-cookie') === null
+        && body.message === 'Invalid username or password';
+    })
+  );
+
+  return {
+    pass: success.status === 200 && payload.data?.user.id === id
+      && payload.data?.user.admin_username === adminUsername && !!cookie?.includes('HttpOnly')
+      && rejections.every(Boolean),
+  };
+});
+
+test('Student portal password sign-in accepts student accounts and rejects admin accounts', async (base) => {
+  const studentEmail = addr('student-portal');
+  const adminEmail = addr('admin-outside-portal');
+  await insertUser(studentEmail);
+  await insertUser(adminEmail, { role: 'ADMIN' });
+
+  const signIn = (email: string) => fetch(`${base}/api/v1/auth/student-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password: PW }),
+  });
+  const student = await signIn(studentEmail);
+  const admin = await signIn(adminEmail);
+  const studentBody = await student.json() as { data?: { user: { role: string } } };
+  const adminBody = await admin.json() as { message?: string };
+
+  return {
+    pass: student.status === 200 && studentBody.data?.user.role === 'STUDENT'
+      && admin.status === 401 && adminBody.message === 'Invalid email or password'
+      && admin.headers.get('set-cookie') === null,
   };
 });
 

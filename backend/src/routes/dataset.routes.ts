@@ -3,7 +3,7 @@ import multer from 'multer';
 import { protect, requireRole } from '../middleware/auth.middleware';
 import { AppError } from '../middleware/errorHandler';
 import { env } from '../config/env';
-import { supportedDatasetExtension } from '../services/document-ingestion.service';
+import { supportedDatasetExtension } from '../services/datasets/document-ingestion.service';
 import { uploadDataset, getDatasetVersions, rollbackDatasetVersion, exportDataset, cancelDatasetUpdate } from '../controllers/dataset.controller';
 
 const router = Router();
@@ -36,6 +36,7 @@ const DOCUMENT_MIME_TYPES: Record<string, Set<string>> = {
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: env.DATASET.MAX_UPLOAD_BYTES, files: 1 },
+  // Check whether the uploaded file type is accepted.
   fileFilter: (_req, file, cb) => {
     const ext = supportedDatasetExtension(file.originalname);
     const mime = (file.mimetype ?? '').toLowerCase();

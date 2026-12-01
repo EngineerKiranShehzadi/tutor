@@ -6,12 +6,14 @@
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 
+// Check whether the input matches the CSV cell pattern.
 export function csvCell(value: unknown): string {
   let s = value === null || value === undefined ? '' : String(value);
   if (FORMULA_START.test(s)) s = `'${s}`;
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+// Convert the value to CSV.
 export function toCsv(rows: unknown[][]): string {
   return rows.map(r => r.map(csvCell).join(',')).join('\r\n');
 }

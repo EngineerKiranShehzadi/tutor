@@ -44,7 +44,7 @@ ALTER TABLE lectures ADD COLUMN IF NOT EXISTS progress_current INT NOT NULL DEFA
 ALTER TABLE lectures ADD COLUMN IF NOT EXISTS progress_total INT NOT NULL DEFAULT 0;
 
 -- Pointer to the raw uploaded dataset file archived in S3 (see
--- services/s3-storage.service.ts) — the original .xlsx exactly as uploaded,
+-- services/datasets/s3-storage.service.ts) — the original .xlsx exactly as uploaded,
 -- independent of what chunk.service.ts does with it. NULL until a dataset
 -- has been uploaded at least once.
 ALTER TABLE lectures ADD COLUMN IF NOT EXISTS dataset_s3_bucket TEXT;

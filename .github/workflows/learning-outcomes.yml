@@ -5,8 +5,8 @@ on:
       - feature/adaptive-learning-foundation
   pull_request:
     paths:
-      - 'backend/src/services/learning-outcome*'
-      - 'backend/src/services/faculty-learning-gap*'
+      - 'backend/src/services/learning-outcomes/learning-outcome*'
+      - 'backend/src/services/learning-outcomes/faculty-learning-gap*'
       - 'backend/src/graphql/faculty-learning-gap.schema.ts'
       - 'backend/src/graphql/resolvers/faculty-learning-gap.resolver.ts'
       - 'frontend/src/app/(admin)/admin/faculty-gaps/**'
@@ -21,26 +21,26 @@ on:
       - 'backend/src/db/migrations/039_quiz_evidence_provenance.sql'
       - 'backend/src/db/migrations/040_clo_course_integrity.sql'
       - 'backend/src/db/migrations/041_explicit_context_families.sql'
-      - 'backend/src/services/clo-document.service.ts'
-      - 'backend/src/services/clo-alignment.service.ts'
+      - 'backend/src/services/learning-outcomes/clo-document.service.ts'
+      - 'backend/src/services/learning-outcomes/clo-alignment.service.ts'
       - 'backend/src/routes/clo-document.routes.ts'
-      - 'backend/src/services/practice-quiz.service.ts'
-      - 'backend/src/services/context-family.service.ts'
-      - 'backend/src/services/vector-search.service.ts'
-      - 'backend/src/services/document-ingestion.service.ts'
-      - 'backend/src/services/document-semantic-chunk.service.ts'
+      - 'backend/src/services/quizzes/practice-quiz.service.ts'
+      - 'backend/src/services/retrieval/context-family.service.ts'
+      - 'backend/src/services/retrieval/vector-search.service.ts'
+      - 'backend/src/services/datasets/document-ingestion.service.ts'
+      - 'backend/src/services/datasets/document-semantic-chunk.service.ts'
       - 'backend/scripts/extract_document.py'
       - 'backend/src/scripts/test-document-ingestion.ts'
       - 'backend/src/scripts/test-context-family.ts'
       - 'backend/scripts/test_extract_document.py'
       - 'frontend/src/components/admin/DatasetManager.tsx'
       - 'frontend/src/components/admin/CloDocumentImport.tsx'
-      - 'backend/src/services/rag-benchmark-report.service.ts'
+      - 'backend/src/services/evaluation/rag-benchmark-report.service.ts'
       - 'backend/src/graphql/rag-benchmark.schema.ts'
       - 'backend/src/graphql/resolvers/rag-benchmark.resolver.ts'
       - 'frontend/src/app/(admin)/admin/rag-evaluation/**'
-      - 'backend/src/services/revision-plan*'
-      - 'backend/src/services/learning-effectiveness*'
+      - 'backend/src/services/learning-progress/revision-plan*'
+      - 'backend/src/services/learning-progress/learning-effectiveness*'
       - 'backend/src/graphql/learning-effectiveness.schema.ts'
       - 'backend/src/graphql/resolvers/learning-effectiveness.resolver.ts'
       - 'frontend/src/components/student/MyObservedProgress.tsx'
@@ -48,9 +48,9 @@ on:
       - 'backend/src/graphql/resolvers/revision-plan.resolver.ts'
       - 'frontend/src/components/admin/FacultyRevisionEditor.tsx'
       - 'frontend/src/components/student/MyFacultyRevisionPlans.tsx'
-      - 'backend/src/services/misconception.service.ts'
-      - 'backend/src/services/socratic-state.service.ts'
-      - 'backend/src/services/tutoring-mode.service.ts'
+      - 'backend/src/services/tutoring/misconception.service.ts'
+      - 'backend/src/services/tutoring/socratic-state.service.ts'
+      - 'backend/src/services/tutoring/tutoring-mode.service.ts'
       - 'backend/src/graphql/misconception.schema.ts'
       - 'backend/src/graphql/resolvers/misconception.resolver.ts'
       - 'frontend/src/components/admin/MisconceptionReview.tsx'
@@ -102,6 +102,10 @@ jobs:
         run: npx ts-node --transpile-only src/scripts/test-learning-effectiveness.ts
       - name: Approved CLO question alignment policy
         working-directory: backend
+        env:
+          DB_PASSWORD: offline-test
+          JWT_SECRET: offline-test-access-secret-at-least-32-bytes
+          JWT_REFRESH_SECRET: offline-test-refresh-secret-at-least-32-bytes
         run: npx ts-node --transpile-only src/scripts/test-clo-alignment.ts
       - name: Parent-child context family guards
         working-directory: backend
@@ -127,7 +131,7 @@ jobs:
       - name: Python structured Word/PDF/PPT parsing regression
         working-directory: backend
         run: |
-          python3 -m pip install --break-system-packages --quiet python-docx python-pptx pypdf beautifulsoup4
+          python3 -m pip install --break-system-packages --quiet python-docx python-pptx pypdf pymupdf beautifulsoup4
           python3 scripts/test_extract_document.py
       - name: Backend TypeScript
         working-directory: backend
@@ -166,6 +170,7 @@ jobs:
         run: |
           psql -v ON_ERROR_STOP=1 -f backend/src/db/schema.sql
           psql -v ON_ERROR_STOP=1 -f backend/src/db/migrate.sql
+          psql -v ON_ERROR_STOP=1 -f backend/src/db/migrations/006_dataset_versions.sql
           psql -v ON_ERROR_STOP=1 -f backend/src/db/migrations/022_courses.sql
           psql -v ON_ERROR_STOP=1 -f backend/src/db/migrations/023_practice_quizzes.sql
           psql -v ON_ERROR_STOP=1 -f backend/src/db/migrations/033_learning_outcomes.sql

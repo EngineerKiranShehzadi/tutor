@@ -20,9 +20,12 @@ const EOCD_SIG = 0x06054b50;
 const CDH_SIG = 0x02014b50;
 const LFH_SIG = 0x04034b50;
 
+// Reject the xlsx guard data.
 const reject = (message: string): never => { throw new AppError(message, 400); };
+// Build the not xlsx value.
 const notXlsx = (): never => reject('The file is not a valid .xlsx workbook.');
 
+// Check the safe xlsx.
 export function assertSafeXlsx(buf: Buffer, limits: XlsxLimits): void {
   // A zip starts with a local file header ("PK\x03\x04"); anything else is refused at once.
   if (buf.length < 30 || buf.readUInt32LE(0) !== LFH_SIG) notXlsx();
@@ -38,7 +41,9 @@ export function assertSafeXlsx(buf: Buffer, limits: XlsxLimits): void {
   if (entries === 0xffff || cdOffset === 0xffffffff) reject('The workbook uses an unsupported zip format (zip64).');
   if (entries > limits.maxEntries) reject(`The workbook has too many internal parts (${entries}; the limit is ${limits.maxEntries}).`);
 
+  // Build the MB value.
   const mb = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
+  // Build the too big value.
   const tooBig = (): never =>
     reject(`The workbook expands to more than ${mb(limits.maxUncompressedBytes)} when opened — too large to import. Remove unused sheets or rows.`);
 

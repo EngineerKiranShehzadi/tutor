@@ -1,5 +1,5 @@
 import {strict as assert} from 'assert';
-import {nextSocraticStage,socraticTurnInstructions} from '../services/socratic-state.service';
+import {nextSocraticStage,socraticTurnInstructions} from '../services/tutoring/socratic-state.service';
 const stages:[0|1|2|3,1|2|3|null][]=[[0,1],[1,2],[2,3],[3,null]];
 for(const [current,next] of stages){
  assert.equal(nextSocraticStage(current),next);

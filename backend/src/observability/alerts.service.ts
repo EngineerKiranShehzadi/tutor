@@ -1,7 +1,7 @@
 import pool, { query } from '../config/database';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
-import { sendAdminAlertEmail } from '../services/email.service';
+import { sendAdminAlertEmail } from '../services/accounts/email.service';
 
 // Email alerts over the last ALERT_WINDOW_MINUTES of rag_request_log. Fired
 // state lives in observability_alert_state so cooldowns survive restarts.
@@ -28,6 +28,7 @@ export interface RuleResult {
   thresholdText: string;
 }
 
+// Format the value as a percentage.
 const pct = (n: number): string => `${Math.round(n * 1000) / 10}%`;
 
 // Same status definitions as monitor.service.ts summarizePeriod.
@@ -105,6 +106,7 @@ export function decideAlertEvents(
   return events;
 }
 
+// Send the event.
 async function sendEvent(e: AlertEvent, s: WindowStats): Promise<void> {
   const r = e.result;
   const win = env.OBSERVABILITY.ALERT_WINDOW_MINUTES;

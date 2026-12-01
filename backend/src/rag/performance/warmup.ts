@@ -3,9 +3,11 @@ export interface WarmupConfig {
   enabled: boolean; samples: number; timeoutMs: number; connectTimeoutMs: number;
   cooldownMs: number; globalGapMs: number;
 }
+// Read the warmup config.
 export function readWarmupConfig(source: Record<string, string | undefined>): WarmupConfig {
   const flag = (source.RAG_DB_WARMUP_ENABLED ?? 'false').trim();
   if (!['true', 'false'].includes(flag)) throw new Error('RAG_DB_WARMUP_ENABLED must be true or false');
+  // Convert the value to a number.
   const n = (key: string, fallback: number, min: number, max: number) => {
     const raw = (source[key] ?? '').trim(), value = raw ? Number(raw) : fallback;
     if ((raw && !/^\d+$/.test(raw)) || !Number.isSafeInteger(value) || value < min || value > max) {
@@ -19,8 +21,10 @@ export function readWarmupConfig(source: Record<string, string | undefined>): Wa
     cooldownMs: n('RAG_DB_WARMUP_COOLDOWN_MS', 120000, 30000, 600000),
     globalGapMs: n('RAG_DB_WARMUP_GLOBAL_GAP_MS', 10000, 1000, 60000) };
 }
+// Return the valid lecture ID.
 export const validLectureId = (v: unknown): v is number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v > 0 && v <= 2147483647;
+// Parse the seed.
 export function parseSeed(text: string, dimensions: number): number[] {
   const v: unknown = JSON.parse(text);
   if (!Array.isArray(v) || v.length !== dimensions ||
@@ -38,7 +42,9 @@ export class WarmupCoordinator {
   private running = new Map<number, Promise<WarmupResult>>();
   private completed = new Map<string, number>();
   private nextAllowed = 0;
+  // Initialize this warmup coordinator.
   constructor(private config: WarmupConfig, private task: WarmTask, private now: () => number = Date.now) {}
+  // Run the warmup operation.
   run(lectureId: number): Promise<WarmupResult> {
     if (!validLectureId(lectureId)) return Promise.reject(new Error('INVALID_LECTURE_ID'));
     if (!this.config.enabled) return Promise.resolve({ status: 'DISABLED', lectureId });
@@ -46,6 +52,7 @@ export class WarmupCoordinator {
     if (existing) return existing;
     if (this.running.size || this.now() < this.nextAllowed) return Promise.resolve({ status: 'BUSY', lectureId });
     this.nextAllowed = this.now() + this.config.globalGapMs;
+    // Check whether this entry is still recent.
     const recent = (v: number) => this.now() < (this.completed.get(`${lectureId}:${v}`) ?? 0);
     const pending = Promise.resolve().then(() => this.task(lectureId, recent)).then(result => {
       if (result.status === 'SAMPLED_WARMUP_COMPLETE' && result.versionId) {
@@ -65,6 +72,7 @@ export interface WarmClient {
   release(destroy?: boolean): void;
 }
 export interface WarmPool { connect(): Promise<WarmClient> }
+// Wait for a database connection up to the deadline.
 export function borrowWithDeadline(pool: WarmPool, timeoutMs: number): Promise<WarmClient> {
   return new Promise((resolve, reject) => {
     let finished = false;
@@ -85,12 +93,14 @@ export const WARM_SEARCH_SQL = `SELECT c.id, c.chunk_text,
   WHERE c.lecture_id = $2 AND c.local_embedding IS NOT NULL
     AND c.id IN (SELECT chunk_id FROM public.dataset_version_chunks WHERE version_id = $3)
   ORDER BY c.local_embedding <=> $1::vector LIMIT 15`;
+// Warm the lecture.
 export async function warmLecture(pool: WarmPool, config: WarmupConfig, lectureId: number,
   dimensions: number, modelVersion: string, recent: (version: number) => boolean): Promise<WarmupResult> {
   if (!validLectureId(lectureId)) throw new Error('INVALID_LECTURE_ID');
   const started = Date.now(), client = await borrowWithDeadline(pool, config.connectTimeoutMs);
   let released = false, transaction = false;
   const deadline = setTimeout(() => { released = true; client.release(true); }, config.timeoutMs);
+  // Run the warmup operation.
   const run = async (sql: string, values?: unknown[]) => {
     if (released) throw new Error('WARMUP_DEADLINE');
     return client.query(sql, values);

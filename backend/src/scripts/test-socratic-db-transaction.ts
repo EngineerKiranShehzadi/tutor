@@ -1,6 +1,6 @@
 import {strict as assert} from 'assert';
 import pool,{query} from '../config/database';
-import {getSocraticState,saveVerifiedSocraticTurn} from '../services/socratic-state.service';
+import {getSocraticState,saveVerifiedSocraticTurn} from '../services/tutoring/socratic-state.service';
 
 // Refuse to connect to production or any non-disposable test database.
 if(process.env.NODE_ENV!=='test'||process.env.DB_NAME!=='outcomes_test'||

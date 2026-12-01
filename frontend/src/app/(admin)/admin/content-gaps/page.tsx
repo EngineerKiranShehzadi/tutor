@@ -31,6 +31,7 @@ interface LectureGap {
   missedQuestions:   MissedQuestion[];
 }
 
+// Convert the value to a number.
 const n = (x: number) => x.toLocaleString();
 
 // Matches CONTENT_GAPS_WINDOWS on the server. The ranges reports like this
@@ -80,6 +81,7 @@ export default function AdminContentGaps() {
   const needing = gaps.filter(g => g.questionsToAnswer > 0);
   const shown = showAll ? gaps : needing;
 
+  // Build the tab value.
   const tab = (active: boolean) => (active ? filterOn : filterOff);
 
   return (

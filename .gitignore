@@ -1,6 +1,7 @@
 node_modules
 evidence/
 backend/tune-out/
+backend/tune-test/
 
 # ── Secrets — never commit ────────────────────────────────────────────────────
 # backend/.env holds the OpenAI and Voyage API keys, the Neon database
@@ -23,8 +24,16 @@ backend/tune-out/
 .next/
 dist/
 *.tsbuildinfo
+__pycache__/
+*.pyc
+.venv/
 
 # ── Local noise ───────────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 npm-debug.log*
+
+# local eval data, worksheets, logs — never commit
+private/
+backend/rag-review-*.json
+*.log

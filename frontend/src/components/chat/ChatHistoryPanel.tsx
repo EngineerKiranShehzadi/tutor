@@ -18,6 +18,7 @@ interface Props {
   isNewSession:    boolean;
 }
 
+// Format the date group.
 function formatDateGroup(dateStr: string): string {
   const d    = new Date(dateStr);
   const now  = new Date();
@@ -35,10 +36,12 @@ function formatDateGroup(dateStr: string): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+// Format the time.
 function formatTime(dateStr: string): string {
   return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
+// Render the chat history panel.
 export const ChatHistoryPanel = ({ isOpen, onClose, entries, onNewSession, isNewSession }: Props) => {
   const [search,   setSearch]   = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);

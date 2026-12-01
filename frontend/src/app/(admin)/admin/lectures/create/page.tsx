@@ -45,6 +45,7 @@ function Field({ id, label, required, hint, span = 1, children }: {
   );
 }
 
+// Render the create lecture page.
 export default function CreateLecturePage() {
   const router = useRouter();
   const [form, setForm] = useState({ title: '', description: '', youtubeUrl: '', agentName: '', agentInstructions: '' });
@@ -62,6 +63,7 @@ export default function CreateLecturePage() {
 
   const [createLecture, { loading }] = useMutation(CREATE_LECTURE_MUTATION);
 
+  // Validate and submit the form.
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');

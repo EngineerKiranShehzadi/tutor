@@ -2,9 +2,10 @@ import { GraphQLError } from 'graphql';
 import type { GraphQLContext } from '../context';
 import type { AuthenticatedRequest } from '../../types';
 import { AppError } from '../../middleware/errorHandler';
-import { facultyLearningGaps } from '../../services/faculty-learning-gap.service';
+import { facultyLearningGaps } from '../../services/learning-outcomes/faculty-learning-gap.service';
 export const facultyLearningGapResolvers={
  Query:{
+   // Resolve the request for faculty learning gaps.
    facultyLearningGaps:async(_:unknown,{courseId}:{courseId:number},ctx:GraphQLContext)=>{
     const user=(ctx.req as AuthenticatedRequest).user;
     if(!user)throw new GraphQLError('Unauthorized',{extensions:{code:'UNAUTHENTICATED'}});

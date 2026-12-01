@@ -1,5 +1,5 @@
 import { strict as assert } from 'assert';
-import { evaluateOutcomeStatus as status } from '../services/learning-outcome-evidence';
+import { evaluateOutcomeStatus as status } from '../services/learning-outcomes/learning-outcome-evidence';
 assert.equal(status(0,0),'NOT_ASSESSED');
 assert.equal(status(1,1),'INSUFFICIENT_EVIDENCE');
 assert.equal(status(2,0),'INSUFFICIENT_EVIDENCE');

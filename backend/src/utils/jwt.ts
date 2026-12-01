@@ -12,6 +12,7 @@ const ISSUER = 'askaitutor-api';
 const ACCESS_AUDIENCE = 'askaitutor-access';
 const REFRESH_AUDIENCE = 'askaitutor-refresh';
 
+// Generate the access token.
 export const generateAccessToken = (userId: string, role: UserRole): string =>
   jwt.sign({ userId, role }, env.JWT.SECRET, {
     algorithm: ALGORITHM, issuer: ISSUER, audience: ACCESS_AUDIENCE,
@@ -26,11 +27,13 @@ export const generateRefreshToken = (userId: string, role: UserRole): string =>
     expiresIn: env.JWT.REFRESH_EXPIRES_IN, jwtid: crypto.randomUUID(),
   } as jwt.SignOptions);
 
+// Verify the access token.
 export const verifyAccessToken = (token: string): JwtPayload =>
   jwt.verify(token, env.JWT.SECRET, {
     algorithms: [ALGORITHM], issuer: ISSUER, audience: ACCESS_AUDIENCE,
   }) as JwtPayload;
 
+// Verify the refresh token.
 export const verifyRefreshToken = (token: string): JwtPayload =>
   jwt.verify(token, env.JWT.REFRESH_SECRET, {
     algorithms: [ALGORITHM], issuer: ISSUER, audience: REFRESH_AUDIENCE,
