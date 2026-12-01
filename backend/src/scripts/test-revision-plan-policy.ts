@@ -1,5 +1,5 @@
 import {strict as assert} from 'assert';
-import {revisionEligible,normalizeRevisionGuidance} from '../services/revision-plan-policy';
+import {revisionEligible,normalizeRevisionGuidance} from '../services/learning-progress/revision-plan-policy';
 assert.equal(revisionEligible(2,0),false);
 assert.equal(revisionEligible(3,0),true);
 assert.equal(revisionEligible(3,1),true);

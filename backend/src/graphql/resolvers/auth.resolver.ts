@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { Request } from 'express';
 import { AppError } from '../../middleware/errorHandler';
-import * as AuthService from '../../services/auth.service';
+import * as AuthService from '../../services/accounts/auth.service';
 import { GraphQLContext } from '../context';
 import { logger } from '../../utils/logger';
 import { ExpiringMap } from '../../utils/expiring-map';

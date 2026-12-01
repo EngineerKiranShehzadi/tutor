@@ -2,8 +2,8 @@ import { GraphQLError } from 'graphql';
 import { GraphQLContext } from '../context';
 import { AuthenticatedRequest } from '../../types';
 import { AppError } from '../../middleware/errorHandler';
-import { getAllUsers, deleteUser, updateUserRole, updateAdminProfile } from '../../services/user.service';
-import { inviteAdmin, listAdminInvitations, revokeAdminInvitation } from '../../services/admin-invite.service';
+import { getAllUsers, deleteUser, updateUserRole, updateAdminProfile } from '../../services/accounts/user.service';
+import { inviteAdmin, listAdminInvitations, revokeAdminInvitation } from '../../services/accounts/admin-invite.service';
 import { logger } from '../../utils/logger';
 import { REFRESH_COOKIE } from '../../utils/auth-cookies';
 

@@ -14,7 +14,7 @@ import { resolveLlmProvider } from '../llm/llm-provider.resolver';
 import type { LlmRequest, LlmResponse } from '../llm/llm.types';
 import type { LlmProvider } from '../llm/providers/llm-provider.interface';
 import { LlmProviderError } from '../llm/llm-errors';
-import { generateAnswer, SYSTEM_PROMPT, ANSWER_PROMPT_VERSION, buildHistoryBlock, HISTORY_MAX_CHARS } from '../services/answer-generation.service';
+import { generateAnswer, SYSTEM_PROMPT, ANSWER_PROMPT_VERSION, buildHistoryBlock, HISTORY_MAX_CHARS } from '../services/chat/answer-generation.service';
 import { runOutputGuardrail } from '../rag/guardrails/output/output-guardrail.service';
 import { buildGroundednessSystemPrompt, ANSWER_REVISION_SYSTEM_PROMPT } from '../rag/guardrails/output/answer-groundedness.prompt';
 import type { QnaChunk } from '../types';
@@ -26,19 +26,19 @@ import { createPiiSafeStream, settledLength } from '../rag/guardrails/output/pii
 import { scanForPii } from '../rag/guardrails/shared/pii/pii-detector.service';
 import { decomposedContextBudget, splitUncoveredAspects } from '../rag/query-processing/retrieval/decomposed-retrieval.service';
 import { runInputGuardrails } from '../rag/guardrails/input/input-guardrail.service';
-import { classifyRoute } from '../services/query-router.service';
+import { classifyRoute } from '../services/chat/query-router.service';
 import { detectExpectedResponseFormat } from '../rag/guardrails/output/format/response-format.detector';
 import { runAdaptiveRetrieval } from '../rag/query-processing/adaptive-retrieval/adaptive-retrieval.service';
 import { assertRetrievalProvidersConfigured } from '../config/retrieval-providers';
 import { logger } from '../utils/logger';
 import pool from '../config/database';
 import { AppError } from '../middleware/errorHandler';
-import { askLectureAgent, LECTURE_NOT_FOUND_MESSAGE, type AskLectureAgentDeps } from '../services/chat.service';
+import { askLectureAgent, LECTURE_NOT_FOUND_MESSAGE, type AskLectureAgentDeps } from '../services/chat/chat.service';
 import { VERIFICATION_UNAVAILABLE_MESSAGE } from '../rag/guardrails/output/output-guardrail.service';
 import { FORMAT_REPAIR_CHECK_SYSTEM_PROMPT, FORMAT_REPAIR_CHECK_SCHEMA, parseFormatRepairCheck } from '../rag/guardrails/output/format/response-format-repair-check.service';
 import type { OutputGuardrailResult } from '../rag/guardrails/output/answer-verification.types';
 import type { FinishedTrace } from '../observability/types';
-import { generateLectureSummary, LECTURE_SUMMARY_FAILED_MESSAGE, PARTIAL_SUMMARY_NOTE, buildSummaryBatches, summaryEntryText, MAX_CHARS_PER_BATCH } from '../services/lecture-summary.service';
+import { generateLectureSummary, LECTURE_SUMMARY_FAILED_MESSAGE, PARTIAL_SUMMARY_NOTE, buildSummaryBatches, summaryEntryText, MAX_CHARS_PER_BATCH } from '../services/courses/lecture-summary.service';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -561,7 +561,7 @@ cases.push({
 cases.push({
   label: 'S2c. No orchestrator stage is left unnamed: currentStage never stays "unknown"',
   run: async () => {
-    const src = readSrc('services/chat.service.ts');
+    const src = readSrc('services/chat/chat.service.ts');
     const saves = (src.match(/await trace\.span\('save-chat-entry'/g) ?? []).length;
     const named = (src.match(/currentStage = 'save-chat-entry';\n\s*(?:const savedEntryId = )?await trace\.span\('save-chat-entry'/g) ?? []).length;
     const pass = !/currentStage = 'unknown'/.test(src) && /currentStage = 'load-lecture';\n\s*const lecture = await getLectureById/.test(src) && saves === named && saves > 0;
@@ -976,7 +976,7 @@ cases.push({
     const short = await withFetch([{ status: 200, body: { results: [{ id: 1, score: 0.9 }] } }], () => settle(rr.rerank('q', cands)));
     const empty = await withFetch([{ status: 200, body: { results: [] } }], () => settle(rr.rerank('q', cands)));
     // Orchestrator: the real rerankChunks on the configured provider, reply stubbed.
-    const { rerankChunks } = await import('../services/rerank.service');
+    const { rerankChunks } = await import('../services/retrieval/rerank.service');
     const { deps, spies } = orchestratorDeps({ rerankChunks });
     const reply = env.RETRIEVAL.RERANK_PROVIDER === 'voyage'
       ? { object: 'list', data: [{ index: 0, relevance_score: 0.9 }], model: 'rerank-3', usage: { total_tokens: 1 } }

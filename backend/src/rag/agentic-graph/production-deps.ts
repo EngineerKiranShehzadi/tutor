@@ -13,13 +13,14 @@
 // lecture persona and dataset-version pinning stay intact under the rewrite.
 import { env } from '../../config/env';
 import { logger } from '../../utils/logger';
-import { classifyRoute } from '../../services/query-router.service';
-import { resolveRetrievalQuery } from '../../services/query-rewriter.service';
-import { generateEmbedding } from '../../services/embedding.service';
-import { searchChunksHybrid } from '../../services/vector-search.service';
-import { rerankChunks, reorderForContext, dedupeAndSelect } from '../../services/rerank.service';
-import { generateAnswer } from '../../services/answer-generation.service';
-import { generateGreetingResponse } from '../../services/greeting-response.service';
+import { classifyRoute } from '../../services/chat/query-router.service';
+import { resolveRetrievalQuery } from '../../services/retrieval/query-rewriter.service';
+import { generateEmbedding } from '../../services/retrieval/embedding.service';
+import { searchChunksHybrid } from '../../services/retrieval/vector-search.service';
+import { rerankChunks, reorderForContext, dedupeAndSelect } from '../../services/retrieval/rerank.service';
+import { generateAnswer } from '../../services/chat/answer-generation.service';
+import { generateGreetingResponse } from '../../services/chat/greeting-response.service';
+import type { TutoringMode } from '../../services/tutoring/tutoring-mode.service';
 import { verifyAnswerGroundedness } from '../guardrails/output/answer-groundedness-verifier.service';
 import { reviseAnswer } from '../guardrails/output/answer-revision.service';
 import { gradeRelevance } from './agents/relevance-grader.service';
@@ -38,6 +39,7 @@ export interface ProductionDepsContext {
   // reproducibility guarantee the legacy orchestrator gives. Undefined =>
   // the lecture's active version (resolved in SQL).
   datasetVersionId?: number;
+  tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
   topK?: number;
   topN?: number;
 }
@@ -137,6 +139,8 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
         1,             // attempt
         undefined,     // stream — add the streaming handler here to restore token streaming
         ctx.agentProfile, // real lecture persona profile, resolved per-request by the orchestrator
+        [],            // unavailableAspects — decomposed path only
+        ctx.tutoringMode,
       ),
 
     // Verify the grounded.
@@ -169,6 +173,7 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
         draftAnswer: args.draft,
         unsupportedClaims: args.unsupportedClaims,
         uncoveredAspects: [],
+        tutoringMode: ctx.tutoringMode,
       });
       return outcome.ok ? outcome.revisedAnswer : args.draft;
     },

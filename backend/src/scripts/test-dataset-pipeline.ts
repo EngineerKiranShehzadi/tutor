@@ -24,18 +24,19 @@ import { assertThrowawayDb } from './test-db-guard-lib';
 assertThrowawayDb('test-dataset-pipeline');
 
 import pool, { query } from '../config/database';
-import { EMBEDDING_MODEL_VERSION, EmbeddingUnavailableError, EmbeddingRateLimitedError, EmbeddingQuotaExceededError } from '../services/embedding.service';
-import { buildChunkPieces, parseExcel } from '../services/chunk.service';
-import { matchRows, FileRow, ActiveQa, QaFields } from '../services/dataset-plan';
+import { EMBEDDING_MODEL_VERSION, EmbeddingUnavailableError, EmbeddingRateLimitedError, EmbeddingQuotaExceededError } from '../services/retrieval/embedding.service';
+import { buildChunkPieces, parseExcel } from '../services/datasets/chunk.service';
+import { matchRows, FileRow, ActiveQa, QaFields } from '../services/datasets/dataset-plan';
 import {
   prepareDatasetVersion, finishDatasetVersion, resumePendingVersions, rollbackDataset, exportActiveDataset,
   listDatasetVersions, RemovalConfirmationRequired, getLectureReadiness, validateVersion, retryMissingEmbeddings,
   cleanupOldVersions, failDatasetVersion, cancelDatasetBuild, reconcileLectureStatuses, FinishResult as FinishResultT,
-} from '../services/dataset-version.service';
-import { searchChunks } from '../services/vector-search.service';
-import { lookupAnswerMemory, writeAnswerMemory } from '../services/rag-answer-memory.service';
-import { askLectureAgent } from '../services/chat.service';
+} from '../services/datasets/dataset-version.service';
+import { searchChunks } from '../services/retrieval/vector-search.service';
+import { lookupAnswerMemory, writeAnswerMemory } from '../services/retrieval/rag-answer-memory.service';
+import { askLectureAgent, createChatSession } from '../services/chat/chat.service';
 import { buildRequestLogRow, writeRequestLog } from '../observability/request-log.service';
+import { getPlaybackTopicContext, saveLectureTranscript } from '../services/transcripts/lecture-transcript.service';
 
 // ── helpers ─────────────────────────────────────────────────────────────
 
@@ -231,7 +232,7 @@ const workerMain = async () => {
     // Runs under EMBEDDING_MODEL=text-embedding-3-large (V2): the lecture was
     // last built under another model, so reembed:all must plan and then rebuild all of it.
     const lectureId = Number(process.argv[5]);
-    const { reembedLectures } = await import('../services/reembed.service');
+    const { reembedLectures } = await import('../services/datasets/reembed.service');
     const dry = await reembedLectures({ apply: false, lectureIds: [lectureId] });
     const versionsBefore = (await query<{ n: number }>('SELECT count(*)::int AS n FROM dataset_versions WHERE lecture_id = $1', [lectureId])).rows[0].n;
     const applied = await reembedLectures({ apply: true, lectureIds: [lectureId], finish: { embed: emb.embed, ...FAST } });
@@ -1506,7 +1507,9 @@ const run = async () => {
   {
     // (a) skipped + truncated rows; real sheet row numbers survive a blank row
     const La = await newLecture('26a preview');
-    const long = Array.from({ length: 480 }, (_, i) => `Sentence ${i} explains another detail of the topic at length.`).join(' ');
+    // Long sentences force one piece each while the answer fits in an Excel cell.
+    const long = Array.from({ length: 26 }, (_, i) =>
+      `Sentence ${i} explains another detail. ${'detail '.repeat(140).trim()}.`).join(' ');
     const ws = XLSX.utils.aoa_to_sheet([
       ['question', 'answer'],
       ['Q one?', 'A one.'],          // row 2
@@ -1570,6 +1573,95 @@ const run = async () => {
     check('26d. The purge\'s chat-history / cached-answer containment checks are served by the GIN indexes (migration 014)',
       plans.includes('idx_chat_history_source_chunks_gin') && plans.includes('idx_rag_memory_source_chunks_gin'),
       plans.replace(/\s+/g, ' ').slice(0, 220));
+  }
+
+  // ─────────────────────────────────────────────────────────────────────
+  // 27. Transcripts locate the paused video topic while the dataset supplies evidence.
+  // ─────────────────────────────────────────────────────────────────────
+  {
+    const lectureId = await newLecture('27 playback context');
+    const videoId = 'xxxxxxxxxxx';
+    const saveTranscript = (source: string) => saveLectureTranscript(lectureId, 'lecture.txt', Buffer.from(source));
+    const original = 'Chapter 1: Prompt context\n[00:04] An orchard analogy for prompt context.\nChapter 2: Prompt constraints\n[00:18] An aquarium analogy for explicit constraints.';
+    await saveTranscript(original);
+    check('27a. A transcript upload creates no dataset version and cannot make a lecture ready',
+      (await listDatasetVersions(lectureId)).length === 0 && !(await getLectureReadiness(lectureId)).ready,
+      'Transcript data is stored independently');
+
+    const firstDataset = makeXlsx([{ question: 'What is prompt context?', answer: 'Context supplies relevant background information.' }]);
+    const first = await prepareDatasetVersion(lectureId, firstDataset);
+    if (first.kind !== 'CREATED') throw new Error(`Expected dataset creation, got ${first.kind}`);
+    await fin(first.versionId);
+    const secondDataset = makeXlsx([{ question: 'What are prompt constraints?', answer: 'Explicit constraints define the limits the answer must follow.' }]);
+    const second = await prepareDatasetVersion(lectureId, secondDataset, { mode: 'REPLACE', confirmRemovals: 1 });
+    if (second.kind !== 'CREATED') throw new Error(`Expected dataset update, got ${second.kind}`);
+
+    const replacement = original.replace('aquarium', 'greenhouse');
+    await saveTranscript(replacement);
+    const sameFile = await saveTranscript(replacement);
+    const beforeActivation = await lectureState(lectureId);
+    const preview = await listDatasetVersions(lectureId);
+    const cue = await getPlaybackTopicContext(lectureId, { videoId, positionMs: 19_100 });
+    const otherVideo = await getPlaybackTopicContext(lectureId, { videoId: 'yyyyyyyyyyy', positionMs: 19_100 });
+    check('27b. A transcript can be replaced while a dataset is building and resolves only the matching video and timestamp',
+      sameFile.unchanged && beforeActivation.active_version_id === first.versionId
+        && preview.length === 2 && preview[0].version_no === 2 && preview[0].status === 'BUILDING'
+        && cue?.focus.includes('greenhouse') === true && cue.chapter === 'Chapter 2: Prompt constraints'
+        && otherVideo === null,
+      `first=${first.versionNo} next=${second.versionNo} focus=${cue?.focus}`);
+    await fin(second.versionId);
+
+    const studentId = await createStudent();
+    const session = await createChatSession(studentId, lectureId);
+    const active = await activeChunks(lectureId);
+    let focus = '', embedded = '', evidence = '';
+    const answer = await askLectureAgent({
+      studentId, lectureId, sessionId: session.id, question: 'Give me another example other than this.',
+      playback: { videoId, positionMs: 19_100 },
+    }, {
+      getAgentProfile: async () => ({ status: 'FOUND', profile: {
+        lecture_id: lectureId, agent_name: 'Test Tutor', instructions: 'Teach from the dataset.',
+        is_active: true, created_at: new Date(), updated_at: new Date(),
+      } }),
+      runInputGuardrails: async question => ({ action: 'ALLOW', sanitizedInput: question }),
+      planConceptApplication: async (_question, _history, playback) => {
+        focus = playback?.focus ?? '';
+        return { kind: 'APPLICATION', application: { retrievalQuery: 'explicit prompt constraints', scenario: '',
+          playback: { topic: 'Prompt constraints', previousExample: 'greenhouse' } } };
+      },
+      generateEmbedding: async question => {
+        embedded = question;
+        return vecFor(question);
+      },
+      searchChunks,
+      rerankChunks: async (_question, chunks) => chunks.map(chunk => ({ ...chunk, rerankScore: 0.99 })),
+      decomposeQuery: async () => ({ mode: 'DIRECT', effectiveQuery: 'explicit prompt constraints', subqueries: [],
+        reason: 'NOT_COMPOUND', llmUsed: false }),
+      generateAnswer: async (_question, chunks) => {
+        evidence = chunks.map(chunk => chunk.answer).join(' ');
+        return 'For a recipe, require a list that uses five ingredients.';
+      },
+      runOutputGuardrail: async input => ({
+        finalAnswer: input.draftAnswer, verified: true, decision: 'VERIFIED', reason: 'VERIFIED',
+        revisionAttempted: false, revisionSucceeded: false, verificationUnavailable: false,
+        unsupportedClaimCount: 0, missingAspectCount: 0, expectedFormat: 'NATURAL_TEXT', formatValid: true, formatValidationRequired: false,
+        formatRepairAttempted: false, formatRepairSucceeded: false, formatRepairRejected: null,
+        piiDetected: false, piiCategories: [],
+      }),
+    });
+    check('27c. The paused cue selects the topic and the answer cites only the active dataset',
+      focus.includes('greenhouse') && embedded === 'explicit prompt constraints'
+        && evidence === 'Explicit constraints define the limits the answer must follow.'
+        && answer.sources.length === 1 && answer.sources[0].id === active[0].id,
+      `query=${embedded} evidence=${evidence} sourceCount=${answer.sources.length}`);
+
+    await rollbackDataset(lectureId);
+    const afterRollback = await activeChunks(lectureId);
+    const sameCue = await getPlaybackTopicContext(lectureId, { videoId, positionMs: 19_100 });
+    check('27d. Dataset rollback restores only its own rows and keeps the same transcript',
+      afterRollback.length === 1 && afterRollback[0].answer === 'Context supplies relevant background information.'
+        && sameCue?.focus === cue?.focus && parseExcel(await exportActiveDataset(lectureId)).length === 1,
+      `datasetRows=${afterRollback.length} focus=${sameCue?.focus}`);
   }
 
   // ─────────────────────────────────────────────────────────────────────

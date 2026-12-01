@@ -10,7 +10,7 @@
  */
 import { writeFileSync } from 'fs';
 import pool from '../config/database';
-import { exportApprovedGold } from '../services/golden-case.service';
+import { exportApprovedGold } from '../services/evaluation/golden-case.service';
 import { logger } from '../utils/logger';
 
 async function main(): Promise<void> {

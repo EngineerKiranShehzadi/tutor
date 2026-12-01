@@ -21,7 +21,7 @@ function load(relFromSrc) {
   return mod.exports;
 }
 
-const { normalizeQuestion, repeatsQuestion } = load('services/quiz-novelty');
+const { normalizeQuestion, repeatsQuestion } = load('services/quizzes/quiz-novelty');
 
 test('normalizeQuestion lowercases, strips punctuation and collapses whitespace', () => {
   assert.equal(normalizeQuestion('  What   does Integrity, MEAN?? '), 'what does integrity mean');

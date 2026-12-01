@@ -13,8 +13,10 @@ import { GET_QUESTIONS_PER_LECTURE } from '@/graphql/analytics.queries';
 import { DBLecture } from '@/types';
 import { DBCourse } from '@/types/course';
 import { AdminPageHero } from '@/components/admin/AdminPageHero';
-import { btnPrimary, btnSecondary, btnRow } from '@/components/admin/buttons';
+import { btnPrimary, btnSecondary, btnRow, filterOn, filterOff } from '@/components/admin/buttons';
 import { DatasetManager } from '@/components/admin/DatasetManager';
+import { TranscriptContents } from '@/components/admin/TranscriptContents';
+import { TranscriptManager } from '@/components/admin/TranscriptManager';
 
 interface QnaChunk { id: number; topic: string | null; question: string; answer: string; startTime: string | null; endTime: string | null; keywords: string | null }
 
@@ -66,6 +68,8 @@ export default function LectureDetailPage({ params }: Props) {
 
   const lecture: DBLecture | undefined = data?.lecture;
 
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [transcriptRevision, setTranscriptRevision] = useState(0);
   const [chunkSearchInput, setChunkSearchInput] = useState('');
   const [chunkSearch,      setChunkSearch]      = useState('');
   const [chunkPage,        setChunkPage]        = useState(1);
@@ -381,100 +385,121 @@ export default function LectureDetailPage({ params }: Props) {
         lectureStatus={lecture.status}
         onChanged={() => { void refetch(); void refetchChunks(); }}
       />
+      <TranscriptManager key={lecture.id} lectureId={parseInt(params.id, 10)}
+        onChanged={() => setTranscriptRevision(value => value + 1)} />
 
-      {lecture.status === 'READY' && (
-        <section className="rounded-card border border-[var(--border)] bg-[var(--card)] p-6 mt-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-h3 font-semibold text-[var(--text)]">Dataset Contents</h2>
-              {/* Not "question and answer pairs". That is only true of a
-                  lecture built from the Excel template. A lecture built from a
-                  .docx or PDF is split into numbered excerpts, so this line
-                  was calling rows that read "Source excerpt … Part 3" question
-                  and answer pairs. "Pieces" is accurate for both. */}
-              <p className="text-caption text-[var(--muted)] mt-0.5">
-                The pieces of lecture material the tutor searches when answering.
-              </p>
-            </div>
-            {chunkTotal > 0 && (
-              <span className="text-caption text-[var(--muted)] tabular-nums shrink-0">
-                {chunkTotal} {chunkTotal === 1 ? 'piece' : 'pieces'}{chunkSearch ? ' matching' : ''}
-              </span>
-            )}
-          </div>
-
-          <div className="relative mb-4">
-            <i className="fas fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted2)]" aria-hidden="true" />
-            <input
-              value={chunkSearchInput}
-              onChange={e => setChunkSearchInput(e.target.value)}
-              /* Neutral wording. A lecture built from a .docx has no
-                 questions, answers or topics in it: its pieces are numbered
-                 excerpts, and this box searches their text just the same. */
-              placeholder="Search this lecture's material"
-              className="w-full rounded-control border border-[var(--border)] bg-[var(--card)] pl-10 pr-4 py-2.5 text-label text-[var(--text)] outline-none transition-colors focus:border-[var(--muted)] placeholder:text-[var(--muted2)]"
-            />
-          </div>
-
-          {chunksLoading && !chunksData ? (
-            <div className="space-y-3">
-              {[1, 2, 3].map(i => <div key={i} className="h-16 rounded-control bg-[var(--surface)] animate-pulse" />)}
-            </div>
-          ) : pagedChunks.length === 0 ? (
-            <p className="py-10 text-center text-label text-[var(--muted)]">
-              {chunkSearch ? 'Nothing matches that search.' : 'This dataset has no pieces.'}
-            </p>
-          ) : (
-            <ul className="space-y-5">
-              {pagedChunks.map(chunk => (
-                <li key={chunk.id}>
-                  {chunk.topic && (
-                    <p className="text-caption text-[var(--muted)] mb-1">{chunk.topic}</p>
-                  )}
-                  <p className="text-label font-semibold text-[var(--text)]">{chunk.question}</p>
-                  {/* Clamped to three lines, with a way out. An Excel answer
-                      usually fits; a document excerpt does not, so this list
-                      could show the first three lines of a piece and no way to
-                      read the rest. That makes it impossible to check what the
-                      tutor is actually searching, which is the whole point of
-                      the section. */}
-                  <p className={`text-label text-[var(--muted)] mt-1 leading-relaxed whitespace-pre-wrap ${
-                    openChunks.has(chunk.id) ? '' : 'line-clamp-3'
-                  }`}>
-                    {chunk.answer}
-                  </p>
-                  {chunk.answer.length > 220 && (
-                    <button
-                      onClick={() => setOpenChunks(prev => {
-                        const next = new Set(prev);
-                        if (next.has(chunk.id)) next.delete(chunk.id); else next.add(chunk.id);
-                        return next;
-                      })}
-                      className="mt-1 text-caption font-semibold text-[var(--accent)] hover:underline"
-                    >
-                      {openChunks.has(chunk.id) ? 'Show less' : 'Show all'}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {chunkPages > 1 && (
-            <div className="flex items-center justify-between gap-4 mt-5 pt-4 border-t border-[var(--border)]">
-              <span className="text-caption text-[var(--muted)] tabular-nums">Page {chunkPage} of {chunkPages}</span>
-              <div className="flex gap-2">
-                <button onClick={() => setChunkPage(p => Math.max(1, p - 1))} disabled={chunkPage === 1} className={outlineBtn}>
-                  Previous
-                </button>
-                <button onClick={() => setChunkPage(p => Math.min(chunkPages, p + 1))} disabled={chunkPage === chunkPages} className={outlineBtn}>
-                  Next
-                </button>
+      <section className="rounded-card border border-[var(--border)] bg-[var(--card)] p-6 mt-5" data-testid="lecture-contents">
+        <div role="group" aria-label="Lecture contents" className="mb-4 grid grid-cols-2 gap-2">
+          <button type="button" aria-pressed={!showTranscript} onClick={() => setShowTranscript(false)}
+            className={`${showTranscript ? filterOff : filterOn} justify-center text-center`}>
+            Dataset
+          </button>
+          <button type="button" aria-pressed={showTranscript} onClick={() => setShowTranscript(true)}
+            className={`${showTranscript ? filterOn : filterOff} justify-center text-center`}>
+            Transcript
+          </button>
+        </div>
+        {showTranscript ? (
+          <TranscriptContents key={`${lecture.id}:${transcriptRevision}`} lectureId={Number(lecture.id)} />
+        ) : lecture.status === 'READY' ? (
+          <>
+            <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+              <div>
+                <h2 className="text-h3 font-semibold text-[var(--text)]">Dataset Contents</h2>
+                {/* Not "question and answer pairs". That is only true of a
+                    lecture built from the Excel template. A lecture built from a
+                    .docx or PDF is split into numbered excerpts, so this line
+                    was calling rows that read "Source excerpt … Part 3" question
+                    and answer pairs. "Pieces" is accurate for both. */}
+                <p className="text-caption text-[var(--muted)] mt-0.5">
+                  The pieces of lecture material the tutor searches when answering.
+                </p>
               </div>
+              {chunkTotal > 0 && (
+                <span className="text-caption text-[var(--muted)] tabular-nums shrink-0">
+                  {chunkTotal} {chunkTotal === 1 ? 'piece' : 'pieces'}{chunkSearch ? ' matching' : ''}
+                </span>
+              )}
             </div>
-          )}
-        </section>
-      )}
+
+            <div className="relative mb-4">
+              <i className="fas fa-magnifying-glass absolute left-3.5 top-1/2 -translate-y-1/2 text-[13px] text-[var(--muted2)]" aria-hidden="true" />
+              <input
+                value={chunkSearchInput}
+                onChange={e => setChunkSearchInput(e.target.value)}
+                /* Neutral wording. A lecture built from a .docx has no
+                   questions, answers or topics in it: its pieces are numbered
+                   excerpts, and this box searches their text just the same. */
+                placeholder="Search this lecture's material"
+                className="w-full rounded-control border border-[var(--border)] bg-[var(--card)] pl-10 pr-4 py-2.5 text-label text-[var(--text)] outline-none transition-colors focus:border-[var(--muted)] placeholder:text-[var(--muted2)]"
+              />
+            </div>
+
+            {chunksLoading && !chunksData ? (
+              <div className="space-y-3">
+                {[1, 2, 3].map(i => <div key={i} className="h-16 rounded-control bg-[var(--surface)] animate-pulse" />)}
+              </div>
+            ) : pagedChunks.length === 0 ? (
+              <p className="py-10 text-center text-label text-[var(--muted)]">
+                {chunkSearch ? 'Nothing matches that search.' : 'This dataset has no pieces.'}
+              </p>
+            ) : (
+              <ul className="space-y-5">
+                {pagedChunks.map(chunk => (
+                  <li key={chunk.id}>
+                    {chunk.topic && (
+                      <p className="text-caption text-[var(--muted)] mb-1">{chunk.topic}</p>
+                    )}
+                    <p className="text-label font-semibold text-[var(--text)]">{chunk.question}</p>
+                    {/* Clamped to three lines, with a way out. An Excel answer
+                        usually fits; a document excerpt does not, so this list
+                        could show the first three lines of a piece and no way to
+                        read the rest. That makes it impossible to check what the
+                        tutor is actually searching, which is the whole point of
+                        the section. */}
+                    <p className={`text-label text-[var(--muted)] mt-1 leading-relaxed whitespace-pre-wrap ${
+                      openChunks.has(chunk.id) ? '' : 'line-clamp-3'
+                    }`}>
+                      {chunk.answer}
+                    </p>
+                    {chunk.answer.length > 220 && (
+                      <button
+                        onClick={() => setOpenChunks(prev => {
+                          const next = new Set(prev);
+                          if (next.has(chunk.id)) next.delete(chunk.id); else next.add(chunk.id);
+                          return next;
+                        })}
+                        className="mt-1 text-caption font-semibold text-[var(--accent)] hover:underline"
+                      >
+                        {openChunks.has(chunk.id) ? 'Show less' : 'Show all'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {chunkPages > 1 && (
+              <div className="flex items-center justify-between gap-4 mt-5 pt-4 border-t border-[var(--border)]">
+                <span className="text-caption text-[var(--muted)] tabular-nums">Page {chunkPage} of {chunkPages}</span>
+                <div className="flex gap-2">
+                  <button onClick={() => setChunkPage(p => Math.max(1, p - 1))} disabled={chunkPage === 1} className={outlineBtn}>
+                    Previous
+                  </button>
+                  <button onClick={() => setChunkPage(p => Math.min(chunkPages, p + 1))} disabled={chunkPage === chunkPages} className={outlineBtn}>
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <h2 className="text-h3 font-semibold text-[var(--text)]">Dataset Contents</h2>
+            <p className="py-10 text-center text-label text-[var(--muted)]">Dataset contents will appear when the dataset is ready.</p>
+          </>
+        )}
+      </section>
 
       {/* Withdrawing a lecture was only possible from the list page. An admin
           looking at the lecture had no way to act on it. */}

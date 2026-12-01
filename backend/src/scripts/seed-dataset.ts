@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { processDataset } from '../services/chunk.service';
-import { getLectureById } from '../services/lecture.service';
+import { processDataset } from '../services/datasets/chunk.service';
+import { getLectureById } from '../services/courses/lecture.service';
 import { logger } from '../utils/logger';
 
 async function main() {

@@ -16,6 +16,7 @@ const calls: { sql: string; params: unknown[] }[] = [];
 
 // Fake corpus: lecture 2 owns version 8 (chunks 101–103); lecture 4 owns version 16 (chunk 201).
 const versions = new Map<number, number>([[8, 2], [16, 4]]);
+const versionStatuses = new Map<number, string>([[8, 'SUPERSEDED'], [16, 'ACTIVE']]);
 const versionChunks = new Map<number, Set<number>>([[8, new Set([101, 102, 103])], [16, new Set([201])]]);
 const draftSources = new Map<number, Row[]>();
 const cases = new Map<number, Row>();
@@ -38,7 +39,19 @@ async function fakeQuery(sql: string, params: unknown[] = []): Promise<{ rows: R
   }
   if (s.includes('FROM dataset_versions v JOIN lectures l')) {
     return { rows: versions.get(params[0] as number) === params[1]
-      ? [{ title: 'Fixture lecture', version_no: 1, status: 'SUPERSEDED' }] : [] };
+      ? [{ title: 'Fixture lecture', version_no: 1, status: versionStatuses.get(params[0] as number) }] : [] };
+  }
+  if (s.includes('FROM golden_benchmark_cases g JOIN dataset_versions v')) {
+    return { rows: [...versions].flatMap(([datasetVersionId, lectureId]) => {
+      const approved = [...cases.values()].filter(row => row.dataset_version_id === datasetVersionId
+        && row.lecture_id === lectureId && row.review_status === 'APPROVED');
+      if (!approved.length) return [];
+      const answerable = approved.filter(row => row.answerable).length;
+      return [{
+        lectureId, title: 'Fixture lecture', datasetVersionId, versionNo: 1, status: versionStatuses.get(datasetVersionId),
+        caseCount: approved.length, answerable, unsupported: approved.length - answerable,
+      }];
+    }) };
   }
   if (s.includes('FROM golden_benchmark_cases g LEFT JOIN users')) {
     return { rows: [...cases.values()]
@@ -123,9 +136,9 @@ fake.exports = { query: fakeQuery, default: { end: async () => undefined } };
 require.cache[dbPath] = fake;
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const golden = require('../services/golden-case.service');
+const golden = require('../services/evaluation/golden-case.service');
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const bench = require('../services/rag-benchmark-report.service');
+const bench = require('../services/evaluation/rag-benchmark-report.service');
 
 const status = async (p: Promise<unknown>): Promise<number | 'ok'> => {
   try { await p; return 'ok'; } catch (e: any) { return e?.statusCode ?? -1; }
@@ -262,8 +275,8 @@ test('import still rejects absurdly large JSON', async () => {
   assert.equal(await status(bench.importRagBenchmark('admin-1', 'Too big', 'x'.repeat(3_000_001), '{}')), 400);
 });
 
-const live = require('../services/rag-benchmark-live.service') as typeof import('../services/rag-benchmark-live.service');
-const capture = require('../services/rag-benchmark-capture.service') as typeof import('../services/rag-benchmark-capture.service');
+const live = require('../services/evaluation/rag-benchmark-live.service') as typeof import('../services/evaluation/rag-benchmark-live.service');
+const capture = require('../services/evaluation/rag-benchmark-capture.service') as typeof import('../services/evaluation/rag-benchmark-capture.service');
 const startLiveRun = (fingerprint: string, onProgress = (_completed: number, _total: number) => {}) =>
   live.runGoldenBenchmark('admin-1', 2, 8, fingerprint, new AbortController().signal, onProgress);
 
@@ -282,9 +295,56 @@ test('empty versions cannot run and a version from another lecture is rejected',
   assert.equal(await status(live.prepareGoldenBenchmark(2, 16)), 404);
   const prepared = await live.prepareGoldenBenchmark(4, 16);
   assert.equal(prepared.caseCount, 0);
-  assert.match(prepared.evaluationIssue ?? '', /10–2000/);
+  assert.match(prepared.evaluationIssue ?? '', /Approve at least one/);
   const result = live.runGoldenBenchmark('admin-1', 4, 16, prepared.fingerprint, new AbortController().signal, () => {});
   assert.equal(await status(result), 400);
+});
+
+test('a direct evaluation scores the selected approved cases without a gold file or unsupported cases', async () => {
+  const id = nextId++;
+  cases.set(id, baseRow({
+    id, case_key: 'L4-V16-approved', lecture_id: 4, dataset_version_id: 16,
+    question: 'Can this approved question be evaluated?', expected_chunk_ids: [201],
+    category: 'factual', answerable: true, review_status: 'APPROVED',
+  }));
+  const draftId = nextId++;
+  cases.set(draftId, baseRow({
+    id: draftId, case_key: 'L4-V16-draft', lecture_id: 4, dataset_version_id: 16,
+    question: 'Is this question still a draft?', expected_chunk_ids: [201],
+    category: 'factual', answerable: true, review_status: 'DRAFT',
+  }));
+  const original = capture.captureRagCase;
+  capture.captureRagCase = async c => {
+    assert.deepEqual([c.id, c.lectureId, c.datasetVersionId], ['L4-V16-approved', 4, 16]);
+    return {
+      id: c.id, lectureId: c.lectureId, datasetVersionId: c.datasetVersionId,
+      vectorIds: [201], hybridIds: [201], dedupSelectionIds: [201],
+      rerankedIds: [201], finalContextIds: [201], citationChunkIds: [],
+      refused: false, latencyMs: 20,
+      human: { answerCorrect: 'UNREVIEWED', grounded: 'UNREVIEWED', citationValid: 'UNREVIEWED' },
+    };
+  };
+  try {
+    const scopes = await live.listApprovedGoldenBenchmarks();
+    const selected = scopes.find(s => s.datasetVersionId === 16);
+    assert.deepEqual([selected?.lectureId, selected?.caseCount, selected?.unsupported, selected?.evaluationIssue], [4, 1, 0, null]);
+    const run = () => live.runGoldenBenchmark('admin-1', 4, 16, undefined, new AbortController().signal, () => {});
+    const result = await run();
+    assert.deepEqual(result.lectureVersions, ['4:16']);
+    assert.equal(result.caseCount, 1);
+    assert.equal(JSON.parse(result.metrics).refusal.unsupportedCorrectRate, null);
+
+    versionStatuses.set(16, 'ARCHIVED');
+    const archived = (await live.listApprovedGoldenBenchmarks()).find(s => s.datasetVersionId === 16);
+    assert.equal(archived?.caseCount, 1);
+    assert.match(archived?.evaluationIssue ?? '', /retained/);
+    await assert.rejects(run(), /retained/);
+  } finally {
+    capture.captureRagCase = original;
+    versionStatuses.set(16, 'ACTIVE');
+    cases.delete(id);
+    cases.delete(draftId);
+  }
 });
 
 test('live run scores the exported snapshot on its pinned version and saves measured metrics', async () => {
@@ -357,7 +417,7 @@ test('a retrieval failure never saves partial scores', async () => {
 // ── Automatic drafting when a dataset version goes live ──
 test('autoDraftGoldenCases drafts the activated lecture/version', async () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const dv = require('../services/dataset-version.service');
+  const dv = require('../services/datasets/dataset-version.service');
   assert.equal(typeof dv.autoDraftGoldenCases, 'function');
   const seen: number[][] = [];
   await dv.autoDraftGoldenCases(2, 17, async (l: number, v: number) => {
@@ -369,7 +429,7 @@ test('autoDraftGoldenCases drafts the activated lecture/version', async () => {
 
 test('autoDraftGoldenCases never throws (activation must not fail because of it)', async () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const dv = require('../services/dataset-version.service');
+  const dv = require('../services/datasets/dataset-version.service');
   await dv.autoDraftGoldenCases(2, 17, async () => { throw new Error('relation "golden_benchmark_cases" does not exist'); });
   await dv.autoDraftGoldenCases(2, 17, () => { throw new Error('sync failure'); });
 });

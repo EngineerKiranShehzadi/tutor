@@ -29,9 +29,9 @@ import {
   getActiveDatasetVersionId,
   lookupAnswerMemory,
   writeAnswerMemory,
-} from '../services/rag-answer-memory.service';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
-import { ANSWER_PROMPT_VERSION } from '../services/answer-generation.service';
+} from '../services/retrieval/rag-answer-memory.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
+import { ANSWER_PROMPT_VERSION } from '../services/chat/answer-generation.service';
 import {
   askLectureAgent,
   createChatSession,
@@ -40,7 +40,7 @@ import {
   saveChatEntry,
   AskLectureAgentDeps,
   LECTURE_NOT_FOUND_MESSAGE,
-} from '../services/chat.service';
+} from '../services/chat/chat.service';
 import { assertThrowawayDb } from './test-db-guard-lib';
 
 assertThrowawayDb('test-rag-answer-memory');
@@ -114,7 +114,7 @@ cases.push({
 cases.push({
   label: '32. Semantic memory does not reuse the lecture similarity threshold or reranker relevance floor',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'rag-answer-memory.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'retrieval', 'rag-answer-memory.service.ts'), 'utf8');
     // Real risk is importing vector-search.service's/rerank.service's
     // constants (0.55 lecture-similarity floor, 0.5 reranker floor) —
     // not the name "SIMILARITY_THRESHOLD" itself, which this file
@@ -132,7 +132,7 @@ cases.push({
 cases.push({
   label: '39. generateAnswerFromLLM is never referenced by the answer-memory service',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'rag-answer-memory.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'retrieval', 'rag-answer-memory.service.ts'), 'utf8');
     return { pass: !src.includes('generateAnswerFromLLM') };
   },
 });

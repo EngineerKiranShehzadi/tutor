@@ -1,5 +1,5 @@
 import { env } from '../../../config/env';
-import { DEFAULT_MIN_RERANK_SCORE } from '../../../services/rerank.service';
+import { DEFAULT_MIN_RERANK_SCORE } from '../../../services/retrieval/rerank.service';
 import { getActiveTrace } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
 import {

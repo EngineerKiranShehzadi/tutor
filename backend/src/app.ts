@@ -39,7 +39,7 @@ export const createApp = async (): Promise<Express> => {
   // ── REST Routes (rate limits apply only here) ────────
   // Anonymous requests: per IP (globalLimiter). Requests with a valid access
   // token: per user (userLimiter). /graphql is not behind them. Its expensive and sensitive mutations limit
-  // themselves: askLectureAgent per student (services/ask-quota.service.ts,
+  // themselves: askLectureAgent per student (services/chat/ask-quota.service.ts,
   // shared with /chat/ask-stream), the auth mutations per IP (auth.resolver.ts).
   app.use('/api/v1', globalLimiter, userLimiter, routes);
   logger.info('[APP] REST routes mounted at /api/v1');

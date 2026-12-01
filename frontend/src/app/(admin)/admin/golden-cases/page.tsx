@@ -25,7 +25,6 @@ type Lecture = {
 };
 type PreparedGold = {
   goldJson: string;
-  fingerprint: string;
   caseCount: number;
   evaluationIssue: string | null;
 };
@@ -269,6 +268,7 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
   } | null>(null);
   const [reviewing, setReviewing] = useState<Partial<Record<number, ReviewAction>>>({});
   const [reviewErrors, setReviewErrors] = useState<Record<number, string>>({});
+  const [approvalNotice, setApprovalNotice] = useState('');
   const activeReviews = useRef(new Set<number>());
   const refreshFilteredCases = useRef(false);
   const listRevision = useRef(0);
@@ -424,6 +424,7 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
     }
     const next = action === 'SAVE' ? c.reviewStatus : action;
     activeReviews.current.add(id);
+    setApprovalNotice('');
     setReviewing((current) => ({ ...current, [id]: action }));
     try {
       const { data } = await client.mutate<{
@@ -440,6 +441,9 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
           fragment: GOLDEN_CASE_SUMMARY,
           data: updated,
         });
+        if (action === 'APPROVED' && updated.reviewStatus === 'APPROVED') {
+          setApprovalNotice(`Case ${updated.caseKey} approved.`);
+        }
       }
       if (next === 'APPROVED' || c.reviewStatus === 'APPROVED') {
         reviewRevision.current++;
@@ -485,17 +489,9 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
               Download gold.json
             </button>
           )}
-          {gold && !gold.evaluationIssue && (
-            <Link
-              className={secondary}
-              href={{
-                pathname: '/admin/rag-evaluation',
-                query: { lectureId, datasetVersionId, fingerprint: gold.fingerprint },
-              }}
-            >
-              Open RAG Evaluation
-            </Link>
-          )}
+          <Link className={secondary} href={{ pathname: '/admin/rag-evaluation', query: { lectureId, datasetVersionId } }}>
+            Open RAG Evaluation
+          </Link>
         </div>
         {generationNotice && (
           <p
@@ -524,9 +520,8 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
           Add a case by hand
         </summary>
         <p className="text-caption text-[var(--muted)] mt-2 mb-4">
-          Add paraphrased, compound or unsupported questions. Evaluation needs at least 10 approved cases,
-          including both answerable and unsupported questions. Evidence IDs must belong to the selected
-          dataset version.
+          Add paraphrased, compound or unsupported questions. Include unsupported questions to measure retrieval refusals.
+          Evidence IDs must belong to the selected dataset version.
         </p>
         <CaseFields value={draft} onChange={setDraft} />
         <button
@@ -571,6 +566,9 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
             </select>
           </label>
         </div>
+        {approvalNotice && (
+          <p role="status" className="text-label font-semibold text-[var(--accent)]">{approvalNotice}</p>
+        )}
         {list.loading && !list.data && (
           <p role="status" className="text-label text-[var(--muted)]">
             Loading cases…
@@ -605,14 +603,16 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
                 <p className="text-label text-[var(--text)] mt-1 break-words">{c.question}</p>
               </div>
               <div className="flex flex-wrap gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={!!reviewing[c.id]}
-                  onClick={() => void onReview(c, 'APPROVED')}
-                  className={`rounded-control bg-[var(--accent)] px-3 py-1.5 text-caption font-semibold text-white ${reviewing[c.id] === 'APPROVED' ? 'opacity-50' : ''}`}
-                >
-                  {reviewing[c.id] === 'APPROVED' ? 'Approving…' : 'Approve'}
-                </button>
+                {c.reviewStatus !== 'APPROVED' && (
+                  <button
+                    type="button"
+                    disabled={!!reviewing[c.id]}
+                    onClick={() => void onReview(c, 'APPROVED')}
+                    className={`rounded-control bg-[var(--accent)] px-3 py-1.5 text-caption font-semibold text-white ${reviewing[c.id] === 'APPROVED' ? 'opacity-50' : ''}`}
+                  >
+                    {reviewing[c.id] === 'APPROVED' ? 'Approving…' : 'Approve'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!!reviewing[c.id]}

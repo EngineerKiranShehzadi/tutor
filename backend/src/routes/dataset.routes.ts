@@ -3,7 +3,7 @@ import multer from 'multer';
 import { protect, requireRole } from '../middleware/auth.middleware';
 import { AppError } from '../middleware/errorHandler';
 import { env } from '../config/env';
-import { supportedDatasetExtension } from '../services/document-ingestion.service';
+import { supportedDatasetExtension } from '../services/datasets/document-ingestion.service';
 import { uploadDataset, getDatasetVersions, rollbackDatasetVersion, exportDataset, cancelDatasetUpdate } from '../controllers/dataset.controller';
 
 const router = Router();

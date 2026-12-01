@@ -14,11 +14,12 @@ import {
   createChatSession,
   deleteChatSession,
   renameChatSession,
-} from '../../services/chat.service';
+} from '../../services/chat/chat.service';
 import { AppError } from '../../middleware/errorHandler';
-import { enforceAskQuota, AskQuotaExceededError } from '../../services/ask-quota.service';
+import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-quota.service';
 import { logger } from '../../utils/logger';
 import { logSafeText } from '../../observability/sanitize';
+import { readPlaybackPosition } from '../../services/transcripts/lecture-transcript.service';
 
 // Read the student.
 function getStudent(ctx: GraphQLContext) {
@@ -183,7 +184,7 @@ export const chatResolvers = {
     // ── Core AI mutation ──────────────────────────────────────
     askLectureAgent: (
       _: unknown,
-      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string } },
+      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string; playback?: unknown } },
       ctx: GraphQLContext
     ) =>
       wrap(async () => {
@@ -191,6 +192,7 @@ export const chatResolvers = {
         if (!input.question.trim()) {
           throw new GraphQLError('Question cannot be empty', { extensions: { code: 'BAD_REQUEST' } });
         }
+        const playback = readPlaybackPosition(input.playback);
         await enforceAskQuota(student.id);
         logger.info(`[CHAT] "${student.email}" → session #${input.sessionId}: "${logSafeText(input.question, 80)}"`);
         const { answer, sources } = await askLectureAgent({
@@ -199,6 +201,7 @@ export const chatResolvers = {
           question:  input.question.trim(),
           sessionId: input.sessionId,
           tutoringMode: input.tutoringMode,
+          playback,
         });
         return { answer, sources: sources.map(chunkToGql) };
       }),

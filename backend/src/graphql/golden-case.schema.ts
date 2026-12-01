@@ -1,6 +1,6 @@
 // Golden benchmark CASE bank (reviewed question set), admin-managed. Drafts are
 // grounded in a pinned dataset version's own chunks; only APPROVED cases export
-// as benchmark truth. See services/golden-case.service.ts and migration 045.
+// as benchmark truth. See services/evaluation/golden-case.service.ts and migration 045.
 export const goldenCaseTypeDefs = `#graphql
 type GoldenCase {
   id: Int!

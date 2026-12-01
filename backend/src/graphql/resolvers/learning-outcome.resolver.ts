@@ -12,7 +12,7 @@ import {
   outcomeQuestions,
   studentOutcomeProgress,
   facultyOutcomeSummary,
-} from '../../services/learning-outcome.service';
+} from '../../services/learning-outcomes/learning-outcome.service';
 // Resolve the request for require role.
 function requireRole(ctx: GraphQLContext, role?: 'ADMIN' | 'STUDENT'): string {
   const user = (ctx.req as AuthenticatedRequest).user;

@@ -48,7 +48,6 @@ export const PREPARE_GOLDEN_BENCHMARK = gql`
   query PrepareGoldenBenchmark($lectureId: Int!, $datasetVersionId: Int!) {
     prepareGoldenBenchmark(lectureId: $lectureId, datasetVersionId: $datasetVersionId) {
       goldJson
-      fingerprint
       caseCount
       evaluationIssue
     }

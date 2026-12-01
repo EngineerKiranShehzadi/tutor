@@ -14,11 +14,11 @@ import fs from 'fs';
 import path from 'path';
 import * as XLSX from 'xlsx';
 import { query } from '../config/database';
-import { generateEmbedding } from '../services/embedding.service';
-import { searchChunksHybrid } from '../services/vector-search.service';
-import { rerankChunks } from '../services/rerank.service';
+import { generateEmbedding } from '../services/retrieval/embedding.service';
+import { searchChunksHybrid } from '../services/retrieval/vector-search.service';
+import { rerankChunks } from '../services/retrieval/rerank.service';
 import { RequestTrace, recordTrace } from '../observability/tracer';
-import { getLectureById } from '../services/lecture.service';
+import { getLectureById } from '../services/courses/lecture.service';
 
 const LECTURE_ID = 9;
 const DATASET_VERSION_ID = 14;

@@ -17,8 +17,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import pool from '../config/database';
 import { LectureAgentProfile } from '../types';
-import { ANSWER_PROMPT_VERSION } from '../services/answer-generation.service';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
+import { ANSWER_PROMPT_VERSION } from '../services/chat/answer-generation.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
 import {
   computeAgentConfigFingerprint,
   getEffectiveAnswerPromptVersion,
@@ -27,7 +27,7 @@ import {
   writeAnswerMemory,
   LookupParams,
   WriteMemoryParams,
-} from '../services/rag-answer-memory.service';
+} from '../services/retrieval/rag-answer-memory.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
 
@@ -364,7 +364,7 @@ cases.push({
 cases.push({
   label: 'J. No LLM calls: tripwire provider never fired; service references no generation/LLM entry points',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'rag-answer-memory.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'retrieval', 'rag-answer-memory.service.ts'), 'utf8');
     const code = src.replace(/\/\/.*$/gm, '');
     const usesLlm = /generateAnswer\b|generateAnswerFromLLM|resolveLlmProvider|openAiLlmProvider|generateContent/.test(code);
     // Exercise every versioned code path once with the tripwire installed.

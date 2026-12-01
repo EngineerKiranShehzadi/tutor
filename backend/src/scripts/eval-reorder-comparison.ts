@@ -13,13 +13,13 @@
  * Usage: npm run eval:reorder-comparison [lectureId]
  */
 import { query } from '../config/database';
-import { generateEmbedding } from '../services/embedding.service';
-import { searchChunks } from '../services/vector-search.service';
-import { rerankChunks, reorderForContext } from '../services/rerank.service';
-import { generateAnswer } from '../services/answer-generation.service';
+import { generateEmbedding } from '../services/retrieval/embedding.service';
+import { searchChunks } from '../services/retrieval/vector-search.service';
+import { rerankChunks, reorderForContext } from '../services/retrieval/rerank.service';
+import { generateAnswer } from '../services/chat/answer-generation.service';
 import { judgeLlm, requireLiveLlm } from './live-llm';
 import { isRetryableLlmError } from '../llm/llm-errors';
-import { getLectureById } from '../services/lecture.service';
+import { getLectureById } from '../services/courses/lecture.service';
 import { QnaChunk } from '../types';
 import { logger } from '../utils/logger';
 

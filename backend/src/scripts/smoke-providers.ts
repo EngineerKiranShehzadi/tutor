@@ -151,8 +151,8 @@ export async function runSmoke(cfg: SmokeConfig, deps: SmokeDeps): Promise<Smoke
 
 export async function main(): Promise<void> {
   const { env } = await import('../config/env');
-  const { generateEmbedding, EMBEDDING_MODEL_VERSION } = await import('../services/embedding.service');
-  const { rerankChunks, RERANKER_MODEL_VERSION } = await import('../services/rerank.service');
+  const { generateEmbedding, EMBEDDING_MODEL_VERSION } = await import('../services/retrieval/embedding.service');
+  const { rerankChunks, RERANKER_MODEL_VERSION } = await import('../services/retrieval/rerank.service');
   const { resolveLlmProvider } = await import('../llm/llm-provider.resolver');
   const { assertRetrievalProvidersConfigured } = await import('../config/retrieval-providers');
 

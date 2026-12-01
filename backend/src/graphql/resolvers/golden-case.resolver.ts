@@ -10,8 +10,8 @@ import {
   reviewGoldenCase,
   exportApprovedGold,
   createGoldenCase,
-} from '../../services/golden-case.service';
-import { prepareGoldenBenchmark } from '../../services/rag-benchmark-live.service';
+} from '../../services/evaluation/golden-case.service';
+import { prepareGoldenBenchmark } from '../../services/evaluation/rag-benchmark-live.service';
 type CasePageArgs = {
   datasetVersionId: number;
   status?: string;

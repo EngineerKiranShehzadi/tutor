@@ -12,8 +12,8 @@
 // the control flow).
 import { Annotation } from '@langchain/langgraph';
 import type { QnaChunk } from '../../types';
-import type { ConversationTurn } from '../../services/answer-generation.service';
-import type { LectureQueryRoute } from '../../services/query-router.service';
+import type { ConversationTurn } from '../../services/chat/answer-generation.service';
+import type { LectureQueryRoute } from '../../services/chat/query-router.service';
 
 // The grade a retrieval pass earns from the Relevance Grader node. '' is the
 // pre-grade zero value (no grading has happened yet).

@@ -5,7 +5,7 @@ import { AppError } from '../../middleware/errorHandler';
 import {
   listCourses, getCourse, createCourse, updateCourse,
   archiveCourse, restoreCourse, deleteCourse, Course,
-} from '../../services/course.service';
+} from '../../services/courses/course.service';
 
 // Check that the requester can perform this action.
 function authorize(ctx: GraphQLContext, adminOnly = false): void {

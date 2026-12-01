@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import { body } from 'express-validator';
 import * as https from 'https';
 import crypto from 'crypto';
-import * as AuthService from '../services/auth.service';
+import * as AuthService from '../services/accounts/auth.service';
 import { sendSuccess, sendError } from '../utils/response';
 import { asyncHandler, AppError } from '../middleware/errorHandler';
 import { AuthenticatedRequest } from '../types';

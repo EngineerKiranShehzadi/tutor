@@ -2,7 +2,7 @@ import { Router } from 'express';
 import type { AuthenticatedRequest } from '../types';
 import multer from 'multer';
 import { protect, requireRole } from '../middleware/auth.middleware';
-import { previewCloDocument, approveCloDocument } from '../services/clo-document.service';
+import { previewCloDocument, approveCloDocument } from '../services/learning-outcomes/clo-document.service';
 import { AppError } from '../middleware/errorHandler';
 const router = Router();
 const upload = multer({

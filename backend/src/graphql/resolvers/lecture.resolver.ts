@@ -9,7 +9,7 @@ import {
   archiveLecture,
   restoreLecture,
   lectureQuestionCount,
-} from '../../services/lecture.service';
+} from '../../services/courses/lecture.service';
 import { AppError } from '../../middleware/errorHandler';
 import { logger } from '../../utils/logger';
 

@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import { protect, requireRole } from '../middleware/auth.middleware';
 import { AppError } from '../middleware/errorHandler';
-import { getUsersExport } from '../services/user.service';
-import { getRecentQuestionsExport, getRegisteredStudentsExport } from '../services/analytics.service';
+import { getUsersExport } from '../services/accounts/user.service';
+import { getRecentQuestionsExport, getRegisteredStudentsExport } from '../services/analytics/analytics.service';
 import { sendSuccess } from '../utils/response';
 
 const router = Router();

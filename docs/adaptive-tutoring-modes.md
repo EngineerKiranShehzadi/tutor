@@ -15,7 +15,7 @@ Available first-release modes: SIMPLE, ACADEMIC, REAL_LIFE_EXAMPLE, EXAM_PREP. S
 
 - Client sends a bounded enum value through SSE and GraphQL fallback; any other value is rejected with 400.
 - Backend mode policy is trusted/static; no free-text prompt accepted.
-- Mode changes final answer **presentation only** and changes cache identity using `+mode:<MODE>:1` on the existing effective answer-prompt version (which already includes the lecture-agent fingerprint).
+- The selected mode shapes drafts and revisions in both answer pipelines. Legacy answer memory uses `+mode:<MODE>:<VERSION>` on the existing answer-prompt version, which includes the lecture-agent fingerprint.
 - If no mode is requested, old prompting/cache behavior is preserved.
 - Selector sits above the lecture chat composer and uses existing CSS theme variables.
 - Selected mode is client-side within the active lecture/session. Switching sessions or lectures resets it to Academic. The current first release does not persist mode across a hard reload.
@@ -35,6 +35,7 @@ Socratic mode requires distinct guided-turn state and bounded hint progression b
 - The current implementation is a bounded instructional sequence; it does not grade correctness or infer student mastery.
 - A student's follow-up attempts use the **original topic** for retrieval, while the actual student response and history remain in the generation prompt. The same RAG evidence/verification applies.
 - Progress is scoped to student, lecture and session; state + verified answer are committed in a single SQL transaction under a session row lock.
+- Socratic requests use the pipeline that persists the guided stage, including when the agentic graph is enabled for other teaching styles.
 - Deleting a chat session cascades its guided state. Clearing a lecture's chat removes the related guided state.
 - Socratic turns do not enter fact-answer memory and do not generate formal practice quizzes automatically.
 - The experimental feature must be tested with actual AI replies for helpfulness, false hints and answer leakage before university-facing enablement.

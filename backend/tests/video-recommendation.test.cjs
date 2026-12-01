@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
-const file = path.resolve(__dirname, '../src/services/video-recommendation.service.ts');
+const file = path.resolve(__dirname, '../src/services/video-recommendations/video-recommendation.service.ts');
 const built = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
   fileName: file, reportDiagnostics: true,
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -13,9 +13,9 @@ const built = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
 assert.equal((built.diagnostics ?? []).filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
 const tripwire = () => assert.fail('Unexpected live provider call');
 const dependencies = {
-  '../config/env': { env: { LLM: { QUERY_ROUTER: { PROVIDER: 'test', MODEL: 'test' } } } },
-  '../llm/llm-provider.resolver': { resolveLlmProvider: tripwire },
-  '../llm/llm-observability.service': { withLlmDiagnostic: tripwire },
+  '../../config/env': { env: { LLM: { QUERY_ROUTER: { PROVIDER: 'test', MODEL: 'test' } } } },
+  '../../llm/llm-provider.resolver': { resolveLlmProvider: tripwire },
+  '../../llm/llm-observability.service': { withLlmDiagnostic: tripwire },
   './youtube-video-search.service': { searchYouTubeVideos: tripwire },
 };
 const mod = { exports: {} };

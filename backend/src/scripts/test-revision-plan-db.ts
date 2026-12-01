@@ -1,7 +1,7 @@
 import {strict as assert} from 'assert';
 import pool,{query} from '../config/database';
-import {upsertRevisionPlan,withdrawRevisionPlan,myRevisionRecommendations,listFacultyRevisionPlans} from '../services/revision-plan.service';
-import {studentOutcomeProgress,facultyOutcomeSummary} from '../services/learning-outcome.service';
+import {upsertRevisionPlan,withdrawRevisionPlan,myRevisionRecommendations,listFacultyRevisionPlans} from '../services/learning-progress/revision-plan.service';
+import {studentOutcomeProgress,facultyOutcomeSummary} from '../services/learning-outcomes/learning-outcome.service';
 // Disposable database only. Never run this against Neon or another developer's data.
 if(process.env.NODE_ENV!=='test'||process.env.DB_NAME!=='outcomes_test'||!['localhost','127.0.0.1'].includes(process.env.DB_HOST||'')){
  throw new Error('Refusing revision test outside localhost outcomes_test');
