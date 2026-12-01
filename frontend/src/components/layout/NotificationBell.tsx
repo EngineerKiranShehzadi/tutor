@@ -50,6 +50,7 @@ function relative(iso: string): string {
   return new Date(then).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 }
 
+// Render the notification bell.
 export const NotificationBell = () => {
   const [open, setOpen] = useState(false);
   // What was unread when the panel was opened. Opening marks everything read,
@@ -69,6 +70,7 @@ export const NotificationBell = () => {
   const [markRead] = useMutation(MARK_NOTIFICATIONS_READ);
 
   useEffect(() => {
+    // Handle the notification bell request.
     const handler = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
@@ -80,6 +82,7 @@ export const NotificationBell = () => {
   const items  = (page?.items ?? []) as Notification[];
   const unread = page?.unread ?? 0;
 
+  // Switch between the current and alternate states.
   const toggle = async () => {
     const next = !open;
     setOpen(next);

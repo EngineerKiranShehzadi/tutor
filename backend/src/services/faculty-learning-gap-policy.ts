@@ -6,6 +6,7 @@
 export const MIN_GRADED_ANSWERS_PER_LEARNER = 3;
 export const MIN_ASSESSED_STUDENTS = 5;
 export type FacultyGapStatus = 'NOT_MAPPED'|'INSUFFICIENT_EVIDENCE'|'REVIEW_RECOMMENDED'|'MONITOR';
+// Classify the faculty gap.
 export function classifyFacultyGap(
   mappedQuestions:number, sufficientlyAssessedStudents:number, revisionStudents:number
 ): FacultyGapStatus {
@@ -15,6 +16,7 @@ export function classifyFacultyGap(
   if(sufficientlyAssessedStudents<MIN_ASSESSED_STUDENTS)return 'INSUFFICIENT_EVIDENCE';
   return revisionStudents/sufficientlyAssessedStudents>=0.3?'REVIEW_RECOMMENDED':'MONITOR';
 }
+// Build the faculty gap action value.
 export function facultyGapAction(status:FacultyGapStatus,hasLectures:boolean):string{
   if(status==='NOT_MAPPED')return 'Review and map existing quiz questions to this learning outcome.';
   if(status==='INSUFFICIENT_EVIDENCE')return 'Gather more admin-mapped quiz evidence before drawing class-level conclusions.';

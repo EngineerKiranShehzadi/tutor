@@ -39,6 +39,7 @@ function toAnnotation(raw: { id: string; name: string; annotator_kind: string; r
   };
 }
 
+// Read the span annotations for.
 export async function getSpanAnnotationsFor(spanId: string): Promise<Annotation[]> {
   const result = await withPhoenixRetry(() => getSpanAnnotations({
     client: getPhoenixClient(),
@@ -50,6 +51,7 @@ export async function getSpanAnnotationsFor(spanId: string): Promise<Annotation[
   return (result.annotations as never[]).map(toAnnotation);
 }
 
+// Load the annotations for the selected span.
 export async function getSpanNotesFor(spanId: string): Promise<Note[]> {
   const result = await withPhoenixRetry(() => getSpanAnnotations({
     client: getPhoenixClient(),
@@ -70,23 +72,28 @@ export async function getTraceAnnotationsFor(rootSpanId: string | null): Promise
   return getSpanAnnotationsFor(rootSpanId);
 }
 
+// Read the trace notes for.
 export async function getTraceNotesFor(rootSpanId: string | null): Promise<Note[]> {
   if (!rootSpanId) return [];
   return getSpanNotesFor(rootSpanId);
 }
 
+// Add the admin span note.
 export async function addAdminSpanNote(spanId: string, note: string): Promise<{ id: string }> {
   return withPhoenixRetry(() => addSpanNote({ client: getPhoenixClient(), spanNote: { spanId, note } }));
 }
 
+// Add the admin trace note.
 export async function addAdminTraceNote(traceId: string, note: string): Promise<{ id: string } | null> {
   return withPhoenixRetry(() => addTraceNote({ client: getPhoenixClient(), traceNote: { traceId, note } }));
 }
 
+// Add the admin session note.
 export async function addAdminSessionNote(sessionId: string, note: string): Promise<{ id: string }> {
   return withPhoenixRetry(() => addSessionNote({ client: getPhoenixClient(), sessionNote: { sessionId, note } }));
 }
 
+// Add the admin span annotation.
 export async function addAdminSpanAnnotation(spanId: string, name: string, label: string | null, score: number | null, adminEmail: string): Promise<{ id: string } | null> {
   return withPhoenixRetry(() => addSpanAnnotation({
     client: getPhoenixClient(),
@@ -94,6 +101,7 @@ export async function addAdminSpanAnnotation(spanId: string, name: string, label
   }));
 }
 
+// Add the admin trace annotation.
 export async function addAdminTraceAnnotation(traceId: string, name: string, label: string | null, score: number | null, adminEmail: string): Promise<{ id: string } | null> {
   return withPhoenixRetry(() => addTraceAnnotation({
     client: getPhoenixClient(),
@@ -101,6 +109,7 @@ export async function addAdminTraceAnnotation(traceId: string, name: string, lab
   }));
 }
 
+// Add the admin session annotation.
 export async function addAdminSessionAnnotation(sessionId: string, name: string, label: string | null, score: number | null, adminEmail: string): Promise<{ id: string } | null> {
   return withPhoenixRetry(() => addSessionAnnotation({
     client: getPhoenixClient(),

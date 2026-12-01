@@ -40,41 +40,23 @@
  */
 import { readFileSync, writeFileSync } from 'fs';
 import pool from '../config/database';
-import { generateEmbedding, EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
-import { searchChunkCandidates, searchChunksHybrid } from '../services/vector-search.service';
-import { rerankChunks, dedupeAndSelect, reorderForContext, DEFAULT_MIN_RERANK_SCORE, RERANKER_MODEL_VERSION } from '../services/rerank.service';
-import { generateAnswer } from '../services/answer-generation.service';
-import { getLectureById } from '../services/lecture.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
+import { DEFAULT_MIN_RERANK_SCORE, RERANKER_MODEL_VERSION } from '../services/rerank.service';
+import {
+  captureRagCase, DEFAULT_CANDIDATE_LIMIT, DEFAULT_FINAL_CONTEXT,
+  type GoldCase, type JudgeResult, type PredictionCase,
+} from '../services/rag-benchmark-capture.service';
 import { judgeLlm, JUDGE_MODEL } from './live-llm';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
-import type { QnaChunk } from '../types';
 
-// The tutor does not emit per-sentence citation markers (its system prompt
-// forbids "Source N" labels), so the chunks an answer is grounded in ARE its
-// final-context chunks. When --answer is set we therefore record
-// citationChunkIds = finalContextIds: citation precision/recall then measures
-// whether the context the answer actually used carried the expected evidence.
-
-// Mirrors chat.service.ts's direct-path constants so the capture matches the
-// deployed pipeline. Overridable from the CLI for controlled experiments.
-const DEFAULT_CANDIDATE_LIMIT = 15;
-const DEFAULT_FINAL_CONTEXT = 5;
 // Bump when the judge prompts below change, so stored judge results stay
 // comparable only within the same prompt version.
 const JUDGE_PROMPT_VERSION = 'v1';
 
-type JudgeVerdict = 'PASS' | 'FAIL' | 'UNKNOWN';
-interface JudgeResult {
-  answerCorrect: JudgeVerdict;
-  grounded: JudgeVerdict;
-  model: string;
-  promptVersion: string;
-}
-
 // Optional LLM-as-judge. Output is an AID stored SEPARATELY from human
 // verdicts — it never becomes a gold label and never gates approval/release.
-async function judgeOne(prompt: string): Promise<JudgeVerdict> {
+async function judgeOne(prompt: string): Promise<JudgeResult['grounded']> {
   try {
     return (await judgeLlm(prompt)).trim().toUpperCase().startsWith('PASS') ? 'PASS' : 'FAIL';
   } catch {
@@ -97,42 +79,7 @@ async function judgeAnswer(question: string, answer: string, context: string, re
   return { answerCorrect, grounded, model: JUDGE_MODEL, promptVersion: JUDGE_PROMPT_VERSION };
 }
 
-interface GoldCase {
-  id: string;
-  lectureId: number;
-  datasetVersionId: number;
-  question: string;
-  category: string;
-  answerable: boolean;
-  expectedChunkIds: number[];
-  expectedAnswer?: string; // reference answer, used by the optional judge only
-  reviewed: boolean;
-  reviewedBy: string;
-}
-
-interface PredictionCase {
-  id: string;
-  lectureId: number;
-  datasetVersionId: number;
-  vectorIds: number[];
-  hybridIds: number[];
-  dedupSelectionIds: number[];
-  rerankedIds: number[];
-  finalContextIds: number[];
-  citationChunkIds: number[];
-  refused: boolean;
-  latencyMs: number;
-  human: { answerCorrect: 'UNREVIEWED'; grounded: 'UNREVIEWED'; citationValid: 'UNREVIEWED' };
-  // Populated only with --answer; a human reviews these for correctness/grounding.
-  answer?: string;
-  // Populated only with --judge; an LLM aid kept SEPARATE from `human`.
-  judge?: JudgeResult;
-  captureError?: string;
-}
-
 const flag = (name: string): boolean => process.argv.includes(`--${name}`);
-
-const map = (chunks: QnaChunk[]): number[] => chunks.map(c => c.id);
 
 const parseArg = (name: string, fallback: number): number => {
   const hit = process.argv.find(a => a.startsWith(`--${name}=`));
@@ -162,76 +109,6 @@ function loadGold(path: string): GoldCase[] {
   return d.cases as GoldCase[];
 }
 
-const lectureTitleCache = new Map<number, string>();
-async function lectureTitle(lectureId: number): Promise<string> {
-  const hit = lectureTitleCache.get(lectureId);
-  if (hit !== undefined) return hit;
-  const lec = await getLectureById(lectureId);
-  const title = (lec as { title?: string })?.title ?? `Lecture ${lectureId}`;
-  lectureTitleCache.set(lectureId, title);
-  return title;
-}
-
-async function captureCase(c: GoldCase, candidateLimit: number, finalBudget: number, withAnswer: boolean, withJudge: boolean): Promise<PredictionCase> {
-  const base: PredictionCase = {
-    id: c.id, lectureId: c.lectureId, datasetVersionId: c.datasetVersionId,
-    vectorIds: [], hybridIds: [], dedupSelectionIds: [], rerankedIds: [], finalContextIds: [],
-    citationChunkIds: [], refused: false, latencyMs: 0,
-    human: { answerCorrect: 'UNREVIEWED', grounded: 'UNREVIEWED', citationValid: 'UNREVIEWED' },
-  };
-  const started = Date.now();
-  try {
-    const embedding = await generateEmbedding(c.question, true);
-
-    // Stage 1 + 2 are SEPARATE explicit executions (raw vector vs hybrid).
-    const [vectorRows, hybridPool] = await Promise.all([
-      searchChunkCandidates(embedding, c.lectureId, candidateLimit, c.datasetVersionId),
-      searchChunksHybrid(embedding, c.question, c.lectureId, candidateLimit, c.datasetVersionId),
-    ]);
-    base.vectorIds = map(vectorRows);
-    base.hybridIds = map(hybridPool); // fused + context-expanded pool = the reranker's input
-
-    if (hybridPool.length === 0) {
-      base.refused = true; // nothing retrieved → same not-found outcome as the live path
-      base.latencyMs = Date.now() - started;
-      return base;
-    }
-
-    // Stage 4: full reranker ranking of the whole pool (not just the top N).
-    const rankedAll = await rerankChunks(c.question, hybridPool, hybridPool.length);
-    base.rerankedIds = map(rankedAll);
-
-    // Stage 3: post-dedup selection = dedup + relevance floor over the WHOLE
-    // ranked pool (budget set to the pool size so it is never the limiter).
-    // Stage 5: final context = the same survivors capped to the context budget.
-    // Both reuse the production dedupeAndSelect so the floor/dedup rules match.
-    const { selected: survivors } = dedupeAndSelect(rankedAll, rankedAll.length, DEFAULT_MIN_RERANK_SCORE);
-    base.dedupSelectionIds = map(survivors);
-    const finalChunks = survivors.slice(0, finalBudget);
-    base.finalContextIds = map(finalChunks);
-    base.refused = base.finalContextIds.length === 0; // all below floor → not-found
-
-    // --answer: generate the grounded answer exactly as production does
-    // (reordered context) and record the final-context chunks as citations.
-    if (withAnswer && finalChunks.length > 0) {
-      const title = await lectureTitle(c.lectureId);
-      base.answer = await generateAnswer(c.question, reorderForContext(finalChunks), title);
-      base.citationChunkIds = [...base.finalContextIds];
-
-      // Optional judge — an aid, recorded separately from `human` verdicts.
-      if (withJudge) {
-        const context = finalChunks.map(ch => ch.chunk_text).join('\n\n');
-        base.judge = await judgeAnswer(c.question, base.answer, context, c.expectedAnswer);
-      }
-    }
-  } catch (err) {
-    base.captureError = String((err as Error)?.message ?? 'capture failed').slice(0, 300);
-    logger.warn(`[CAPTURE] case=${c.id} reason=CAPTURE_ERROR msg=${base.captureError}`);
-  }
-  base.latencyMs = Date.now() - started;
-  return base;
-}
-
 async function main(): Promise<void> {
   const [goldPath, outPath] = process.argv.slice(2).filter(a => !a.startsWith('--'));
   if (!goldPath || !outPath) {
@@ -249,8 +126,11 @@ async function main(): Promise<void> {
   const cases: PredictionCase[] = [];
   let errors = 0;
   for (const c of gold) {
-    const pred = await captureCase(c, candidateLimit, finalBudget, withAnswer, withJudge);
-    if (pred.captureError) errors++;
+    const pred = await captureRagCase(c, { candidateLimit, finalBudget, withAnswer, judgeAnswer: withJudge ? judgeAnswer : undefined });
+    if (pred.captureError) {
+      errors++;
+      logger.warn(`[CAPTURE] case=${c.id} reason=CAPTURE_ERROR msg=${pred.captureError}`);
+    }
     cases.push(pred);
     logger.info(`[CAPTURE] ${c.id}: vector=${pred.vectorIds.length} hybrid=${pred.hybridIds.length} ` +
       `reranked=${pred.rerankedIds.length} dedup=${pred.dedupSelectionIds.length} final=${pred.finalContextIds.length} ` +

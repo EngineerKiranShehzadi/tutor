@@ -49,6 +49,7 @@ export default function PortraitAvatar({ state, getMouth, onStatus, imageUrl = P
     const driver = new AvatarPoseDriver(20260102, false);
     let raf = 0;
     let last = performance.now();
+    // Build the tick value.
     const tick = (now: number) => {
       const dt = (now - last) / 1000;
       last = now;
@@ -97,6 +98,7 @@ export default function PortraitAvatar({ state, getMouth, onStatus, imageUrl = P
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // Build the pos value.
   const pos = (x: number, y: number) => ({ left: `${x}%`, top: `${y}%` });
 
   return (

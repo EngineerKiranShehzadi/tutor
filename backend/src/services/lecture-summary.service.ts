@@ -61,6 +61,7 @@ export const MAX_CHARS_PER_BATCH = 12000;
 export const summaryEntryText = (c: Pick<QnaChunk, 'topic' | 'question' | 'answer'>): string =>
   `Topic: ${c.topic ?? 'General'}\nQ: ${c.question}\nA: ${c.answer}`;
 const ENTRY_SEPARATOR = '\n\n';
+// Build the entry cost value.
 const entryCost = (c: QnaChunk): number => summaryEntryText(c).length + ENTRY_SEPARATOR.length;
 
 // An entry that is over budget on its own gets its answer cut (with an
@@ -121,6 +122,7 @@ export const SUMMARY_BATCH_CONCURRENCY = 4;
 async function mapWithLimit<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
+  // Load the runner result.
   const runner = async () => {
     for (;;) {
       const i = next++;
@@ -136,6 +138,7 @@ const SUMMARY_SYSTEM_PROMPT = `You are summarizing part of a lecture for a stude
 Use ONLY the lecture content provided below. Do NOT use outside knowledge, and do NOT invent facts that aren't present in it.
 Produce a concise, well-organized summary of the topics and key points covered in this content.`;
 
+// Summarize the batch with gemini.
 const summarizeBatchWithGemini = async (
   chunks: QnaChunk[],
   lectureTitle: string,
@@ -179,6 +182,7 @@ const COMBINE_SYSTEM_PROMPT = `You are combining partial section summaries of a 
 Use ONLY the partial summaries provided below. Do NOT use outside knowledge, and do NOT invent facts not present in them.
 Produce one cohesive, well-organized summary covering the whole lecture.`;
 
+// Combine the summaries with gemini.
 const combineSummariesWithGemini = async (
   partials: string[],
   lectureTitle: string,
@@ -330,6 +334,7 @@ export interface PreparedLectureSummary {
 // provider + model + prompt version.
 const summaryInFlight = new Map<string, Promise<PreparedLectureSummary>>();
 
+// Prepare the lecture summary and its source references.
 export const prepareLectureSummary = async (
   lectureId: number,
   versionId: number | null | undefined,
@@ -376,6 +381,7 @@ export const prepareLectureSummary = async (
   return job;
 };
 
+// Read the active lecture version ID.
 const getActiveLectureVersionId = async (lectureId: number): Promise<number | null> => {
   const { rows } = await query<{ active_version_id: number | null }>(
     'SELECT active_version_id FROM lectures WHERE id = $1', [lectureId]

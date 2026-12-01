@@ -4,6 +4,7 @@ import { useQuery } from '@apollo/client';
 import { GET_COURSES } from '@/graphql/course.queries';
 import { DBCourse } from '@/types/course';
 
+// Render the courses page.
 export default function CoursesPage() {
   const { data, loading, error, refetch } = useQuery(GET_COURSES, { fetchPolicy: 'cache-and-network' });
   const courses: DBCourse[] = data?.courses ?? [];

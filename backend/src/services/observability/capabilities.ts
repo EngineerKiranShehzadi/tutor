@@ -120,6 +120,7 @@ const PROBE_TIMEOUT_MS = 5_000;
 const CAPABILITIES_CACHE_TTL_MS = 5 * 60_000; // stable answer (known-good or known-too-old) — no need to recheck often
 const UNSTABLE_CACHE_TTL_MS = 5_000;          // any probe was unreachable/unknown this cycle — retry soon rather than caching a guess
 
+// Run the operation with timeout.
 async function withTimeout<T>(fn: () => Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout;
   const timeout = new Promise<never>((_, reject) => {
@@ -171,6 +172,7 @@ async function versionGatedNoProbe(requirement: CapabilityRequirement): Promise<
 
 let cached: { value: PhoenixCapabilities; expiresAt: number } | null = null;
 
+// Read the configured disabled capabilities.
 function disabledCapabilities(): PhoenixCapabilities {
   const unknown: CapabilityDetail = { state: 'unknown', detail: 'Observability/Phoenix is disabled in this environment' };
   const keys = [
@@ -204,6 +206,7 @@ function disabledCapabilities(): PhoenixCapabilities {
   };
 }
 
+// Read the phoenix capabilities.
 export async function getPhoenixCapabilities(forceRefresh = false): Promise<PhoenixCapabilities> {
   if (!forceRefresh && cached && cached.expiresAt > Date.now()) return cached.value;
 

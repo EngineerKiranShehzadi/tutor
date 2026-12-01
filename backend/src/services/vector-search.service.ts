@@ -22,6 +22,7 @@ export const searchChunkCandidates = async (
   datasetVersionId?: number
 ): Promise<ScoredChunk[]> => {
   const vectorLiteral = `[${embedding.join(',')}]`;
+  // Run the vector search operation.
   const run = async (): Promise<ScoredChunk[]> => {
     try {
       const { rows } = await query<ScoredChunk>(
@@ -93,6 +94,7 @@ export const searchChunksHybrid = async (
   let ftsCount = 0;
   let belowLegacyFloor = 0;
   let ftsUnavailable = false;
+  // Run the vector search operation.
   const run = async (): Promise<QnaChunk[]> => {
     const vectorRowsPromise = searchChunkCandidates(embedding, lectureId, topK, datasetVersionId);
     const ftsRowsPromise = searchChunksFts(queryText, lectureId, topK, datasetVersionId)

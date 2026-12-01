@@ -30,15 +30,18 @@ let pendingTraceId: string | null = null;
 let pendingSpanId: string | null = null;
 
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/;
+// Check whether the value matches the valid span ID condition.
 const isValidSpanId = (id: unknown): id is string =>
   typeof id === 'string' && SPAN_ID_PATTERN.test(id) && /[1-9a-f]/.test(id);
 
 const ourIdGenerator = {
+  // Generate the trace ID.
   generateTraceId(): string {
     const id = pendingTraceId ?? randomBytes(16).toString('hex');
     pendingTraceId = null;
     return id;
   },
+  // Generate the span ID.
   generateSpanId(): string {
     const id = pendingSpanId ?? randomBytes(8).toString('hex');
     pendingSpanId = null;
@@ -50,6 +53,7 @@ const ourIdGenerator = {
 let tracerProvider: any = null;
 let initFailed = false;
 
+// Read the otel tracer.
 async function getOtelTracer() {
   if (initFailed) return null;
   if (tracerProvider) return tracerProvider.getTracer('askaitutor-rag');
@@ -92,6 +96,7 @@ async function getOtelTracer() {
   }
 }
 
+// Set the safe attributes.
 function setSafeAttributes(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   span: any,
@@ -160,6 +165,7 @@ export async function shutdownPhoenixExporter(timeoutMs = 5000): Promise<void> {
   }
 }
 
+// Export the trace.
 async function exportTrace(trace: FinishedTrace): Promise<boolean> {
   if (!env.OBSERVABILITY.ENABLED || !env.OBSERVABILITY.PHOENIX_ENABLED) return false;
   const decision = decideTraceExport(trace, env.OBSERVABILITY.SAMPLE_RATE);
@@ -218,6 +224,7 @@ async function exportTrace(trace: FinishedTrace): Promise<boolean> {
     }
 
     const visiting = new Set<string>();
+    // Send the event to registered listeners.
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     function emit(span: FinishedSpan, parentCtx: any): void {
       if (visiting.has(span.spanId)) {

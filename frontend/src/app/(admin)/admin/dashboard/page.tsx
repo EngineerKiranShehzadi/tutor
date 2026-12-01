@@ -30,10 +30,12 @@ type RecentQuestion = {
   id: number; studentName: string; lectureTitle: string; question: string; createdAt: string;
 };
 
+// Render the skeleton.
 function Skeleton({ className }: { className?: string }) {
   return <div className={`animate-pulse rounded-control bg-[var(--surface)] ${className}`} />;
 }
 
+// Render the admin dashboard.
 export default function AdminDashboard() {
   const { data: summaryData, loading: summaryLoading } = useQuery(GET_ANALYTICS_SUMMARY, { fetchPolicy: 'cache-and-network' });
   const { data: perLecture, loading: perLectureLoading } = useQuery(GET_QUESTIONS_PER_LECTURE, { fetchPolicy: 'cache-and-network' });

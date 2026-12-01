@@ -12,9 +12,11 @@ import type { EmbeddingProvider } from './providers/embedding-provider.interface
 export const DEFAULT_EMBEDDING_MODELS: Record<string, string> = {
   openai: 'text-embedding-3-small',
 };
+// Choose the model configured for this provider.
 const modelFor = (name: string): string => env.RETRIEVAL.EMBEDDING_MODEL || DEFAULT_EMBEDDING_MODELS[name];
 
 const FACTORIES: Record<string, () => EmbeddingProvider> = {
+  // Build the local HTTP value.
   'local-http': () => localHttpEmbeddingProvider,
   // Building the adapter never throws for a missing key — assertConfigured()
   // does, at startup — so the model version stays readable without one.
@@ -27,6 +29,7 @@ const FACTORIES: Record<string, () => EmbeddingProvider> = {
 
 const resolved = new Map<string, EmbeddingProvider>();
 
+// Resolve the embedding provider.
 export function resolveEmbeddingProvider(name: string): EmbeddingProvider {
   const cached = resolved.get(name);
   if (cached) return cached;

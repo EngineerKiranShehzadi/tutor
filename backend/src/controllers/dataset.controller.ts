@@ -13,8 +13,10 @@ import { supportedDatasetExtension, runDocumentExtractor, documentToRows, applyV
 import type { DocumentRowsResult } from '../services/document-ingestion.service';
 import { isSubtitleExtension, subtitleToRows } from '../services/subtitle-ingestion.service';
 
+// Parse the lecture ID.
 const parseLectureId = (req: AuthenticatedRequest): number => parseInt(req.params['lectureId'] ?? '', 10);
 
+// Check whether the value matches the document rows result condition.
 const isDocumentRowsResult = (value: unknown): value is DocumentRowsResult => {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Record<string, unknown>;

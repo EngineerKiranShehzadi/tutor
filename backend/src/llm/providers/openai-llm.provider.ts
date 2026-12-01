@@ -34,6 +34,7 @@ const PROBE_TIMEOUT_MS = 3_000;
 // as llm.types.ts asks of small structured calls, so it is sent as "none", not "minimal".
 // Unset also means none: the model's own default is never relied on.
 const EFFORT: Record<LlmThinking, string> = { off: 'none', minimal: 'none', low: 'low', medium: 'medium', high: 'high' };
+// Convert the value to OpenAI reasoning effort.
 export const toOpenAiReasoningEffort = (thinking: LlmThinking | undefined): string => EFFORT[thinking ?? 'off'];
 
 // Quota / billing / spend errors come back as 429 like a rate limit, but waiting does not
@@ -43,11 +44,14 @@ const QUOTA_CODES = new Set([
   'project_spend_limit_exceeded', 'organization_usage_limit_exceeded',
 ]);
 
+// Remove sensitive OpenAI details from the error.
 export const redactOpenAi = (s: string): string =>
   s.replace(/sk-[A-Za-z0-9_-]+/g, 'sk-***').replace(/Bearer\s+\S+/gi, 'Bearer ***');
 
 interface OpenAiError { detail: string; code: string | null; type: string | null }
+// Check whether the value matches the quota error condition.
 const isQuotaError = (e: OpenAiError): boolean => (e.code !== null && QUOTA_CODES.has(e.code)) || e.type === 'insufficient_quota';
+// Extract the provider error from the response.
 async function readError(res: Response): Promise<OpenAiError> {
   const text = await res.text().catch(() => '');
   try {
@@ -74,10 +78,12 @@ interface ChatChunk {
 const toFinishReason = (f: string | null | undefined): string | undefined =>
   f === 'length' ? 'MAX_TOKENS' : f === 'stop' ? 'STOP' : (f ?? undefined) || undefined;
 
+// Create the OpenAI LLM provider.
 export function createOpenAiLlmProvider(opts: OpenAiLlmOptions): LlmProvider {
   // A quota / spend 429 is returned at once, not retried: waiting does not clear it.
   const retry: RetryOptions = {
     maxRetries: 2, retryTimeouts: false,
+    // Decide whether to retry.
     shouldRetry: async res => res.status !== 429 || !isQuotaError(await readError(res)),
     ...opts.retry,
   };
@@ -87,12 +93,14 @@ export function createOpenAiLlmProvider(opts: OpenAiLlmOptions): LlmProvider {
   const noTemperature = new Set<string>();
   const minEffortLow = new Set<string>();
 
+  // Check that the provider has the settings it needs.
   const assertConfigured = (): void => {
     if (!opts.apiKey()) {
       throw new AppError('An LLM task uses provider "openai" but OPENAI_API_KEY is not set — add it to the backend .env (never commit it).', 500);
     }
   };
 
+  // Build the body.
   const buildBody = (req: LlmRequest, stream: boolean): Record<string, unknown> => {
     let effort = toOpenAiReasoningEffort(req.thinking);
     if (effort === 'none' && minEffortLow.has(req.model)) effort = 'low';
@@ -164,6 +172,7 @@ export function createOpenAiLlmProvider(opts: OpenAiLlmOptions): LlmProvider {
     }
   };
 
+  // Convert the value to response.
   const toResponse = (req: LlmRequest, model: string | undefined, content: string, finish: string | null | undefined, usage: ChatUsage | null | undefined): LlmResponse => ({
     raw: content,
     provider: 'openai',
@@ -195,6 +204,7 @@ export function createOpenAiLlmProvider(opts: OpenAiLlmOptions): LlmProvider {
       throw fail(res.status, e);
     },
 
+    // Generate the response for this request.
     async generate(req: LlmRequest): Promise<LlmResponse> {
       const res = await call(req, false);
       const json = (await res.json()) as ChatCompletion;
@@ -202,12 +212,14 @@ export function createOpenAiLlmProvider(opts: OpenAiLlmOptions): LlmProvider {
       return toResponse(req, json.model, choice?.message?.content ?? '', choice?.finish_reason, json.usage);
     },
 
+    // Generate the stream.
     async generateStream(req: LlmRequest, onDelta: (text: string) => void): Promise<LlmResponse> {
       const res = await call(req, true);
       if (!res.body) throw new Error('OpenAI returned no stream body');
       let text = '', finishReason: string | null | undefined, usage: ChatUsage | null | undefined, model: string | undefined, buf = '';
       const reader = res.body.getReader();
       const dec = new TextDecoder();
+      // Handle the openai LLM provider data.
       const handle = (line: string): void => {
         if (!line.startsWith('data:')) return;
         const payload = line.slice(5).trim();
@@ -247,6 +259,8 @@ export function createOpenAiLlmProvider(opts: OpenAiLlmOptions): LlmProvider {
 }
 
 export const openAiLlmProvider: LlmProvider = createOpenAiLlmProvider({
+  // Read the configured API key.
   apiKey: () => env.LLM.OPENAI.API_KEY,
+  // Read the configured base URL.
   baseUrl: () => env.LLM.OPENAI.BASE_URL,
 });

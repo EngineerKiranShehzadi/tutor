@@ -7,11 +7,13 @@
 //  - false: everything else — above all a quota / billing / spend-limit 429,
 //           which waiting does not clear, and bad keys or rejected requests.
 export class LlmProviderError extends Error {
+  // Initialize this LLM provider error.
   constructor(message: string, readonly retryable: boolean) {
     super(message);
     this.name = 'LlmProviderError';
   }
 }
 
+// Check whether the value matches the retryable LLM error condition.
 export const isRetryableLlmError = (err: unknown): boolean =>
   err instanceof LlmProviderError && err.retryable;

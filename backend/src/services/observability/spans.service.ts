@@ -28,6 +28,7 @@ export interface SpanListResult {
   appliedFilters: Record<string, unknown>;
 }
 
+// List the spans.
 export async function listSpans(filters: SpanListFilters): Promise<SpanListResult> {
   const caps = await getPhoenixCapabilities();
   if (!caps.reachable) throw new ObservabilityError('PHOENIX_UNREACHABLE', 'Phoenix server is unreachable');
@@ -66,6 +67,7 @@ export async function listSpans(filters: SpanListFilters): Promise<SpanListResul
   return { spans, nextCursor: result.nextCursor ?? null, appliedFilters: filters as Record<string, unknown> };
 }
 
+// Read the span detail.
 export async function getSpanDetail(spanId: string): Promise<{ span: ObservabilitySpan; annotations: Annotation[]; notes: Note[] } | null> {
   const caps = await getPhoenixCapabilities();
   if (!caps.reachable) throw new ObservabilityError('PHOENIX_UNREACHABLE', 'Phoenix server is unreachable');

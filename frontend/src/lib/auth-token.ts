@@ -5,7 +5,9 @@
 
 let accessToken: string | null = null;
 
+// Read the access token.
 export const getAccessToken = (): string | null => accessToken;
+// Set the access token.
 export const setAccessToken = (token: string | null): void => { accessToken = token; };
 
 // Older builds kept the token in localStorage; make sure no copy is left behind.
@@ -15,6 +17,7 @@ if (typeof window !== 'undefined') {
 
 let inFlight: Promise<string | null> | null = null;
 
+// Read the configured call refresh.
 const callRefresh = (): Promise<Response> =>
   fetch(`${process.env.NEXT_PUBLIC_API_URL ?? ''}/auth/refresh-token`, {
     method: 'POST',

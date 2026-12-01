@@ -10,6 +10,7 @@ import { closedMouth, MouthWeights } from '@/lib/avatar/lip-sync';
 const MUTE_KEY = 'askaitutor_avatar_muted';
 const INITIAL: SpeechSnapshot = { state: 'idle', muted: false, error: null, waitingForAudio: false };
 
+// Provide avatar speech for the calling component.
 export const useAvatarSpeech = () => {
   const controllerRef = useRef<SpeechController | null>(null);
   const [snap, setSnap] = useState<SpeechSnapshot>(INITIAL);
@@ -28,11 +29,17 @@ export const useAvatarSpeech = () => {
     return () => { unsub(); c.dispose(); controllerRef.current = null; };
   }, []);
 
+  // Start speech playback for the answer.
   const speak    = useCallback((text: string) => controllerRef.current?.speak(text), []);
+  // Build the pause value.
   const pause    = useCallback(() => controllerRef.current?.pause(), []);
+  // Resume the use avatar speech data.
   const resume   = useCallback(() => controllerRef.current?.resume(), []);
+  // Stop the current operation.
   const stop     = useCallback(() => controllerRef.current?.stop(), []);
+  // Build the replay value.
   const replay   = useCallback(() => controllerRef.current?.replay(), []);
+  // Toggle the mute.
   const toggleMute = useCallback(() => {
     const c = controllerRef.current;
     if (!c) return;
@@ -40,7 +47,9 @@ export const useAvatarSpeech = () => {
     c.setMuted(next);
     try { localStorage.setItem(MUTE_KEY, String(next)); } catch { /* storage unavailable */ }
   }, []);
+  // Read the mouth.
   const getMouth = useCallback((): MouthWeights => controllerRef.current?.getMouth() ?? closedMouth(), []);
+  // Check for spoken.
   const hasSpoken = useCallback((): boolean => !!controllerRef.current?.lastSpokenText, []);
 
   return {

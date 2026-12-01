@@ -12,6 +12,7 @@ import { REFRESH_COOKIE, REFRESH_COOKIE_OPTS, VERIFY_TICKET_COOKIE_OPTS, RESET_T
 // without bound as client IPs vary (A20).
 export const rateLimitStore = new ExpiringMap<{ count: number }>(10_000);
 
+// Check the rate limit.
 const checkRateLimit = (req: Request, prefix: string, max: number, windowMs: number): void => {
   const ip = req.ip ?? req.socket?.remoteAddress ?? 'unknown';
   const key = `${prefix}:${ip}`;
@@ -29,6 +30,7 @@ const checkRateLimit = (req: Request, prefix: string, max: number, windowMs: num
   entry.count++;
 };
 
+// Convert the service error to a GraphQL error.
 // ── Convert AppError → GraphQLError ──────────────────
 const toGQL = (err: unknown): never => {
   if (err instanceof GraphQLError) throw err;

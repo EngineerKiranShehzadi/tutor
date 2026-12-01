@@ -52,6 +52,7 @@ const GraderResponse = z.object({
   reason: z.string().optional().default(''),
 });
 
+// Build the user prompt.
 function buildUserPrompt(question: string, documents: QnaChunk[]): string {
   const evidence = documents
     .map((d, i) => `[Excerpt ${i + 1}]\n${d.chunk_text}`)
@@ -59,6 +60,7 @@ function buildUserPrompt(question: string, documents: QnaChunk[]): string {
   return `Student question:\n${question}\n\nRetrieved excerpts:\n${evidence || '(none)'}`;
 }
 
+// Grade the relevance.
 export async function gradeRelevance(
   question: string,
   documents: QnaChunk[],

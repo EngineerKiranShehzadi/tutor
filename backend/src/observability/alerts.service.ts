@@ -28,6 +28,7 @@ export interface RuleResult {
   thresholdText: string;
 }
 
+// Format the value as a percentage.
 const pct = (n: number): string => `${Math.round(n * 1000) / 10}%`;
 
 // Same status definitions as monitor.service.ts summarizePeriod.
@@ -105,6 +106,7 @@ export function decideAlertEvents(
   return events;
 }
 
+// Send the event.
 async function sendEvent(e: AlertEvent, s: WindowStats): Promise<void> {
   const r = e.result;
   const win = env.OBSERVABILITY.ALERT_WINDOW_MINUTES;

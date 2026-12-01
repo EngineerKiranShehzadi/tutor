@@ -48,6 +48,7 @@ type Pending = { id: string; action: 'archive' | 'delete' } | null;
 // same button ended up at two different sizes.
 const outlineBtn = btnRow;
 
+// Render the admin lectures.
 export default function AdminLectures() {
   const router = useRouter();
   const client = useApolloClient();
@@ -110,6 +111,7 @@ export default function AdminLectures() {
   const inCourse = (list: DBLecture[]) => courseFilter ? list.filter(l => l.courseId === courseFilter) : list;
   const scopedActive   = inCourse(activeOnes);
   const scopedArchived = inCourse(archived);
+  // Count the of.
   const countOf = (key: StatusKey) => scopedActive.filter(l => l.status === key).length;
 
   // Only states that actually occur get a tab, and the row is dropped entirely
@@ -137,6 +139,7 @@ export default function AdminLectures() {
   // True when a search, a course or a status is hiding part of the list.
   const narrowed = Boolean(search) || Boolean(courseFilter) || tab !== 'ALL';
 
+  // Return the course name.
   const courseName = (id?: string) => {
     const c = courses.find(x => x.id === id);
     if (!c) return null;
@@ -149,6 +152,7 @@ export default function AdminLectures() {
     client.cache.gc();
   };
 
+  // Run the lectures operation.
   const run = async (lec: DBLecture, action: 'archive' | 'restore' | 'delete') => {
     setRowError(null); setNotice('');
     try {

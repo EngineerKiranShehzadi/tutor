@@ -24,20 +24,24 @@ export interface AgenticNodes {
   insufficient: (s: AgenticStateType) => Promise<NodeUpdate>;
 }
 
+// Make the nodes.
 export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
   return {
+    // Choose the route that handles this question.
     // ── 1. Router ─────────────────────────────────────────────────────────
     async router(s) {
       const route = await deps.classifyRoute(s.question);
       return { route, trace: [`router: route=${route}`] };
     },
 
+    // Return the welcome response for this tutor.
     // ── Greeting branch (no retrieval) ────────────────────────────────────
     async greet(s) {
       const answer = await deps.greet(s.question, s.lectureTitle, s.history);
       return { answer, graphStatus: 'GREETING_ANSWERED', trace: ['greet: returned greeting (no retrieval)'] };
     },
 
+    // Decide whether to ask the student for more detail.
     // ── 1b. Clarity assessor (Clarification agent) ────────────────────────
     async clarifier(s) {
       const { clear, clarification } = await deps.assessClarity(s.question, s.history);
@@ -48,6 +52,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Prepare a question that asks the student for missing details.
     // ── Clarification branch: ask the student instead of guessing ─────────
     async clarify(s) {
       return {
@@ -57,6 +62,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Rewrite the question in a form suitable for retrieval.
     // ── 2. Query transform (contextualize follow-ups) ─────────────────────
     async transform(s) {
       const retrievalQuery = await deps.transformQuery(
@@ -71,6 +77,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Load the expand result.
     // ── 2b. Expand (HyDE + Multi-query) ───────────────────────────────────
     async expand(s) {
       const baseQuery = s.retrievalQuery || s.question;
@@ -83,6 +90,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Fetch the evidence needed to answer the question.
     // ── 3. Retrieve (embed each variant + fuse + rerank + reorder) ────────
     async retrieve(s) {
       const variants = s.retrievalVariants.length > 0
@@ -98,6 +106,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Grade how well the retrieved documents answer the question.
     // ── 4. Relevance grader (CRAG) ────────────────────────────────────────
     async grade(s) {
       // No candidates at all is trivially INSUFFICIENT — skip the LLM call.
@@ -108,6 +117,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       return { grade, trace: [`grade: ${grade}`] };
     },
 
+    // Generate the response for this request.
     // ── 5. Generator (lecture persona) ────────────────────────────────────
     async generate(s) {
       const draft = await deps.generate({
@@ -120,6 +130,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       return { draft, trace: ['generate: produced draft'] };
     },
 
+    // Check the result against the expected evidence.
     // ── 6. Verify (groundedness + usefulness) ─────────────────────────────
     async verify(s) {
       const { grounded, unsupportedClaims } = await deps.verifyGrounded(
@@ -136,6 +147,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Revise the draft using the verification result.
     // ── 6c. Reviser ───────────────────────────────────────────────────────
     async revise(s) {
       const draft = await deps.revise({
@@ -151,6 +163,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Finalize the nodes data.
     // ── Terminal: accept the current draft as the answer ──────────────────
     async finalize(s) {
       const exhausted = !(s.grounded && s.useful);
@@ -160,6 +173,7 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
       };
     },
 
+    // Return the response used when the evidence is insufficient.
     // ── Terminal: retrieval exhausted, answer honestly ────────────────────
     async insufficient() {
       return {

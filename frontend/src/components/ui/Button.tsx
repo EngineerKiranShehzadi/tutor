@@ -8,6 +8,7 @@ interface Props extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
 }
 
+// Render the button.
 export const Button = forwardRef<HTMLButtonElement, Props>(
   ({ variant = 'primary', size = 'md', loading, className, children, disabled, ...props }, ref) => {
     const base  = 'inline-flex items-center justify-center gap-2 font-semibold rounded-control transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed';

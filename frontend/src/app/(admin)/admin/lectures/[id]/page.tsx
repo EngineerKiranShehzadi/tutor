@@ -49,6 +49,7 @@ const outlineBtn = btnRow;
 
 interface Props { params: { id: string } }
 
+// Render the lecture detail page.
 export default function LectureDetailPage({ params }: Props) {
   const { data, loading, refetch } = useQuery(GET_LECTURE, {
     variables: { id: params.id },
@@ -140,6 +141,7 @@ export default function LectureDetailPage({ params }: Props) {
     return () => clearInterval(id);
   }, [lecture?.status, refetch]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Start the edit.
   const startEdit = () => {
     setEditForm({ title: lecture?.title ?? '', description: lecture?.description ?? '', youtubeUrl: lecture?.youtubeUrl ?? '' });
     setEditError('');
@@ -152,6 +154,7 @@ export default function LectureDetailPage({ params }: Props) {
     client.cache.gc();
   };
 
+  // Run the removal.
   const runRemoval = async (action: 'archive' | 'restore' | 'delete') => {
     setRemoveError(''); setNotice('');
     try {
@@ -176,6 +179,7 @@ export default function LectureDetailPage({ params }: Props) {
     }
   };
 
+  // Handle the update.
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     setEditError('');

@@ -35,22 +35,26 @@ export interface RawPhoenixSpan {
   events?: { name: string; timestamp: string; attributes?: Record<string, unknown> }[] | null;
 }
 
+// Build the safe attrs value.
 function safeAttrs(attrs: Record<string, unknown> | null | undefined): Record<string, unknown> {
   if (!attrs) return {};
   return sanitizeValue(attrs) as Record<string, unknown>;
 }
 
+// Read the value as a string.
 function str(v: unknown): string | null {
   if (v === null || v === undefined) return null;
   return String(v);
 }
 
+// Convert the value to a number.
 function num(v: unknown): number | null {
   if (v === null || v === undefined) return null;
   const n = typeof v === 'number' ? v : parseFloat(String(v));
   return Number.isFinite(n) ? n : null;
 }
 
+// Parse the retrieval documents.
 function parseRetrievalDocuments(attrs: Record<string, unknown>): RetrievalDocument[] | null {
   const raw = attrs[ATTR.RETRIEVAL_DOCUMENTS] ?? attrs[ATTR.RERANKER_OUTPUT_DOCUMENTS];
   if (typeof raw !== 'string') return null;
@@ -63,6 +67,7 @@ function parseRetrievalDocuments(attrs: Record<string, unknown>): RetrievalDocum
   }
 }
 
+// Parse the tokens.
 function parseTokens(attrs: Record<string, unknown>): TokenUsage | null {
   const prompt = num(attrs[ATTR.LLM_TOKEN_COUNT_PROMPT]);
   const completion = num(attrs[ATTR.LLM_TOKEN_COUNT_COMPLETION]);
@@ -133,6 +138,7 @@ export function buildSpanTree(spans: ObservabilitySpan[], rootSpanId: string | n
   }
 
   const visiting = new Set<string>();
+  // Build the normalize data.
   function build(span: ObservabilitySpan, depth: number): SpanTreeNode {
     const node: SpanTreeNode = {
       ...span,
@@ -153,6 +159,7 @@ export function buildSpanTree(spans: ObservabilitySpan[], rootSpanId: string | n
     .map(s => build(s, 0));
 }
 
+// Build the timeline.
 export function buildTimeline(spans: ObservabilitySpan[], traceStartMs: number, totalDurationMs: number, depthById: Map<string, number>): TimelineSpan[] {
   return spans
     .map(s => ({
@@ -164,8 +171,10 @@ export function buildTimeline(spans: ObservabilitySpan[], traceStartMs: number, 
     .sort((a, b) => a.offsetMs - b.offsetMs);
 }
 
+// Build the depth map from tree value.
 export function depthMapFromTree(tree: SpanTreeNode[]): Map<string, number> {
   const map = new Map<string, number>();
+  // Visit the child nodes to collect the matching values.
   function walk(nodes: SpanTreeNode[]) {
     for (const n of nodes) {
       map.set(n.spanId, n.depth);

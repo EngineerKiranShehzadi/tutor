@@ -33,6 +33,7 @@ type RoleFilter = 'ALL' | 'STUDENT' | 'ADMIN';
 // same size. They were px-3 py-1.5 here and px-3.5 py-2 there.
 const outlineBtn = btnRow;
 
+// Export the CSV.
 function exportCSV(users: User[]) {
   const rows = [['Name', 'Email', 'Role', 'Verified', 'Joined']];
   users.forEach(u => rows.push([
@@ -136,7 +137,9 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Check whether the value matches the self condition.
   const isSelf = (u: User) => !!currentUser && u.id === currentUser.id;
+  // Build the msg of value.
   const msgOf = (err: unknown, fallback: string) =>
     (err as { graphQLErrors?: { message: string }[] })?.graphQLErrors?.[0]?.message ?? fallback;
 
@@ -156,6 +159,7 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Load the confirm role result.
   const confirmRole = async (u: User) => {
     const newRole = u.role === 'ADMIN' ? 'STUDENT' : 'ADMIN';
     setUpdatingId(u.id);
@@ -171,6 +175,7 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Submit the invite.
   const submitInvite = async () => {
     setInviting(true); setPageError(''); setNotice('');
     try {
@@ -192,6 +197,7 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Load the withdraw invite result.
   const withdrawInvite = async (id: number) => {
     setPageError(''); setNotice('');
     try {

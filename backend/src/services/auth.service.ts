@@ -10,7 +10,7 @@ import { sendPasswordResetOtp, sendSignupVerificationOtp, sendAccountExistsNotic
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { claimAdminInvite } from './admin-invite.service';
-import { User, PasswordResetToken, EmailVerificationToken } from '../types';
+import { User, UserRole, PasswordResetToken, EmailVerificationToken } from '../types';
 
 // The OTP now lives 5 minutes, but the client uses the number we return as the
 // resend-button cooldown, so that stays 60 seconds.
@@ -31,19 +31,19 @@ type LoginResult =
   | { status: 'AUTHENTICATED'; user: Omit<User, 'password_hash'>; accessToken: string; refreshToken: string }
   | { status: 'EMAIL_VERIFICATION_REQUIRED'; email: string; verificationExpiresInSeconds: number; verificationTicket: string };
 
-export const loginUser = async (email: string, password: string): Promise<LoginResult> => {
+// Check the email and password before opening a session.
+export const loginUser = async (email: string, password: string, expectedRole?: UserRole): Promise<LoginResult> => {
   logger.info(`[AUTH] loginUser: attempt for "${email}"`);
   const { rows } = await query<User>(
     'SELECT * FROM users WHERE lower(email) = $1',
     [normEmail(email)]
   );
   const user = rows[0];
-  // Missing accounts and Google-only accounts still run one bcrypt compare and
-  // get the same message as a wrong password, so neither the response nor its
-  // timing tells a caller whether (or how) an address is registered.
-  if (!user || !user.password_hash) {
+  // Missing accounts, Google-only accounts, and accounts for the other
+  // portal all take the same path and return the same invalid-credentials error.
+  if (!user?.password_hash || (expectedRole && user.role !== expectedRole)) {
     await comparePassword(password, DUMMY_PASSWORD_HASH);
-    logger.warn(`[AUTH] loginUser: ${user ? 'Google-only account attempted password login' : 'no account found'} — "${email}"`);
+    logger.warn(`[AUTH] loginUser: no matching password account — "${email}"`);
     throw new AppError('Invalid email or password', 401);
   }
 
@@ -53,6 +53,25 @@ export const loginUser = async (email: string, password: string): Promise<LoginR
     throw new AppError('Invalid email or password', 401);
   }
 
+  return completePasswordLogin(user);
+};
+
+// Check the admin credentials and start the account session.
+export const loginAdmin = async (username: string, password: string): Promise<LoginResult> => {
+  const { rows: [user] } = await query<User>(
+    "SELECT * FROM users WHERE admin_username = $1 AND role = 'ADMIN'",
+    [username.trim().toLowerCase()]
+  );
+  const valid = await comparePassword(password, user?.password_hash ?? DUMMY_PASSWORD_HASH);
+  if (!user?.password_hash || !valid) {
+    throw new AppError('Invalid username or password', 401);
+  }
+
+  return completePasswordLogin(user);
+};
+
+// Complete the password login.
+const completePasswordLogin = async (user: User): Promise<LoginResult> => {
   if (!user.is_verified) {
     // Check for existing valid OTP to avoid duplicate emails
     const { rows: existingTokens } = await query<EmailVerificationToken>(
@@ -110,7 +129,7 @@ export const loginUser = async (email: string, password: string): Promise<LoginR
   await storeRefreshToken(user.id, refreshToken);
 
   const { password_hash: _, ...safeUser } = user;
-  logger.info(`[AUTH] ✅ Login success: "${email}" role=${user.role}`);
+  logger.info(`[AUTH] ✅ Login success: user ${user.id} role=${user.role}`);
   return { status: 'AUTHENTICATED', user: safeUser, accessToken, refreshToken };
 };
 
@@ -126,6 +145,7 @@ export const loginUser = async (email: string, password: string): Promise<LoginR
 // without revoking anything (409, so the client retries with the new cookie).
 const ROTATION_GRACE_MS = 10_000;
 
+// Refresh the access token.
 export const refreshAccessToken = async (refreshToken: string) => {
   logger.info('[AUTH] refreshAccessToken: verifying refresh token');
   let payload: ReturnType<typeof verifyRefreshToken>;
@@ -223,6 +243,7 @@ export const logoutAllSessions = async (refreshToken: string): Promise<string | 
   return userId;
 };
 
+// Revoke the all sessions.
 export const revokeAllSessions = async (userId: string): Promise<number> => {
   const { rowCount } = await query('DELETE FROM refresh_tokens WHERE user_id = $1', [userId]);
   logger.info(`[AUTH] ✅ All sessions revoked for user ${userId} (${rowCount ?? 0} rows)`);
@@ -338,11 +359,13 @@ const issuePasswordResetOtp = async (email: string): Promise<void> => {
   }
 };
 
+// Request the password reset.
 // ── OTP: REQUEST ──────────────────────────────────────
 export const requestPasswordReset = async (email: string): Promise<void> => {
   await issuePasswordResetOtp(email);
 };
 
+// Resend the password reset OTP.
 // ── OTP: RESEND ───────────────────────────────────────
 export const resendPasswordResetOtp = async (email: string): Promise<void> => {
   await issuePasswordResetOtp(email);
@@ -403,6 +426,7 @@ export const verifyOtp = async (email: string, code: string): Promise<string> =>
   return ticket;
 };
 
+// Reset the password with OTP.
 // ── OTP: RESET PASSWORD ───────────────────────────────
 export const resetPasswordWithOtp = async (
   email: string,
@@ -492,6 +516,7 @@ export const resetPasswordWithOtp = async (
 // travels in the httpOnly verify_ticket cookie, set by the resolver/controller;
 // only its hash is stored.
 export const VERIFY_TICKET_COOKIE = 'verify_ticket';
+// Generate a ticket for the verification request.
 const newVerificationTicket = (): string => crypto.randomBytes(32).toString('base64url');
 
 // True when the newest code for this user was issued to the holder of `ticket`.
@@ -508,11 +533,13 @@ const ticketMatchesLatestCode = async (userId: string, ticket: string | undefine
 // A fresh 6-digit code and its bcrypt hash (cost 12, ~0.3 s). Split out so
 // signupUser can pay for it before it knows whether the address is taken.
 interface EmailOtp { otp: string; codeHash: string }
+// Generate and hash an email verification code.
 const newEmailOtp = async (): Promise<EmailOtp> => {
   const otp = crypto.randomInt(100000, 1000000).toString();
   return { otp, codeHash: await bcrypt.hash(otp, 12) };
 };
 
+// Issue the email verification OTP.
 const issueEmailVerificationOtp = async (userId: string, ticket: string, precomputed?: EmailOtp): Promise<string> => {
   const { otp, codeHash } = precomputed ?? await newEmailOtp();
   const expiresAt = new Date(Date.now() + 5 * 60_000); // 5 minutes (NIST SP 800-63B: max 10 min)
@@ -545,6 +572,7 @@ const issueEmailVerificationOtp = async (userId: string, ticket: string, precomp
 // shared with every other path that sets a password.
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// Validate the signup input.
 const validateSignupInput = (name: string, email: string, password: string): void => {
   const trimmedName = (name ?? '').trim();
   if (trimmedName.length < 2)   throw new AppError('Name must be at least 2 characters', 400);
@@ -560,6 +588,7 @@ const validateSignupInput = (name: string, email: string, password: string): voi
 // ── SIGNUP: INITIATE ───────────────────────────────────
 const SIGNUP_CODE_SENT = 'A verification code has been sent to your email address.';
 
+// Read the configured signup user.
 export const signupUser = async (
   name: string,
   email: string,
@@ -631,6 +660,7 @@ export const signupUser = async (
   return { email: user.email, message: SIGNUP_CODE_SENT, verificationTicket };
 };
 
+// Resend the signup OTP.
 // ── SIGNUP: RESEND OTP ────────────────────────────────
 export const resendSignupOtp = async (email: string, ticket: string | undefined): Promise<void> => {
   const { rows } = await query<User>('SELECT * FROM users WHERE lower(email) = $1', [normEmail(email)]);
@@ -663,6 +693,7 @@ export const resendSignupOtp = async (email: string, ticket: string | undefined)
   }
 };
 
+// Resend the login OTP.
 // ── LOGIN: RESEND EMAIL VERIFICATION OTP ──────────────
 export const resendLoginOtp = async (email: string, ticket: string | undefined): Promise<number> => {
   const { rows } = await query<User>('SELECT * FROM users WHERE lower(email) = $1', [normEmail(email)]);
@@ -709,6 +740,7 @@ export const resendLoginOtp = async (email: string, ticket: string | undefined):
   return RESEND_COOLDOWN_SECONDS;
 };
 
+// Verify the signup OTP.
 // ── SIGNUP: VERIFY OTP ────────────────────────────────
 export const verifySignupOtp = async (
   email: string,
@@ -795,6 +827,7 @@ type GoogleOAuthResult =
   | { status: 'AUTHENTICATED'; user: Omit<User, 'password_hash'>; accessToken: string; refreshToken: string }
   | { status: 'ACCOUNT_EXISTS' };
 
+// Find or create the account verified by Google.
 export const googleOAuthUser = async (profile: {
   googleId: string;
   name: string;
@@ -870,6 +903,7 @@ const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 
 type Queryable = Pick<PoolClient, 'query'>;
 
+// Insert the refresh token.
 const insertRefreshToken = async (db: Queryable, userId: string, token: string, familyId: string) => {
   await db.query(
     'INSERT INTO refresh_tokens (user_id, token_hash, family_id, expires_at) VALUES ($1, $2, $3, $4)',
@@ -897,6 +931,7 @@ const storeRefreshToken = async (userId: string, token: string) => {
 const AVATAR_URL_PATTERN = /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/;
 const AVATAR_MAX_CHARS = 3_000_000;
 
+// Update the profile.
 export const updateProfile = async (
   userId: string,
   params: { name?: string; currentPassword?: string; newPassword?: string; avatarUrl?: string },

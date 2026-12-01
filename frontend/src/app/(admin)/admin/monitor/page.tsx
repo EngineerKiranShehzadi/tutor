@@ -21,9 +21,13 @@ const REFRESH_MS = 60_000;
 // Traces. Same flag, so a teacher running the course never meets them.
 const DEV_TOOLS = process.env.NEXT_PUBLIC_DEV_TOOLS === 'true';
 
+// Format the duration in milliseconds.
 const fmtMs = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
+// Format the pct.
 const fmtPct = (r: number | null) => (r === null ? null : `${(r * 100).toFixed(1)}%`);
+// Format the usd.
 const fmtUsd = (v: number | null) => (v === null ? null : `$${v.toFixed(v < 1 ? 4 : 2)}`);
+// Convert the value to a number.
 const n = (v: number) => v.toLocaleString();
 
 /**
@@ -58,6 +62,7 @@ function compare(cur: number | null, prev: number | null, enough: boolean, unit:
   return `${pct > 0 ? 'up' : 'down'} ${Math.abs(pct).toFixed(0)}%`;
 }
 
+// Render the monitor content.
 function MonitorContent() {
   const router = useRouter();
   const pathname = usePathname();
@@ -75,6 +80,7 @@ function MonitorContent() {
   // on their own; a window change refetches them via their own key.
   const [tick, setTick] = useState(0);
 
+  // Load the monitor data.
   const load = useCallback(async () => {
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -109,6 +115,7 @@ function MonitorContent() {
     return () => controllerRef.current?.abort();
   }, [load]);
 
+  // Change the window.
   const changeWindow = (w: MonitorWindow) => {
     const next = new URLSearchParams(params.toString());
     next.set('window', w);

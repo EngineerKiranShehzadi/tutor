@@ -29,6 +29,7 @@ const PROGRESS: Record<string, number> = { NO_DATASET: 0, DATASET_UPLOADED: 25, 
 const PROGRESS_COLOR: Record<string, string> = { READY: 'bg-[var(--accent)]', PROCESSING: 'bg-[var(--accent)]', EMBEDDING: 'bg-[var(--accent)]', DATASET_UPLOADED: 'bg-[var(--gold)]', NO_DATASET: 'bg-[var(--border)]', FAILED: 'bg-[var(--gold)]' };
 
 
+// Render the admin agents page.
 export default function AdminAgentsPage() {
   const { data, loading, refetch } = useQuery(GET_LECTURE_AGENT_DETAILS, { fetchPolicy: 'network-only', pollInterval: 5000 });
   const [search, setSearch] = useState('');

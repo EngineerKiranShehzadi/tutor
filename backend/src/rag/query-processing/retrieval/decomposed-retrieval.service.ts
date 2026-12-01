@@ -42,6 +42,7 @@ export async function retrieveForSubquery(
   lectureId: number,
   deps: SubqueryRetrievalDeps
 ): Promise<SubqueryRetrievalOutcome> {
+  // Run the decomposed retrieval operation.
   const run = async (): Promise<SubqueryRetrievalOutcome> => {
     let stage: NonNullable<SubqueryRetrievalOutcome['failedStage']> = 'EMBEDDING';
     let candidateCount = 0;
@@ -253,6 +254,7 @@ export async function retrieveForDecomposedQuery(
 ): Promise<DecomposedRetrievalResult> {
   const { lectureId, subqueries, desiredCount = SINGLE_QUERY_CONTEXT_CHUNKS } = params;
 
+  // Run the decomposed retrieval operation.
   const run = async (): Promise<DecomposedRetrievalResult> => {
     const perSubquery = await Promise.all(
       subqueries.map((subquery, index) => retrieveForSubquery(index, subquery, lectureId, deps))

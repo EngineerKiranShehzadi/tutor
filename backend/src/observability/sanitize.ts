@@ -37,11 +37,13 @@ const MAX_DEPTH = 6;
 const MAX_ARRAY_ITEMS = 50;
 const MAX_OBJECT_KEYS = 100;
 
+// Check whether the value matches the denylisted key condition.
 function isDenylistedKey(key: string): boolean {
   const k = key.toLowerCase().replace(/[-_ ]/g, '');
   return DENYLIST_KEYS.some(d => k.includes(d.replace(/[-_ ]/g, '')));
 }
 
+// Check whether the input matches the looks sensitive pattern.
 function looksSensitive(value: string): boolean {
   return SENSITIVE_VALUE_PATTERNS.some(re => re.test(value.trim()));
 }
@@ -61,6 +63,7 @@ export function truncateContent(value: string, maxLength = env.OBSERVABILITY.MAX
   return { value: value.slice(0, maxLength) + TRUNCATED_SUFFIX, truncated: true };
 }
 
+// Check whether the value matches the content capture enabled condition.
 export function isContentCaptureEnabled(): boolean {
   return env.OBSERVABILITY.CAPTURE_CONTENT;
 }

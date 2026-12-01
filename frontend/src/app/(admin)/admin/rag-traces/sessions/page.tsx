@@ -11,8 +11,10 @@ import { fmtDateTime } from '@/lib/chart-format';
 import { routeLabel } from '@/lib/monitor-labels';
 import type { SessionSummary } from '@/types/observability';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
+// Render the sessions list page.
 export default function SessionsListPage() {
   const router = useRouter();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -23,6 +25,7 @@ export default function SessionsListPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
+  // Load the sessions data.
   const load = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
     setLoading(true);
     try {
@@ -43,7 +46,9 @@ export default function SessionsListPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIndex]);
 
+  // Move to the next step.
   const goNext = () => { if (!nextCursor) return; setCursorStack(s => [...s.slice(0, pageIndex + 1), nextCursor]); setPageIndex(i => i + 1); };
+  // Move to the previous step.
   const goPrev = () => { if (pageIndex > 0) setPageIndex(i => i - 1); };
   const unsupported = errorCode === 'PHOENIX_UNSUPPORTED_FEATURE';
 

@@ -7,6 +7,7 @@ import { sendAdminInviteEmail, sendAdminRoleGrantedEmail } from './email.service
 
 export const INVITE_VALID_DAYS = 14;
 
+// Normalize the value before comparing or storing it.
 const normalise = (email: string) => email.trim().toLowerCase();
 
 export interface AdminInvitation {
@@ -38,9 +39,13 @@ export const grantAdminRole = async (userId: string, byAdminId: string) => {
 export const notifyRoleGranted = async (
   userId: string, name: string, email: string, byAdminId: string | null,
 ): Promise<boolean> => {
-  const { rows } = await query<{ name: string }>(
-    `SELECT name FROM users WHERE id = $1`, [byAdminId]);
-  const byName = rows[0]?.name ?? 'An administrator';
+  const { rows: [account] } = await query<{ admin_username: string | null; invited_by_name: string | null }>(
+    `SELECT recipient.admin_username, inviter.name AS invited_by_name
+     FROM users recipient LEFT JOIN users inviter ON inviter.id = $2
+     WHERE recipient.id = $1`,
+    [userId, byAdminId]
+  );
+  const byName = account?.invited_by_name ?? 'An administrator';
   try {
     await query(
       `INSERT INTO notifications (user_id, type, title, body, lecture_id)
@@ -51,7 +56,7 @@ export const notifyRoleGranted = async (
     logger.error(`[INVITE] in-app notice failed for user ${userId}`, err);
   }
   try {
-    await sendAdminRoleGrantedEmail(email, name, byName);
+    await sendAdminRoleGrantedEmail(email, name, byName, account?.admin_username ?? null);
     return true;
   } catch (err) {
     // The role change stands either way, but the screen must not claim an
@@ -132,6 +137,7 @@ export const listAdminInvitations = async (): Promise<AdminInvitation[]> => {
   }));
 };
 
+// Revoke the admin invitation.
 export const revokeAdminInvitation = async (id: number) => {
   const { rowCount } = await query(
     `DELETE FROM admin_invitations WHERE id = $1 AND accepted_at IS NULL`, [id]);

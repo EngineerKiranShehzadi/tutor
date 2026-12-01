@@ -70,6 +70,7 @@ export const VERIFICATION_UNAVAILABLE_MESSAGE =
 const aspectsNotToAnswer = (params: OutputGuardrailParams): string[] =>
   [...params.uncoveredAspects, ...(params.unavailableAspects ?? [])];
 
+// Build the result.
 function buildResult(args: {
   finalAnswer: string;
   verified: boolean;
@@ -357,6 +358,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
 // (VERIFIED/REVISE/INSUFFICIENT_EVIDENCE, bounded revision, conservative
 // fallback) is completely unchanged by this wrapper.
 export async function runOutputGuardrail(params: OutputGuardrailParams): Promise<OutputGuardrailResult> {
+  // Run the output guardrail operation.
   const run = async (): Promise<OutputGuardrailResult> => {
     const groundedness = await runGroundednessVerification(params);
     return applyFormatAndPiiGuards(params.effectiveQuery, groundedness, params.draftAnswer, params.notFoundMessage, params.evidenceTexts);

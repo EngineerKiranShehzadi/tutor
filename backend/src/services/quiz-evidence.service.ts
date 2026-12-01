@@ -28,6 +28,7 @@ SELECT c.id, c.lecture_id, left(c.chunk_text, 1800) AS answer,
 FROM selected s JOIN lecture_qna_chunks c ON c.id = s.id
 ORDER BY s.position LIMIT $4`;
 
+// Build the excerpt value.
 export function excerpt(text: string, limit: number): string {
   const clean = text.trim();
   if (clean.length <= limit) return clean;
@@ -38,6 +39,7 @@ export function excerpt(text: string, limit: number): string {
   const space = head.lastIndexOf(' ');
   return head.slice(0, space >= limit / 2 ? space : limit).trim();
 }
+// Prepare the source references used in the answer.
 export function compactSources(rows: QuizSource[]): QuizSource[] {
   const unique = [...new Map(rows.map(s => [s.id, s])).values()].filter(s => s.answer?.trim().length >= 15).slice(0, MAX_SOURCES);
   const budget = Math.floor(PACK_CONTENT_CHARS / Math.max(1, unique.length));
@@ -46,6 +48,7 @@ export function compactSources(rows: QuizSource[]): QuizSource[] {
 type Entry = { expires: number; sources: QuizSource[] };
 const cache = new Map<string, Entry>();
 const pending = new Map<string, Promise<QuizSource[]>>();
+// Copy the value for later use.
 const copy = (sources: QuizSource[]) => sources.map(s => ({ ...s }));
 // Lazy source-only cache after explicit quiz request and live eligibility check.
 // Restart clears it. No student content, generated questions or model responses.

@@ -1,32 +1,55 @@
 import { query } from '../config/database';
 import { logger } from '../utils/logger';
 import type { QnaChunk } from '../types';
-
 /** Context neighbors must belong to the same lecture and pinned dataset version.
  * Added candidates still pass through the independent relevance reranker. */
-export function contextFamilyKey(chunk: Pick<QnaChunk,'question'|'start_time'>):string|null {
- const q=(chunk.question??'').trim(),loc=(chunk.start_time??'').trim();
- if(!q||!loc)return null;
- if(q.startsWith('Source excerpt:')){
-  const base=q.replace(/ \| (?:Part|Visual) \d+$/,'');
-  return base===q?null:loc+'|'+base;
- }
- return loc+'|Q:'+q.replace(/ \[Answer part \d+\]$/,'').replace(/\s+/g,' ').toLowerCase();
+export function contextFamilyKey(chunk: Pick<QnaChunk, 'question' | 'start_time'>): string | null {
+  const q = (chunk.question ?? '').trim(),
+    loc = (chunk.start_time ?? '').trim();
+  if (!q || !loc) return null;
+  if (q.startsWith('Source excerpt:')) {
+    const base = q.replace(/ \| (?:Part|Visual) \d+$/, '');
+    return base === q ? null : loc + '|' + base;
+  }
+  return (
+    loc +
+    '|Q:' +
+    q
+      .replace(/ \[Answer part \d+\]$/, '')
+      .replace(/\s+/g, ' ')
+      .toLowerCase()
+  );
 }
-export function boundedNewNeighbors<T extends {id:number}>(original:readonly T[],neighbors:readonly T[],cap:number):T[]{
- if(cap<=0)return [];
- const seen=new Set(original.map(r=>r.id)),out:T[]=[];
- for(const r of neighbors){if(seen.has(r.id))continue;seen.add(r.id);out.push(r);if(out.length>=cap)break;}
- return out;
+// Limit the extra context chunks added around a match.
+export function boundedNewNeighbors<
+  T extends {
+    id: number;
+  },
+>(original: readonly T[], neighbors: readonly T[], cap: number): T[] {
+  if (cap <= 0) return [];
+  const seen = new Set(original.map((r) => r.id)),
+    out: T[] = [];
+  for (const r of neighbors) {
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    out.push(r);
+    if (out.length >= cap) break;
+  }
+  return out;
 }
+// Expand the context candidates.
 export async function expandContextCandidates(
- candidates:QnaChunk[],lectureId:number,topK:number,datasetVersionId?:number
-):Promise<QnaChunk[]>{
- if(!candidates.length||topK<1)return candidates;
- const ids=candidates.slice(0,Math.min(6,topK)).map(c=>c.id);
- const cap=Math.min(8,Math.max(2,Math.floor(topK/2)));
- try {
- const {rows}=await query<QnaChunk>(`
+  candidates: QnaChunk[],
+  lectureId: number,
+  topK: number,
+  datasetVersionId?: number,
+): Promise<QnaChunk[]> {
+  if (!candidates.length || topK < 1) return candidates;
+  const ids = candidates.slice(0, Math.min(6, topK)).map((c) => c.id);
+  const cap = Math.min(8, Math.max(2, Math.floor(topK / 2)));
+  try {
+    const { rows } = await query<QnaChunk>(
+      `
  WITH anchors AS (
    SELECT d.qa_id,c.id,c.question,c.start_time,d.chunk_index,
     regexp_replace(c.question,'[|] (Part|Visual) [0-9]+$','') AS section_name,
@@ -76,12 +99,16 @@ export async function expandContextCandidates(
    ORDER BY c.id,ABS(d.chunk_index-a.chunk_index)
  )
  SELECT id,lecture_id,topic,question,answer,chunk_text,chunk_index,
-  start_time,end_time,keywords FROM neighbors ORDER BY distance,id LIMIT $4`,[lectureId,ids,datasetVersionId??null,cap]);
- return [...candidates,...boundedNewNeighbors(candidates,rows,cap)];
- } catch {
-  // Context expansion is auxiliary; never make an otherwise-valid RAG search
-  // unavailable if this new optional query fails in a partially migrated DB.
-  logger.warn('[CONTEXT EXPANSION] Supplemental neighbor query failed; using original reranked candidate pool');
-  return candidates;
- }
+  start_time,end_time,keywords FROM neighbors ORDER BY distance,id LIMIT $4`,
+      [lectureId, ids, datasetVersionId ?? null, cap],
+    );
+    return [...candidates, ...boundedNewNeighbors(candidates, rows, cap)];
+  } catch {
+    // Context expansion is auxiliary; never make an otherwise-valid RAG search
+    // unavailable if this new optional query fails in a partially migrated DB.
+    logger.warn(
+      '[CONTEXT EXPANSION] Supplemental neighbor query failed; using original reranked candidate pool',
+    );
+    return candidates;
+  }
 }

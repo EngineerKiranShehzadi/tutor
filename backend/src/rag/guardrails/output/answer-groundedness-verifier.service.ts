@@ -10,6 +10,7 @@ const MAX_LIST_ITEMS = 5;
 const MAX_ITEM_LENGTH = 300;
 const MAX_DETAIL_LENGTH = 400;
 
+// Limit the list to the allowed number of items.
 function clampList(items: unknown): string[] {
   if (!Array.isArray(items)) return [];
   return items
@@ -50,6 +51,7 @@ export function parseGroundednessResponse(raw: string): AnswerVerificationResult
   return { decision, unsupportedClaims, missingAspects, reason: deriveReason(decision, missingAspects), detail };
 }
 
+// Build the verifier user prompt.
 function buildVerifierUserPrompt(params: {
   question: string;
   uncoveredAspects: string[];
@@ -91,6 +93,7 @@ export async function verifyAnswerGroundedness(params: VerifyAnswerParams): Prom
   return verifyOnce(params);
 }
 
+// Verify the once.
 async function verifyOnce(params: VerifyAnswerParams): Promise<VerifierOutcome> {
   try {
     const provider = resolveLlmProvider(env.LLM.ANSWER_VERIFICATION.PROVIDER);

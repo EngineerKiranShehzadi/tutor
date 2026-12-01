@@ -26,6 +26,7 @@ export class ObservabilityError extends Error {
   readonly code: ObservabilityErrorCode;
   readonly statusCode: number;
 
+  // Initialize this observability error.
   constructor(code: ObservabilityErrorCode, message: string) {
     super(message);
     this.name = 'ObservabilityError';
@@ -34,6 +35,7 @@ export class ObservabilityError extends Error {
   }
 }
 
+// Check whether the value matches the observability error condition.
 export function isObservabilityError(err: unknown): err is ObservabilityError {
   return err instanceof ObservabilityError;
 }

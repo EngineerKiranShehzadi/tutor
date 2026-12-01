@@ -30,6 +30,7 @@ export interface OverviewFilters {
 // cheap even on a busy project.
 const OVERVIEW_TRACE_LIMIT = 500;
 
+// Build the percentile value.
 function percentile(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
   const idx = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1);
@@ -69,6 +70,7 @@ const LOG_INT_ID = /^\d{1,9}$/;
 function overviewWhere(filters: OverviewFilters): { where: string; params: unknown[] } {
   const parts: string[] = ['exported_to_phoenix'];
   const params: unknown[] = [];
+  // Build the param value.
   const param = (v: unknown): string => { params.push(v); return `$${params.length}`; };
 
   if (filters.startTime) parts.push(`created_at >= ${param(filters.startTime)}::timestamptz`);
@@ -83,6 +85,7 @@ function overviewWhere(filters: OverviewFilters): { where: string; params: unkno
   return { where: parts.join(' AND '), params };
 }
 
+// Load the totals from request log result.
 async function totalsFromRequestLog(filters: OverviewFilters) {
   const { where, params } = overviewWhere(filters);
 
@@ -174,6 +177,7 @@ function bucketWidthMs(rangeMs: number): number {
   return DAY;
 }
 
+// Build the time series.
 function buildTimeSeries(traces: TraceSummary[]): OverviewMetrics['timeSeries'] {
   if (traces.length === 0) return [];
   const timestamps = traces.map(t => new Date(t.timestamp).getTime());
@@ -240,6 +244,7 @@ export interface EnrichedOverviewMetrics {
 
 const ZERO_COVERAGE: TelemetryCoverage = { totalTraces: 0, eligibleTraces: 0, legacyOrIncompleteTraces: 0 };
 
+// Build the unavailable enriched metrics value.
 export function unavailableEnrichedMetrics(reason: string): EnrichedOverviewMetrics {
   const dist: DistributionResult = { data: {}, available: false, sampled: false, sampleSize: 0, unavailableReason: reason };
   return {
@@ -302,6 +307,7 @@ export function enrichedMetricsFromLog(counted: TraceSummary[], totalCount?: num
   };
 }
 
+// Compute the enriched overview metrics.
 export async function computeEnrichedOverviewMetrics(
   traces: TraceSummary[],
   caps: PhoenixCapabilities
@@ -312,7 +318,9 @@ export async function computeEnrichedOverviewMetrics(
     // zero, and the rate-shaped fields say plainly that there was nothing
     // to compute a rate from).
     const emptyDist: DistributionResult = { data: {}, available: true, sampled: false, sampleSize: 0 };
+    // Build the zero value.
     const zero = (): MetricResult<number> => ({ value: 0, available: true, sampled: false, sampleSize: 0 });
+    // Return the summary for a period without observations.
     const noObservations = (reason: string): MetricResult<number> => ({ value: null, available: true, sampled: false, sampleSize: 0, unavailableReason: reason });
     return {
       routeDistribution: emptyDist,
@@ -414,6 +422,7 @@ export interface OverviewResult {
   truncated: boolean; // true if more traces existed in range than OVERVIEW_TRACE_LIMIT
 }
 
+// Compute the overview.
 export async function computeOverview(filters: OverviewFilters): Promise<OverviewResult> {
   const cacheKey = JSON.stringify(filters);
   const cached = overviewCache.get(cacheKey);
@@ -512,6 +521,7 @@ export async function computeOverview(filters: OverviewFilters): Promise<Overvie
   const totalCompletionTokens = counted.reduce((s, t) => s + (t.completionTokens ?? 0), 0);
   const totalTokens = counted.reduce((s, t) => s + (t.totalTokens ?? 0), 0);
 
+  // Count the by.
   const countBy = <T,>(items: T[], key: (item: T) => string | null): Record<string, number> => {
     const out: Record<string, number> = {};
     for (const item of items) {

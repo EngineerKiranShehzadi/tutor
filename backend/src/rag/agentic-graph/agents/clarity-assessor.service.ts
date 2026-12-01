@@ -54,6 +54,7 @@ const ClarityResponse = z.object({
   clarification: z.string().optional().default(''),
 });
 
+// Build the user prompt.
 function buildUserPrompt(question: string, history: ConversationTurn[]): string {
   const recent = history.slice(-4);
   const historyBlock = recent.length
@@ -62,6 +63,7 @@ function buildUserPrompt(question: string, history: ConversationTurn[]): string 
   return `${historyBlock}Current student question:\n${question}`;
 }
 
+// Check whether the question needs clarification.
 export async function assessClarity(
   question: string,
   history: ConversationTurn[],

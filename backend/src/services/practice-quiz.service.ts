@@ -43,16 +43,21 @@ const schema: LlmSchema = {
     } },
   }, required: ['questions'],
 };
+// Build the safe int value.
 const safeInt = (value: number, name: string): number => {
   if (!Number.isSafeInteger(value) || value <= 0) throw new AppError('Invalid ' + name, 400);
   return value;
 };
+// Return the label.
 const label = (s: Source): string => s.start_time || ('Lecture source ' + s.id);
+// Return the question key.
 const questionKey = (q: Generated) => normalizeQuestion(q.question);
+// Build the evidence.
 function buildEvidence(sources: Source[]): string {
   return sources.map(s => '[SOURCE ' + s.id + ']\n' + (s.topic ? 'Topic: ' + s.topic + '\n' : '') +
     (s.question.startsWith('Source excerpt:') ? '' : 'Q: ' + s.question + '\n') + 'Content: ' + s.answer).join('\n\n');
 }
+// Validate the generated.
 export function validateGenerated(raw: unknown, validSources: Map<number, Source>): Generated[] {
   if (!raw || typeof raw !== 'object' || !Array.isArray((raw as {questions?: unknown}).questions)) return [];
   const result: Generated[] = [];
@@ -83,6 +88,7 @@ export function validateGenerated(raw: unknown, validSources: Map<number, Source
   }
   return result;
 }
+// Build the verification schema value.
 const verificationSchema = (novelty: boolean, cloAlignment = false): LlmSchema => ({
   type: 'OBJECT', properties: {
     checks: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
@@ -92,6 +98,7 @@ const verificationSchema = (novelty: boolean, cloAlignment = false): LlmSchema =
     }, required: ['index', 'grounded', 'unambiguous', ...(novelty ? ['distinctFromPrevious'] : []), ...(cloAlignment ? ['outcomeId'] : [])] } },
   }, required: ['checks'],
 });
+// Build the verified question indexes value.
 export function verifiedQuestionIndexes(raw: unknown, expectedCount: number, requireNovelty = false): Set<number> {
   const checked = new Set<number>();
   if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { checks?: unknown }).checks)) return checked;
@@ -109,6 +116,7 @@ export function verifiedQuestionIndexes(raw: unknown, expectedCount: number, req
   if (seen.size !== expectedCount) return new Set();
   return checked;
 }
+// Verify the questions.
 async function verifyQuestions(generated: Generated[], validSources: Map<number, Source>, run: QuizRun, previous: PreviousQuestion[], approved: Map<number, ApprovedClo[]>): Promise<Generated[]> {
   if (!generated.length) return [];
   run.check();
@@ -162,16 +170,19 @@ async function verifyQuestions(generated: Generated[], validSources: Map<number,
     return [{...q,approvedOutcomeId:verified??undefined}];
   });
 }
+// Build the allocate by lecture value.
 export function allocateByLecture(lectureIds: number[]): Map<number, number> {
   const count = Math.min(MAX_QUESTION_COUNT, Math.max(10, lectureIds.length));
   const plan = new Map(lectureIds.map(id => [id, 0]));
   for (let i = 0; i < count; i++) plan.set(lectureIds[i % lectureIds.length], (plan.get(lectureIds[i % lectureIds.length]) ?? 0) + 1);
   return plan;
 }
+// Map the with concurrency.
 export async function mapWithConcurrency<T, R>(values: readonly T[], concurrency: number, task: (value: T) => Promise<R>): Promise<R[]> {
   if (!Number.isSafeInteger(concurrency) || concurrency < 1) throw new Error('Invalid quiz concurrency');
   const output = new Array<R>(values.length);
   let cursor = 0, failed = false;
+  // Load the worker result.
   const worker = async () => {
     while (!failed && cursor < values.length) {
       const index = cursor++;
@@ -181,11 +192,13 @@ export async function mapWithConcurrency<T, R>(values: readonly T[], concurrency
   await Promise.all(Array.from({ length: Math.min(concurrency, values.length) }, () => worker()));
   return output;
 }
+// Build the missing categories value.
 function missingCategories(lecture: PlannedLecture, accepted: Generated[]): Category[] {
   const missing = Array.from({ length: lecture.count }, (_, i) => CATEGORIES[(lecture.categoryOffset + i) % CATEGORIES.length]);
   for (const q of accepted) { const i = missing.indexOf(q.category); if (i >= 0) missing.splice(i, 1); }
   return missing;
 }
+// Generate the batch.
 async function generateBatch(lecture: PlannedLecture, accepted: Generated[], run: QuizRun): Promise<Generated[]> {
   run.check();
   const categories = missingCategories(lecture, accepted);
@@ -212,6 +225,7 @@ async function generateBatch(lecture: PlannedLecture, accepted: Generated[], run
   const remaining = [...categories];
   return valid.filter(q => { const slot = remaining.indexOf(q.category); if (slot < 0) return false; remaining.splice(slot, 1); return true; });
 }
+// Generate the verified quiz.
 async function generateVerifiedQuiz(lectures: PlannedLecture[], run: QuizRun, previous: PreviousQuestion[]): Promise<Generated[]> {
   const approvedScopesByLecture=new Map<number,ApprovedClo[]>(lectures.map(l=>[l.id,l.outcomes]));
   const accepted = new Map(lectures.map(l => [l.id, [] as Generated[]]));
@@ -243,6 +257,7 @@ async function generateVerifiedQuiz(lectures: PlannedLecture[], run: QuizRun, pr
   }
   return lectures.flatMap(l => accepted.get(l.id)!);
 }
+// Load the selected lectures result.
 async function selectedLectures(courseId: number, requestedIds: number[]): Promise<LectureRow[]> {
   const { rows } = await query<LectureRow>(
     `SELECT l.id, l.title, l.active_version_id, l.status FROM lectures l
@@ -251,12 +266,15 @@ async function selectedLectures(courseId: number, requestedIds: number[]): Promi
        AND l.archived_at IS NULL AND c.archived_at IS NULL`, [courseId, requestedIds]);
   return rows;
 }
+// Create the practice quiz.
 export async function createPracticeQuiz(studentId: string, courseId: number, requestedIds: number[]) {
   return createQuiz(studentId, { courseId, requestedIds });
 }
+// Build the retake practice quiz value.
 export async function retakePracticeQuiz(studentId: string, previousQuizId: number) {
   return createQuiz(studentId, { previousQuizId });
 }
+// Create the quiz.
 async function createQuiz(studentId: string, selection: { courseId: number; requestedIds: number[] } | { previousQuizId: number }) {
   if (activeStudents.has(studentId)) throw new AppError('A quiz is already being generated for your account. Please wait for that request to finish.', 409);
   const run = new QuizRun();
@@ -362,6 +380,7 @@ async function createQuiz(studentId: string, selection: { courseId: number; requ
     logger.info(`[QUIZ-TOTAL] request=${run.id} success=${success} totalMs=${Math.round(performance.now() - run.startedAt)} stages=${JSON.stringify(run.timings)}`);
   }
 }
+// Load the practice quiz.
 export async function loadPracticeQuiz(studentId: string, quizId: number) {
   safeInt(quizId, 'quiz');
   const {rows: quizzes} = await query<QuizRow>('SELECT * FROM practice_quizzes WHERE id=$1 AND student_id=$2', [quizId, studentId]);
@@ -374,6 +393,7 @@ export async function loadPracticeQuiz(studentId: string, quizId: number) {
      WHERE q.quiz_id=$1 ORDER BY q.position`, [quiz.id]);
   return formatPracticeQuiz(quiz, rows);
 }
+// Format the practice quiz.
 function formatPracticeQuiz(quiz: QuizRow, rows: QuestionRow[]) {
   const completed = quiz.status === 'COMPLETED';
   const questions = [...rows].sort((a, b) => a.position - b.position).map(r => ({
@@ -405,6 +425,7 @@ function formatPracticeQuiz(quiz: QuizRow, rows: QuestionRow[]) {
     questions,breakdown,
   };
 }
+// Submit the practice quiz.
 export async function submitPracticeQuiz(studentId:string,quizId:number,submitted:{questionId:number;selectedIndex:number}[]) {
   safeInt(quizId,'quiz');
   if(!Array.isArray(submitted)||submitted.length<1||submitted.length>MAX_QUESTION_COUNT||submitted.some(a=>!Number.isSafeInteger(a.questionId)||a.questionId<=0||!Number.isInteger(a.selectedIndex)||a.selectedIndex<0||a.selectedIndex>3))throw new AppError('Invalid quiz answers.',400);
@@ -435,6 +456,7 @@ export async function submitPracticeQuiz(studentId:string,quizId:number,submitte
     return loadPracticeQuiz(studentId,quizId);
   }catch(err){await client.query('ROLLBACK');throw err;}finally{client.release();}
 }
+// Return the signed-in user's practice quizzes.
 export async function myPracticeQuizzes(studentId:string,courseId?:number|null) {
   if(courseId!=null)safeInt(courseId,'course');
   const {rows}=await query<QuizRow>(
@@ -444,6 +466,7 @@ export async function myPracticeQuizzes(studentId:string,courseId?:number|null) 
   return rows.map(q=>({id:Number(q.id),courseId:q.course_id,status:q.status,total:q.question_count,correct:q.correct_count,
     percent:q.correct_count==null?null:Math.round(q.correct_count*100/q.question_count),createdAt:q.created_at.toISOString(),submittedAt:q.submitted_at?.toISOString()??null}));
 }
+// Return the signed-in user's practice progress.
 export async function myPracticeProgress(studentId:string,courseId?:number|null) {
   if(courseId!=null)safeInt(courseId,'course');
   const [{rows:counts},{rows:byLecture}]=await Promise.all([

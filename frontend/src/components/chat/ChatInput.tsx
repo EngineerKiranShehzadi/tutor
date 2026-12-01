@@ -21,9 +21,11 @@ interface Props {
   onDismissVoiceError?: () => void;
 }
 
+// Render the chat input.
 export const ChatInput = ({ onSend, value, onChange, isRecording, onToggleRecord, recSeconds, interimText = '', isSpeechSupported = true, isAnswerPending = false, voiceError = null, onDismissVoiceError }: Props) => {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  // Handle the send.
   const handleSend = () => {
     if (isAnswerPending || !value.trim()) return;
     onSend(value.trim());
@@ -31,6 +33,7 @@ export const ChatInput = ({ onSend, value, onChange, isRecording, onToggleRecord
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 
+  // Handle the key.
   const handleKey = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend(); }
   };
@@ -40,6 +43,7 @@ export const ChatInput = ({ onSend, value, onChange, isRecording, onToggleRecord
     if (el) { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 80) + 'px'; }
   }, [value, interimText]);
 
+  // Format the value for display.
   const fmt = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`;
   const displayValue = isRecording ? interimText : value;
 

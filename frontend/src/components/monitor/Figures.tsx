@@ -23,6 +23,7 @@ export interface Figure {
   warn?: boolean;
 }
 
+// Render the figures.
 export function Figures({ items, loading }: { items: Figure[]; loading: boolean }) {
   return (
     <dl className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-y-7 border-y border-[var(--border)] py-5">

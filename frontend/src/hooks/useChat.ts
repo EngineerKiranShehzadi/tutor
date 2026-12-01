@@ -33,6 +33,7 @@ export interface ChatSession {
 }
 
 
+// Build the entry to messages value.
 function entryToMessages(entry: HistoryEntry): ChatMessage[] {
   return [
     {
@@ -68,6 +69,7 @@ export interface UseChatOptions {
   onAnswerError?: () => void;
 }
 
+// Provide chat for the calling component.
 export const useChat = (lectureTitle: string, lectureId: number, agentName: string, options?: UseChatOptions) => {
   const [currentSessionId,  setCurrentSessionId]  = useState<number | null>(null);
   const [sessionMessages,   setSessionMessages]   = useState<ChatMessage[]>([]);
@@ -82,6 +84,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   const [inputText,         setInputText]         = useState('');
   const [tutoringMode, setTutoringMode] = useState<TutoringMode>('ACADEMIC');
   const tutoringModeRef = useRef<TutoringMode>('ACADEMIC');
+  // Choose the tutoring mode.
   const chooseTutoringMode = useCallback((mode:TutoringMode)=>{
     tutoringModeRef.current=mode;
     setTutoringMode(mode);
@@ -127,6 +130,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     timestamp: new Date(),
   }), [agentName, lectureTitle]);
 
+  // Load the session messages.
   // ── Load messages for a session into state ────────────────
   const loadSessionMessages = useCallback(async (sessionId: number) => {
     const { data } = await fetchSessionHistory({ variables: { sessionId } });
@@ -160,6 +164,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
     if (!lectureId || isNaN(lectureId)) return;
 
+    // Load the init result.
     const init = async () => {
       setIsLoadingSession(true);
       try {
@@ -193,6 +198,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
   useEffect(() => { chooseTutoringMode('ACADEMIC'); }, [lectureId, chooseTutoringMode]);
 
+  // Select the session.
   // ── Select an existing session ────────────────────────────
   const selectSession = useCallback(async (sessionId: number) => {
     // Mode is scoped to the active session; do not carry it into another session.
@@ -216,6 +222,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     }
   }, [loadSessionMessages, chooseTutoringMode]);
 
+  // Create the new session.
   // ── Create a new session and switch to it ─────────────────
   const createNewSession = useCallback(async () => {
     chooseTutoringMode('ACADEMIC');
@@ -324,6 +331,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
       let liveMsgId: string | null = null;
       let liveText = '';
+      // Update the live.
       const updateLive = (patch: Partial<ChatMessage>) => {
         if (!liveMsgId) return;
         const id = liveMsgId;
@@ -334,6 +342,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
         const result = await streamAsk(
           { lectureId, sessionId, question: content, tutoringMode: requestedMode },
           {
+            // Handle the next piece of the streamed response.
             onDelta: text => {
               liveText += text;
               if (!liveMsgId) {
@@ -348,6 +357,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
                 updateLive({ content: liveText });
               }
             },
+            // Clear the state for a new run.
             onReset: () => { liveText = ''; updateLive({ content: '' }); },
           },
           controller.signal
@@ -428,6 +438,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
   // ── Voice ────────────────────────────────────────────────
   const voice = useVoice({
+    // Handle the transcript ready event.
     onTranscriptReady: (text: string) => { cameFromVoiceRef.current = true; setInputText(text); },
     enabled: true,
   });
@@ -442,6 +453,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     };
   }, []);
 
+  // Toggle the auto speak.
   const toggleAutoSpeak = useCallback(() => {
     setAutoSpeak(prev => {
       const next = !prev;

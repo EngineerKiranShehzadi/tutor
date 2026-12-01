@@ -18,7 +18,9 @@ import type { Server } from 'http';
 // resume interval below is unref()'d, so it never holds shutdown up.
 let shuttingDown = false;
 
+// Install the shutdown handlers.
 const installShutdownHandlers = (server: Server): void => {
+  // Read the configured shutdown.
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -58,6 +60,7 @@ const installShutdownHandlers = (server: Server): void => {
   process.on('SIGINT',  () => { void shutdown('SIGINT'); });
 };
 
+// Read the configured start.
 const start = async () => {
   try {
     assertRetrievalProvidersConfigured();

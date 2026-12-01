@@ -12,6 +12,7 @@ import { filterSelect } from '@/components/admin/buttons';
 import { routeLabel, memoryResultLabel, errorCodeLabel } from '@/lib/monitor-labels';
 import type { TraceSummary } from '@/types/observability';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
 /**
@@ -38,6 +39,7 @@ const SORT_OPTIONS = [
   { value: 'latency_ms:asc', label: 'Fastest first' },
 ];
 
+// Render the traces explorer page.
 export default function TracesExplorerPage() {
   const router = useRouter();
   const pathname = usePathname();
@@ -60,6 +62,7 @@ export default function TracesExplorerPage() {
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (copyTimerRef.current) clearTimeout(copyTimerRef.current); }, []);
 
+  // Copy the trace ID.
   const copyTraceId = useCallback((id: string) => {
     // Older browsers and insecure origins have no clipboard API. Failing
     // silently is fine; claiming "Copied" when nothing was would not be.
@@ -81,6 +84,7 @@ export default function TracesExplorerPage() {
     sortOrder: searchParams.get('sortOrder') ?? 'start_time:desc',
   };
 
+  // Update the filter.
   const updateFilter = (key: string, value: string | boolean) => {
     const params = new URLSearchParams(searchParams.toString());
     if (!value || value === '') params.delete(key); else params.set(key, String(value));
@@ -89,8 +93,10 @@ export default function TracesExplorerPage() {
     router.replace(`${pathname}?${params.toString()}`);
   };
 
+  // Clear the filters.
   const clearFilters = () => { setSearchInput(''); router.replace(pathname); setCursorStack([null]); setPageIndex(0); };
 
+  // Load the traces data.
   const load = useCallback(async (cursor: string | null, signal?: AbortSignal) => {
     setLoading(true);
     const [sort, order] = filters.sortOrder.split(':') as ['start_time' | 'latency_ms', 'asc' | 'desc'];
@@ -135,11 +141,13 @@ export default function TracesExplorerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput]);
 
+  // Move to the next step.
   const goNext = () => {
     if (!nextCursor) return;
     setCursorStack(s => [...s.slice(0, pageIndex + 1), nextCursor]);
     setPageIndex(i => i + 1);
   };
+  // Move to the previous step.
   const goPrev = () => { if (pageIndex > 0) setPageIndex(i => i - 1); };
 
   const unavailable = errorCode === 'PHOENIX_DISABLED' || errorCode === 'PHOENIX_UNREACHABLE';

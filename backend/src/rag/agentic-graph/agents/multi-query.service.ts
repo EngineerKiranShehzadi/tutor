@@ -35,6 +35,7 @@ const MultiQueryResponse = z.object({
   queries: z.array(z.string()).default([]),
 });
 
+// Expand the multi query.
 export async function expandMultiQuery(query: string, cfg: MultiQueryTaskConfig): Promise<string[]> {
   try {
     const provider = resolveLlmProvider(cfg.PROVIDER);

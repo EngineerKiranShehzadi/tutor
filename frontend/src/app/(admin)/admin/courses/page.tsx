@@ -76,11 +76,13 @@ export default function AdminCoursesPage() {
     return () => clearTimeout(t);
   }, [notice]);
 
+  // Open the create.
   const openCreate = () => {
     setEditId(null); setForm(initial);
     setFormError(''); setNotice(''); setActionError(null);
     setPanelOpen(true);
   };
+  // Start the edit.
   const startEdit = (course: DBCourse) => {
     setEditId(course.id);
     setForm({ title: course.title, subtitle: course.subtitle, description: course.description });
@@ -88,10 +90,12 @@ export default function AdminCoursesPage() {
     setPanelOpen(true);
     panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+  // Close the current view or connection.
   const close = () => {
     setPanelOpen(false); setEditId(null); setForm(initial); setFormError('');
   };
 
+  // Load the save result.
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(''); setNotice('');
@@ -114,6 +118,7 @@ export default function AdminCoursesPage() {
     }
   };
 
+  // Run the courses operation.
   const run = async (course: DBCourse, action: 'archive' | 'delete' | 'restore') => {
     setActionError(null); setNotice('');
     try {
@@ -143,6 +148,7 @@ export default function AdminCoursesPage() {
     }
   };
 
+  // Build the card value.
   const card = (course: DBCourse, isArchived: boolean) => {
     const isEditing  = course.id === editId;
     const confirming = pending?.id === course.id ? pending.action : null;

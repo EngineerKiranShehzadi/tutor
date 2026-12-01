@@ -1,3 +1,4 @@
+// Render the student loading.
 export default function StudentLoading() {
   return (
     <main role="status" aria-label="Loading page" className="mx-auto max-w-[1180px] px-6 py-8">

@@ -17,6 +17,7 @@ import {
 } from '../../services/analytics.service';
 import { logger } from '../../utils/logger';
 
+// Require the current account to have the admin role.
 function requireAdmin(ctx: GraphQLContext) {
   const user = (ctx.req as AuthenticatedRequest).user;
   if (!user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHENTICATED' } });
@@ -28,6 +29,7 @@ function requireAdmin(ctx: GraphQLContext) {
 
 export const analyticsResolvers = {
   Query: {
+    // Return the signed-in user's stats.
     myStats: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       const user = (ctx.req as AuthenticatedRequest).user;
       if (!user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHENTICATED' } });
@@ -48,6 +50,7 @@ export const analyticsResolvers = {
       return getMyRecentQuestions(user.id, args);
     },
 
+    // Resolve the request for analytics summary.
     analyticsSummary: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       requireAdmin(ctx);
       const user = (ctx.req as AuthenticatedRequest).user;
@@ -55,6 +58,7 @@ export const analyticsResolvers = {
       return getAnalyticsSummary();
     },
 
+    // Resolve the request for questions per lecture.
     questionsPerLecture: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       requireAdmin(ctx);
       const user = (ctx.req as AuthenticatedRequest).user;
@@ -62,6 +66,7 @@ export const analyticsResolvers = {
       return getQuestionsPerLecture();
     },
 
+    // Resolve the request for recent questions.
     recentQuestions: (_: unknown, { limit }: { limit?: number | null }, ctx: GraphQLContext) => {
       requireAdmin(ctx);
       const user = (ctx.req as AuthenticatedRequest).user;
@@ -69,6 +74,7 @@ export const analyticsResolvers = {
       return getRecentQuestions(limit);
     },
 
+    // Resolve the request for recent questions page.
     recentQuestionsPage: (
       _: unknown,
       args: { limit: number; offset: number; search?: string | null; lectureId?: number | null; courseId?: number | null },
@@ -80,6 +86,7 @@ export const analyticsResolvers = {
       return getRecentQuestionsPage(args);
     },
 
+    // Resolve the request for lecture status list.
     lectureStatusList: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       requireAdmin(ctx);
       const user = (ctx.req as AuthenticatedRequest).user;
@@ -87,6 +94,7 @@ export const analyticsResolvers = {
       return getLectureStatusList();
     },
 
+    // Resolve the request for registered students.
     registeredStudents: (
       _: unknown,
       args: { limit?: number | null; offset?: number | null; search?: string | null; status?: string | null },
@@ -98,6 +106,7 @@ export const analyticsResolvers = {
       return getRegisteredStudents(args);
     },
 
+    // Resolve the request for lecture chunks.
     lectureChunks: (
       _: unknown,
       { lectureId, ...page }: { lectureId: number; limit?: number | null; offset?: number | null; search?: string | null },
@@ -109,6 +118,7 @@ export const analyticsResolvers = {
       return getLectureChunks(lectureId, page);
     },
 
+    // Resolve the request for lecture agent details.
     lectureAgentDetails: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       requireAdmin(ctx);
       const user = (ctx.req as AuthenticatedRequest).user;
@@ -116,6 +126,7 @@ export const analyticsResolvers = {
       return getLectureAgentDetails();
     },
 
+    // Resolve the request for student journey.
     studentJourney: (
       _: unknown,
       { id, ...page }: { id: string; limit?: number | null; offset?: number | null },
@@ -127,6 +138,7 @@ export const analyticsResolvers = {
       return getStudentJourney(id, page);
     },
 
+    // Resolve the request for content gaps.
     contentGaps: (_: unknown, { days, courseId }: { days?: number; courseId?: number }, ctx: GraphQLContext) => {
       requireAdmin(ctx);
       const user = (ctx.req as AuthenticatedRequest).user;

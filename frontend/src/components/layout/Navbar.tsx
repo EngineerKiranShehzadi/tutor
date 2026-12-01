@@ -37,6 +37,7 @@ const NAV_LINKS = [
 const isUnder = (pathname: string, path: string) =>
   pathname === path || pathname.startsWith(`${path}/`);
 
+// Render the navbar.
 export const Navbar = () => {
   const { user, logout } = useAuth();
   const router   = useRouter();
@@ -48,6 +49,7 @@ export const Navbar = () => {
   const initials = user?.name?.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() ?? 'U';
 
   useEffect(() => {
+    // Handle the navbar request.
     const handler = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);

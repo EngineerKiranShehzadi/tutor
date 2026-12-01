@@ -6,6 +6,7 @@ import { Navbar } from '@/components/layout/Navbar';
 import { LectureRetrievalWarmup } from '@/components/chat/LectureRetrievalWarmup';
 import { StudentNavigationProvider } from '@/components/student/StudentNavigationProvider';
 
+// Render the dashboard layout.
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const router = useRouter();

@@ -19,6 +19,7 @@ const requireUser = (ctx: GraphQLContext) => {
 
 export const notificationResolvers = {
   Query: {
+    // Return the signed-in user's notifications.
     myNotifications: (
       _: unknown,
       args: { limit?: number | null; offset?: number | null },
@@ -31,6 +32,7 @@ export const notificationResolvers = {
   },
 
   Mutation: {
+    // Mark the notifications read.
     markNotificationsRead: async (
       _: unknown,
       args: { ids?: number[] | null },

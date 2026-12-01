@@ -10,6 +10,7 @@ import routes from './routes';
 import { setupApollo } from './graphql';
 import { logger } from './utils/logger';
 
+// Set up the Express application and its routes.
 export const createApp = async (): Promise<Express> => {
   logger.info('[APP] Initialising Express application...');
   const app = express();

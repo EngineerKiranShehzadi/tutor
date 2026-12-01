@@ -88,6 +88,7 @@ export function formatGraphQLError(err: GraphQLFormattedError, originalError: un
   return { ...err, message: 'Internal server error', extensions };
 }
 
+// Set up the apollo.
 export const setupApollo = async (app: Express): Promise<void> => {
   const server = new ApolloServer<GraphQLContext>({
     typeDefs: [typeDefs, practiceQuizRetakeTypeDefs, learningOutcomeTypeDefs, misconceptionTypeDefs, facultyLearningGapTypeDefs, revisionPlanTypeDefs, ragBenchmarkTypeDefs, goldenCaseTypeDefs, learningEffectivenessTypeDefs],
@@ -96,6 +97,7 @@ export const setupApollo = async (app: Express): Promise<void> => {
     // schema is not published in production (GRAPHQL_INTROSPECTION overrides).
     introspection: env.GRAPHQL.INTROSPECTION,
     validationRules: [queryLimitsRule({ maxDepth: env.GRAPHQL.MAX_DEPTH, maxFields: env.GRAPHQL.MAX_FIELDS })],
+    // Convert an error to the API response format.
     formatError: (err, originalError) => formatGraphQLError(err, originalError),
   });
 
@@ -105,6 +107,7 @@ export const setupApollo = async (app: Express): Promise<void> => {
   app.use(
     '/graphql',
     expressMiddleware(server, {
+      // Build the context shared by GraphQL resolvers.
       context: async ({ req, res }) => {
         // Parse Bearer token and attach user to req so resolvers can read req.user
         const authHeader = req.headers.authorization;

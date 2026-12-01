@@ -36,6 +36,7 @@ const DOCUMENT_MIME_TYPES: Record<string, Set<string>> = {
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: env.DATASET.MAX_UPLOAD_BYTES, files: 1 },
+  // Check whether the uploaded file type is accepted.
   fileFilter: (_req, file, cb) => {
     const ext = supportedDatasetExtension(file.originalname);
     const mime = (file.mimetype ?? '').toLowerCase();

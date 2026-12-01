@@ -6,6 +6,7 @@ export interface User {
   id: string;           // UUID
   name: string;
   email: string;
+  admin_username?: string | null;
   password_hash: string | null;
   google_id: string | null;
   avatar_url: string | null;
@@ -41,7 +42,7 @@ export interface EmailVerificationToken {
 }
 
 export interface AuthenticatedRequest extends Request {
-  user?: Pick<User, 'id' | 'name' | 'email' | 'role'>;
+  user?: Pick<User, 'id' | 'name' | 'email' | 'role' | 'admin_username'>;
 }
 
 export interface JwtPayload {

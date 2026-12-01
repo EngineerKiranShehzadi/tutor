@@ -97,9 +97,11 @@ export interface LectureStats {
 export interface StageStats { stage: string; p50Ms: number; p95Ms: number; count: number }
 
 export const monitorApi = {
+  // Read the summary.
   getSummary: async (window: MonitorWindow, signal?: AbortSignal): Promise<MonitorSummary> =>
     (await api.get('/observability/monitor/summary', { params: { window }, signal })).data.data,
 
+  // Read the timeseries.
   getTimeseries: async (window: MonitorWindow, signal?: AbortSignal): Promise<MonitorTimeseries> =>
     (await api.get('/observability/monitor/timeseries', { params: { window }, signal })).data.data,
 
@@ -110,19 +112,24 @@ export const monitorApi = {
     return { rows: res.data, nextBefore: res.meta?.nextBefore ?? null };
   },
 
+  // Read the failures.
   getFailures: async (window: MonitorWindow, signal?: AbortSignal): Promise<FailureGroup[]> =>
     (await api.get('/observability/monitor/failures', { params: { window }, signal })).data.data,
 
+  // Read the lectures.
   getLectures: async (window: MonitorWindow, signal?: AbortSignal): Promise<LectureStats[]> =>
     (await api.get('/observability/monitor/lectures', { params: { window }, signal })).data.data.lectures,
 
+  // Read the stages.
   getStages: async (window: MonitorWindow, signal?: AbortSignal): Promise<StageStats[]> =>
     (await api.get('/observability/monitor/stages', { params: { window }, signal })).data.data.stages,
 
   // /health/ready answers 503 with a full JSON body when something required
   // is down — that is the data we want, not an error, so accept it.
   getReadiness: async (signal?: AbortSignal): Promise<ReadinessResult> =>
-    (await api.get('/health/ready', { signal, validateStatus: (s) => s === 200 || s === 503 })).data,
+    (await api.get('/health/ready', { signal,
+      // Validate the status.
+      validateStatus: (s) => s === 200 || s === 503 })).data,
 
   // getReadiness is the live check; this is the record of what it has been
   // returning, written by the maintenance scheduler every few minutes.
@@ -130,5 +137,6 @@ export const monitorApi = {
     (await api.get('/observability/monitor/health-history', { params: { hours }, signal })).data.data,
 };
 
+// Check whether the value matches the canceled condition.
 export const isCanceled = (err: unknown): boolean =>
   (err as { code?: string })?.code === 'ERR_CANCELED';

@@ -14,6 +14,7 @@ const IMAGE_CONCURRENCY = 3;
 const MODEL = process.env.DOCUMENT_VISION_MODEL || 'gpt-4.1-mini';
 const ENABLED = process.env.DOCUMENT_VISION_ENABLED !== 'false';
 
+// Render the visual pages.
 async function renderVisualPages(buffer: Buffer, extension: string, canonicalPdfPath: string): Promise<{ pages: VisualPage[]; skipped: string[] }> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.env.DOCUMENT_EXTRACT_PYTHON || 'python3',
@@ -23,6 +24,7 @@ async function renderVisualPages(buffer: Buffer, extension: string, canonicalPdf
     let output = '';
     let bytes = 0;
     let settled = false;
+    // Resolve or reject the pending operation.
     const settle = (err?: Error, result?: { pages: VisualPage[]; skipped: string[] }) => {
       if (settled) return;
       settled = true;
@@ -71,6 +73,7 @@ export type VisualReviewPage = { locator: string; confidence: number; reason: st
 type VisionDescription = { relevant: boolean; description: string; confidence: number; visualEvidence: VisualEvidence[]; topic?: string; nodes?: string[]; connections?: string[]; uncertainty?: string[]; structureWarnings?: string[] };
 
 const VISUAL_KINDS = new Set(['chart', 'graph', 'diagram', 'flowchart', 'table', 'screenshot', 'photo', 'illustration', 'infographic', 'map', 'plot', 'other']);
+// Build the clean visual evidence value.
 const cleanVisualEvidence = (values: unknown, issues: string[]): VisualEvidence[] => {
   if (!Array.isArray(values) || values.length > 12) {
     issues.push('visualEvidence');
@@ -96,6 +99,7 @@ const cleanVisualEvidence = (values: unknown, issues: string[]): VisualEvidence[
   return cleaned;
 };
 
+// Build the clean facts value.
 const cleanFacts = (values: unknown, field: string, issues: string[]): string[] | undefined => {
   if (values === undefined || values === null) return undefined;
   if (!Array.isArray(values) || values.length > 60 ||
@@ -108,6 +112,7 @@ const cleanFacts = (values: unknown, field: string, issues: string[]): string[] 
   return values.map((v: string) => v.trim()).filter(Boolean);
 };
 
+// Format the visual description.
 export function formatVisualDescription(result: VisionDescription): string {
   return [
     result.topic ? 'Visual topic: ' + result.topic : '',
@@ -125,7 +130,9 @@ export function formatVisualDescription(result: VisionDescription): string {
 // nothing new and should default to excluded.
 const NATIVE_DUPLICATE_THRESHOLD = 0.75;
 const _COVERAGE_STOP = new Set(('the a an and or of to in on for with is are was were be been it its as at by from into this that these those page pages contains contain table tables titled listing list include includes including column columns task tasks time slot slots paired specific range ranges also textual instruction instructions heading headings visual visuals element elements than not no more each their some two other corresponding daily').split(' '));
+// Build the native text coverage value.
 function nativeTextCoverage(description: string, sourceText: string): number {
+  // Return the tokens.
   const tokens = (value: string): Set<string> => {
     const out = new Set<string>();
     for (const word of value.toLowerCase().match(/[a-z0-9]+/g) ?? []) {
@@ -141,6 +148,7 @@ function nativeTextCoverage(description: string, sourceText: string): number {
   return common / described.size;
 }
 
+// Merge the vision into units.
 export function mergeVisionIntoUnits(units: VisionUnit[], descriptions: Map<string, string>): VisionUnit[] {
   const matched = new Set<string>();
   const merged = units.map(unit => {
@@ -159,6 +167,7 @@ export function mergeVisionIntoUnits(units: VisionUnit[], descriptions: Map<stri
   return merged;
 }
 
+// Read the configured describe visual.
 export async function describeVisual(page: VisualPage, nearbyText: string): Promise<VisionDescription> {
   const key = env.LLM.OPENAI.API_KEY;
   if (!key) throw new AppError('Visual document ingestion requires OPENAI_API_KEY.', 503);
@@ -238,6 +247,7 @@ export function visualTimeConflict(description: string, sourceText: string): boo
   return false;
 }
 
+// Enrich the document with vision.
 export async function enrichDocumentWithVision(
   buffer: Buffer, extension: string, units: VisionUnit[]
 ): Promise<{ units: VisionUnit[]; warnings: string[]; visualReviewPages: VisualReviewPage[] }> {
@@ -252,6 +262,7 @@ export async function enrichDocumentWithVision(
   }
 }
 
+// Enrich the document with vision in job.
 async function enrichDocumentWithVisionInJob(
   buffer: Buffer, extension: string, units: VisionUnit[], canonicalPdfPath: string
 ): Promise<{ units: VisionUnit[]; warnings: string[]; visualReviewPages: VisualReviewPage[] }> {
@@ -262,6 +273,7 @@ async function enrichDocumentWithVisionInJob(
   const explanations = new Map<string, string>();
   const warnings: string[] = [];
   const visualReviewPages: VisualReviewPage[] = [];
+  // Add the current page to the document review.
   const addReviewPage = (page: VisualPage, confidence: number, reason: string, candidateDescription: string, candidateIncluded: boolean) => {
     if (visualReviewPages.some(item => item.locator === page.locator)) return;
     visualReviewPages.push({ locator: page.locator, confidence, reason, image: page.image,

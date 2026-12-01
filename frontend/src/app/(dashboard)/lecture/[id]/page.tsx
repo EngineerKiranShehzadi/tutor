@@ -27,11 +27,13 @@ import { useRouter }       from 'next/navigation';
  * the two are compared and only the words decide.
  */
 const wordsOnly = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
+// Build the same as title value.
 const sameAsTitle = (description: string, title: string) =>
   wordsOnly(description) === wordsOnly(title);
 
 interface Props { params: { id: string } }
 
+// Render the lecture page.
 export default function LecturePage({ params }: Props) {
   const router    = useRouter();
   const lectureId = parseInt(params.id, 10);
@@ -93,6 +95,7 @@ export default function LecturePage({ params }: Props) {
         speech.speak(answer);
         return true;
       },
+      // Handle the answer error event.
       onAnswerError: () => { speech.stop(); setAvatarError(true); },
     }
   );
@@ -151,6 +154,7 @@ export default function LecturePage({ params }: Props) {
     hasError:          avatarError,
   });
 
+  // Toggle the avatar.
   const toggleAvatar = (visible: boolean) => {
     setAvatarVisible(visible);
     if (!visible) speech.stop();

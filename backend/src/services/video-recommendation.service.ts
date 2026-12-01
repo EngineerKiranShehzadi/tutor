@@ -68,13 +68,17 @@ const LANGUAGES = [
 ] as const;
 
 type Language = typeof LANGUAGES[number];
+// Check whether the input matches the language mention pattern.
 const languageMention = (text: string, language: Language): boolean =>
   new RegExp(`(?:^|[^\\p{L}])(?:${language[2]})(?=$|[^\\p{L}])`, 'iu').test(text);
+// Check whether the input matches the language is topic pattern.
 const languageIsTopic = (text: string, language: Language): boolean =>
   new RegExp(`\\b(?:about|on|of|learn(?:ing)?)\\s+(?:the\\s+)?(?:${language[2]})(?=$|[^\\p{L}])`, 'iu').test(text);
+// Check whether the input matches the language negated pattern.
 const languageNegated = (text: string, language: Language): boolean =>
   new RegExp(`\\b(?:not|except|without|no)\\s+(?:in\\s+)?(?:${language[2]})(?=$|[^\\p{L}])|(?:${language[2]})\\s+(?:nahi|nahin|nhi)\\b`, 'iu').test(text);
 
+// Check whether the input matches the requested language pattern.
 function requestedLanguage(question: string): Language | undefined {
   // The language of the message itself is never the desired video language.
   // Match an explicit modifier, not a topic like "videos about Hindi grammar".
@@ -122,6 +126,7 @@ history or infer it from the student's writing language. "Videos about Hindi
 grammar" specifies a topic, not a video language. "Hindi videos about grammar"
 does specify the video language. Return only the required JSON.`;
 
+// Resolve the intent.
 async function resolveIntent(question: string, history: ConversationTurn[]): Promise<unknown> {
   const provider = resolveLlmProvider(env.LLM.QUERY_ROUTER.PROVIDER);
   const model = env.LLM.QUERY_ROUTER.MODEL;
@@ -141,6 +146,7 @@ async function resolveIntent(question: string, history: ConversationTurn[]): Pro
   return JSON.parse(result.raw);
 }
 
+// Build the valid intent value.
 function validIntent(value: unknown): value is RequestIntent {
   if (!value || typeof value !== 'object') return false;
   const data = value as Record<string, unknown>;
@@ -148,6 +154,7 @@ function validIntent(value: unknown): value is RequestIntent {
     && typeof data.languageCode === 'string' && typeof data.languageName === 'string';
 }
 
+// Build the clean topic value.
 const cleanTopic = (value: string): string => value.normalize('NFKC')
   .replace(/https?:\/\/\S+|\bwww\.\S+/gi, '')
   .replace(/\[(?:email|phone|address|name|redacted)[^\]]*\]/gi, '')
@@ -195,6 +202,7 @@ const label = (value: string): string => value.replace(/&amp;/g, '&').replace(/&
   .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
   .replace(/[\[\]`*\\<>\r\n]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180);
 
+// Read the video recommendations.
 export async function getVideoRecommendations(
   question: string,
   history: ConversationTurn[] = [],

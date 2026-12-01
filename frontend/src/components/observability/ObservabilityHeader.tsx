@@ -21,6 +21,7 @@ interface ObservabilityHeaderProps {
   lastRefreshedAt?: Date | null;
 }
 
+// Render the observability header.
 export function ObservabilityHeader({ title, subtitle, onRefresh, refreshing, autoRefresh, onAutoRefreshChange, lastRefreshedAt }: ObservabilityHeaderProps) {
   const [status, setStatus] = useState<ObservabilityStatus | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);

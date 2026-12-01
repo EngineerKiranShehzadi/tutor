@@ -37,6 +37,7 @@ export interface AskViaGraphResult {
   state: AgenticStateType;
 }
 
+// Ask the lecture agent via graph.
 export async function askLectureAgentViaGraph(input: AskViaGraphInput): Promise<AskViaGraphResult> {
   const deps = buildProductionDeps(input.context);
   const graph = buildAgenticGraph({ deps });

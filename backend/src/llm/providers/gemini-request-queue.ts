@@ -1,5 +1,6 @@
 import { checkAborted } from '../../utils/abortable';
 export class GeminiQueueError extends Error {
+  // Initialize this gemini queue error.
   constructor(readonly code: 'QUEUE_FULL' | 'QUEUE_TIMEOUT') {
     super(code === 'QUEUE_FULL' ? 'Gemini quiz queue is busy. Please retry shortly.' : 'Gemini quiz queue wait limit reached. Please retry shortly.');
   }
@@ -12,8 +13,10 @@ export class GeminiRequestQueue {
   private starts: number[] = [];
   private pending: Pending[] = [];
   private wake?: ReturnType<typeof setTimeout>;
+  // Initialize this gemini request queue.
   constructor(private readonly limit: () => number, private readonly windowMs = 60_000,
     private readonly now: () => number = () => Date.now()) {}
+  // Wait for a free provider request slot.
   acquire(signal?: AbortSignal, maxWaitMs = 65_000): Promise<number> {
     checkAborted(signal);
     const limit = this.limit();
@@ -21,6 +24,7 @@ export class GeminiRequestQueue {
     if (this.pending.length >= limit * 3) return Promise.reject(new GeminiQueueError('QUEUE_FULL'));
     return new Promise((resolve, reject) => {
       const entry: Pending = { enqueuedAt: this.now(), expiresAt: this.now() + maxWaitMs, signal, resolve, reject,
+        // Cancel the current operation.
         cancel: () => this.remove(entry, signal?.reason ?? new Error('Operation cancelled')) };
       this.pending.push(entry);
       signal?.addEventListener('abort', entry.cancel, { once: true });
@@ -28,12 +32,15 @@ export class GeminiRequestQueue {
       this.drain();
     });
   }
+  // Remove unwanted characters and spaces from the value.
   private clean(entry: Pending): void { clearTimeout(entry.timer); entry.signal?.removeEventListener('abort', entry.cancel); }
+  // Remove the gemini request queue data.
   private remove(entry: Pending, error: unknown): void {
     const i = this.pending.indexOf(entry);
     if (i < 0) return;
     this.pending.splice(i, 1); this.clean(entry); entry.reject(error); this.drain();
   }
+  // Start queued requests when slots are available.
   private drain(): void {
     clearTimeout(this.wake); this.wake = undefined;
     const now = this.now();

@@ -18,6 +18,7 @@ import { env } from '../config/env';
  */
 const localDay = (col: string, tzParam: string) => `((${col})::timestamptz AT TIME ZONE ${tzParam})::date`;
 
+// Read the analytics summary.
 export const getAnalyticsSummary = async () => {
   const [students, lectures, questions, readyAgents] = await Promise.all([
     query<{ count: string }>(`SELECT COUNT(*) FROM users WHERE role = 'STUDENT'`),
@@ -52,6 +53,7 @@ export const getAnalyticsSummary = async () => {
   return summary;
 };
 
+// Read the questions per lecture.
 export const getQuestionsPerLecture = async () => {
   logger.info('[ANALYTICS] getQuestionsPerLecture: fetching question counts per lecture');
   const { rows } = await query<{ lecture_id: number; title: string; count: string }>(
@@ -77,6 +79,7 @@ export const RECENT_QUESTIONS_PAGE_MAX = 200;
 
 export interface RecentQuestionsFilter { limit?: number | null; offset?: number | null; search?: string | null; lectureId?: number | null; courseId?: number | null }
 
+// Read the recent questions page.
 export const getRecentQuestionsPage = async (f: RecentQuestionsFilter) => {
   const limit = clampInt(f.limit, 20, 1, RECENT_QUESTIONS_PAGE_MAX);
   const offset = clampInt(f.offset, 0, 0, Number.MAX_SAFE_INTEGER);
@@ -168,9 +171,11 @@ export const getRecentQuestionsPage = async (f: RecentQuestionsFilter) => {
   };
 };
 
+// Read the recent questions.
 export const getRecentQuestions = async (limit?: number | null) =>
   (await getRecentQuestionsPage({ limit: clampInt(limit, 10, 1, RECENT_QUESTIONS_MAX), offset: 0 })).items;
 
+// Read the lecture status list.
 export const getLectureStatusList = async () => {
   logger.info('[ANALYTICS] getLectureStatusList: fetching all lecture statuses');
   const { rows } = await query<{ id: number; title: string; status: string }>(
@@ -231,6 +236,7 @@ export const getLectureChunks = async (
   };
 };
 
+// Read the lecture agent details.
 export const getLectureAgentDetails = async () => {
   logger.info('[ANALYTICS] getLectureAgentDetails: fetching all agents with chunk counts');
   const { rows } = await query<{
@@ -447,6 +453,7 @@ const REASON_MISSING_MATERIAL = 'ALL_CANDIDATES_BELOW_RERANK_FLOOR';
 const REASON_OFF_TOPIC        = 'NO_VECTOR_CANDIDATES';
 const REASONS_NO_MATERIAL     = ['EMPTY_LECTURE', 'NO_ACTIVE_VERSION'];
 
+// Read the content gaps.
 export const getContentGaps = async (opts: { days?: number; courseId?: number } = {}) => {
   const windowDays = CONTENT_GAPS_WINDOWS.includes(Number(opts.days))
     ? Number(opts.days)
@@ -678,12 +685,14 @@ export const getMyStats = async (studentId: string) => {
   // version did the latter, which produced UTC days and put anything asked
   // between midnight and 05:00 Pakistan time on the wrong day.
   const todayStr = todayRes.rows[0]?.today ?? new Date().toISOString().slice(0, 10);
+  // Move the date by the given number of days.
   const shiftDay = (isoDate: string, days: number) => {
     // Noon UTC, so adding whole days can never cross a boundary by accident.
     const d = new Date(`${isoDate}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() + days);
     return d;
   };
+  // Format the date as a day key.
   const dayKey = (d: Date) => d.toISOString().slice(0, 10);
 
   // Streak = consecutive days up to and including today on which something was

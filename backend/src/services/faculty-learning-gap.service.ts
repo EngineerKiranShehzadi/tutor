@@ -1,18 +1,24 @@
 import { query } from '../config/database';
 import { AppError } from '../middleware/errorHandler';
-import { classifyFacultyGap,facultyGapAction,MIN_ASSESSED_STUDENTS } from './faculty-learning-gap-policy';
-
+import { classifyFacultyGap, facultyGapAction, MIN_ASSESSED_STUDENTS } from './faculty-learning-gap-policy';
 interface Row {
-  id:string;code:string;description:string;
-  mapped_questions:number;lecture_ids:number[]|null;
-  assessed_students:number;eligible_students:number;revision_students:number;
-  answered:number;correct:number;
+  id: string;
+  code: string;
+  description: string;
+  mapped_questions: number;
+  lecture_ids: number[] | null;
+  assessed_students: number;
+  eligible_students: number;
+  revision_students: number;
+  answered: number;
+  correct: number;
 }
 // Query aggregated evidence inside PostgreSQL, never send students' identities.
 // Cross-student signals exist only for approved question-CLO mappings and completed quizzes.
-export async function facultyLearningGaps(courseId:number){
- if(!Number.isSafeInteger(courseId)||courseId<1)throw new AppError('Invalid course',400);
- const {rows}=await query<Row>(`
+export async function facultyLearningGaps(courseId: number) {
+  if (!Number.isSafeInteger(courseId) || courseId < 1) throw new AppError('Invalid course', 400);
+  const { rows } = await query<Row>(
+    `
  WITH question_map AS (
    SELECT m.outcome_id, COUNT(*)::int AS mapped_questions
    FROM practice_question_outcomes m
@@ -54,25 +60,34 @@ export async function facultyLearningGaps(courseId:number){
  LEFT JOIN cohort c ON c.outcome_id=o.id
  WHERE o.course_id=$1
  ORDER BY o.code
- `,[courseId]);
- return rows.map(r=>{
-  const mappedQuestions=Number(r.mapped_questions);
-  const assessedStudents=Number(r.assessed_students);
-  const eligibleStudents=Number(r.eligible_students);
-  const revisionStudents=Number(r.revision_students);
-  const lectureIds=(r.lecture_ids||[]).map(Number);
-  const status=classifyFacultyGap(mappedQuestions,eligibleStudents,revisionStudents);
-  const sufficient=eligibleStudents>=MIN_ASSESSED_STUDENTS&&mappedQuestions>0;
-  return {
-   outcomeId:Number(r.id),code:r.code,description:r.description,mappedQuestions,
-   // Show counts only for a sufficiently sized cohort; no individual records or identities.
-   assessedStudents:sufficient?assessedStudents:null,
-   eligibleStudents:sufficient?eligibleStudents:null,
-   revisionStudents:sufficient?revisionStudents:null,
-   answerAccuracyPercent:sufficient && Number(r.answered)>0
-     ?Math.round(Number(r.correct)*100/Number(r.answered)):null,
-   revisionPercent:sufficient?Math.round(revisionStudents*100/eligibleStudents):null,
-   lectureIds,status,recommendation:facultyGapAction(status,lectureIds.length>0)
-  };
- });
+ `,
+    [courseId],
+  );
+  return rows.map((r) => {
+    const mappedQuestions = Number(r.mapped_questions);
+    const assessedStudents = Number(r.assessed_students);
+    const eligibleStudents = Number(r.eligible_students);
+    const revisionStudents = Number(r.revision_students);
+    const lectureIds = (r.lecture_ids || []).map(Number);
+    const status = classifyFacultyGap(mappedQuestions, eligibleStudents, revisionStudents);
+    const sufficient = eligibleStudents >= MIN_ASSESSED_STUDENTS && mappedQuestions > 0;
+    return {
+      outcomeId: Number(r.id),
+      code: r.code,
+      description: r.description,
+      mappedQuestions,
+      // Show counts only for a sufficiently sized cohort; no individual records or identities.
+      assessedStudents: sufficient ? assessedStudents : null,
+      eligibleStudents: sufficient ? eligibleStudents : null,
+      revisionStudents: sufficient ? revisionStudents : null,
+      answerAccuracyPercent:
+        sufficient && Number(r.answered) > 0
+          ? Math.round((Number(r.correct) * 100) / Number(r.answered))
+          : null,
+      revisionPercent: sufficient ? Math.round((revisionStudents * 100) / eligibleStudents) : null,
+      lectureIds,
+      status,
+      recommendation: facultyGapAction(status, lectureIds.length > 0),
+    };
+  });
 }

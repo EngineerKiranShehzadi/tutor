@@ -50,6 +50,7 @@ import { learningOutcomeTypeDefs } from '../graphql/learning-outcome.schema';
 import { facultyLearningGapTypeDefs } from '../graphql/faculty-learning-gap.schema';
 import { revisionPlanTypeDefs } from '../graphql/revision-plan.schema';
 import { ragBenchmarkTypeDefs } from '../graphql/rag-benchmark.schema';
+import { goldenCaseTypeDefs } from '../graphql/golden-case.schema';
 import { learningEffectivenessTypeDefs } from '../graphql/learning-effectiveness.schema';
 import { misconceptionTypeDefs } from '../graphql/misconception.schema';
 import datasetRoutes from '../routes/dataset.routes';
@@ -457,7 +458,7 @@ const run = async () => {
   {
     const completeTypeDefs = [typeDefs, practiceQuizRetakeTypeDefs, learningOutcomeTypeDefs,
       misconceptionTypeDefs, facultyLearningGapTypeDefs, revisionPlanTypeDefs,
-      ragBenchmarkTypeDefs, learningEffectivenessTypeDefs];
+      ragBenchmarkTypeDefs, goldenCaseTypeDefs, learningEffectivenessTypeDefs];
     const schema = makeExecutableSchema({ typeDefs: completeTypeDefs });
     const rule = queryLimitsRule({ maxDepth: env.GRAPHQL.MAX_DEPTH, maxFields: env.GRAPHQL.MAX_FIELDS });
     const errs = (q: string) => validate(schema, parse(q), [...specifiedRules, rule]).map(e => e.message);

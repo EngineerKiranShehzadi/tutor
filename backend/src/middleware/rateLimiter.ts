@@ -27,7 +27,9 @@ export const bearerUserId = (req: Request, res: Response): string | null => {
 export const globalLimiter = rateLimit({
   windowMs: env.RATE_LIMIT.WINDOW_MS,
   max:      env.RATE_LIMIT.MAX,
+  // Decide whether this request bypasses the rate limit.
   skip:     (req, res) => bearerUserId(req, res) !== null,
+  // Handle the rate limiter request.
   handler:  (req, res) => {
     logger.warn(`[RATE LIMIT] 429 global limit hit — IP=${req.ip ?? 'unknown'} path=${req.path}`);
     sendError(res, 'Too many requests, please try again later.', 429);
@@ -41,8 +43,11 @@ export const globalLimiter = rateLimit({
 export const userLimiter = rateLimit({
   windowMs:     env.RATE_LIMIT.WINDOW_MS,
   max:          env.RATE_LIMIT.USER_MAX,
+  // Choose the key used by the rate limiter.
   keyGenerator: (req, res) => `u:${bearerUserId(req, res)}`,
+  // Decide whether this request bypasses the rate limit.
   skip:         (req, res) => bearerUserId(req, res) === null,
+  // Handle the rate limiter request.
   handler:      (req, res) => {
     logger.warn(`[RATE LIMIT] 429 user limit hit — path=${req.path}`);
     sendError(res, 'Too many requests, please try again later.', 429);
@@ -54,6 +59,7 @@ export const userLimiter = rateLimit({
 export const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max:      env.RATE_LIMIT.AUTH_MAX,
+  // Handle the rate limiter request.
   handler:  (req, res) => {
     logger.warn(`[RATE LIMIT] 429 auth limit hit — IP=${req.ip ?? 'unknown'} path=${req.path}`);
     sendError(res, 'Too many auth attempts. Please wait 15 minutes.', 429);

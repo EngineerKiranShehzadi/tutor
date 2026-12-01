@@ -56,12 +56,14 @@ function drainEvents(buffer: string): { events: ParsedEvent[]; rest: string } {
   return { events, rest };
 }
 
+// Read the configured stream ask.
 export async function streamAsk(
   params: AskStreamParams,
   handlers: AskStreamHandlers,
   signal: AbortSignal
 ): Promise<AskStreamResult> {
   const apiBase = process.env.NEXT_PUBLIC_API_URL ?? '';
+  // Send the prepared payload to the receiver.
   const send = (token: string | null) => fetch(`${apiBase}/chat/ask-stream`, {
     method: 'POST',
     headers: {

@@ -17,15 +17,18 @@ const SIGNAL_GROUPS: Record<string, RegExp[]> = {
   TEMPLATE_INJECTION: TEMPLATE_INJECTION_PATTERNS,
 };
 
+// Find which signal categories match the input.
 function matchedSignalCategories(text: string): string[] {
   return Object.entries(SIGNAL_GROUPS)
     .filter(([, patterns]) => patterns.some(re => re.test(text)))
     .map(([category]) => category);
 }
 
+// Check for educational framing.
 const hasEducationalFraming = (text: string): boolean =>
   EDUCATIONAL_FRAMING_PATTERNS.some(re => re.test(text));
 
+// Check for direct execution imperative.
 const hasDirectExecutionImperative = (text: string): boolean =>
   DIRECT_EXECUTION_IMPERATIVE_PATTERNS.some(re => re.test(text));
 

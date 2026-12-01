@@ -198,6 +198,7 @@ export async function buildChunkPiecesReport(row: RawRow): Promise<{ pieces: Chu
   return { pieces, splitInto };
 }
 
+// Return the normalise key.
 function normaliseKey(k: string): string {
   return k.toLowerCase().replace(/\s+/g, '_').trim();
 }
@@ -294,9 +295,11 @@ export function toFileRows(rows: RawRow[]): FileRow[] {
   return toFileRowsReport(rows).rows;
 }
 
+// Convert the value to file rows report.
 export function toFileRowsReport(rows: RawRow[]): { rows: FileRow[]; skipped: SkippedRow[] } {
   const out: FileRow[] = [];
   const skipped: SkippedRow[] = [];
+  // Remove unwanted characters and spaces from the value.
   const clean = (v: unknown): string | null => String(v ?? '').trim() || null;
   rows.forEach((row, i) => {
     const sheetRow = (row as { [SHEET_ROW]?: number })[SHEET_ROW] ?? i + 2;

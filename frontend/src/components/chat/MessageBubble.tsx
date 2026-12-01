@@ -44,6 +44,7 @@ function Action({ icon, label, onClick, active = false }: {
   );
 }
 
+// Render the message bubble.
 export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Props) => {
   const isUser   = message.role === 'user';
   const time     = message.timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -55,6 +56,7 @@ export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Prop
   });
   const [copied, setCopied] = useState(false);
 
+  // Copy the answer.
   const copyAnswer = async () => {
     try {
       await navigator.clipboard.writeText(message.content);

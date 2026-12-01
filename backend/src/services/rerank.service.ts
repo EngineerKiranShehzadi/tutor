@@ -10,6 +10,7 @@ const provider = resolveRerankProvider(env.RETRIEVAL.RERANK_PROVIDER);
 // scores here. The raw candidate pool no longer has a cosine admission gate.
 export const RERANKER_MODEL_VERSION = provider.modelVersion;
 
+// Rerank the chunks.
 export const rerankChunks = async (
   question: string,
   candidates: QnaChunk[],
@@ -57,6 +58,7 @@ export const rerankChunks = async (
 
 export const DEFAULT_MIN_RERANK_SCORE = env.RETRIEVAL.RERANK_MIN_SCORE;
 
+// Normalize the answer.
 export function normalizeAnswer(answer: string): string {
   return answer.trim().toLowerCase().replace(/\s+/g, ' ');
 }
@@ -79,6 +81,7 @@ export const dedupeAndSelect = (
   const selected: QnaChunk[] = [];
   const dedupedAway: DedupeResult['dedupedAway'] = [];
   const seenAnswers = new Map<string, number>();
+  // Build the valid score value.
   const validScore = (c: QnaChunk): boolean =>
     typeof c.rerankScore === 'number' && Number.isFinite(c.rerankScore);
   const invalidScoreCount = rankedChunks.filter(c => !validScore(c)).length;

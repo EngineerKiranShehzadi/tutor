@@ -35,6 +35,7 @@ export function toJsonSchema(schema: LlmSchema, opts: { strict?: boolean } = {})
   return out;
 }
 
+// Allow the schema field to contain null.
 const nullable = (prop: JsonSchema): JsonSchema => ({
   ...prop,
   type: [prop.type as string, 'null'],

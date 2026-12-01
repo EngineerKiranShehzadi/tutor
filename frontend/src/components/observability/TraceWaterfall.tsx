@@ -16,6 +16,7 @@ const KIND_COLOR: Record<string, string> = {
   EVALUATOR: '#6b8fb0', PROMPT: '#b9bcc2',
 };
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
 interface RowProps {
@@ -28,6 +29,7 @@ interface RowProps {
   criticalPathIds: Set<string>;
 }
 
+// Render the waterfall row.
 function WaterfallRow({ node, rootStartMs, totalDurationMs, selectedSpanId, onSelect, onFilterKind, criticalPathIds }: RowProps) {
   const [collapsed, setCollapsed] = useState(false);
   const offsetMs = Math.max(0, new Date(node.startTime).getTime() - rootStartMs);
@@ -97,6 +99,7 @@ interface TraceWaterfallProps {
   criticalPath: CriticalPathItem[];
 }
 
+// Render the trace waterfall.
 export function TraceWaterfall({ tree, rootStartTime, totalDurationMs, selectedSpanId, onSelect, onFilterKind, criticalPath }: TraceWaterfallProps) {
   const rootStartMs = new Date(rootStartTime).getTime();
   const criticalPathIds = new Set(criticalPath.map(c => c.spanId));
@@ -106,6 +109,7 @@ export function TraceWaterfall({ tree, rootStartTime, totalDurationMs, selectedS
   // spans still advertised RETRIEVER, RERANKER, EMBEDDING and AGENT, naming
   // four colours that appear nowhere on the chart.
   const kindsPresent: string[] = [];
+  // Visit the child nodes to collect the matching values.
   const walk = (nodes: SpanTreeNode[]) => nodes.forEach(n => {
     if (!kindsPresent.includes(n.kind)) kindsPresent.push(n.kind);
     walk(n.children);

@@ -27,6 +27,7 @@ interface VideoAvatarProps {
 const CLIP_URL  = '/avatar/teacher-speaking.mp4';
 const STILL_URL = '/avatar/teacher-still.jpg';
 
+// Render the video avatar.
 export default function VideoAvatar({ state, className = '' }: VideoAvatarProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
 

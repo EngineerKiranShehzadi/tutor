@@ -27,10 +27,18 @@ const FIELD =
   'focus:border-[var(--accent)]';
 
 const RULES = [
-  { label: 'At least 8 characters',          test: (p: string) => p.length >= 8          },
-  { label: 'At least one uppercase letter',  test: (p: string) => /[A-Z]/.test(p)        },
-  { label: 'At least one number',            test: (p: string) => /[0-9]/.test(p)        },
-  { label: 'At least one special character', test: (p: string) => /[^A-Za-z0-9]/.test(p) },
+  { label: 'At least 8 characters',
+    // Test the profile data.
+    test: (p: string) => p.length >= 8          },
+  { label: 'At least one uppercase letter',
+    // Check whether the input matches the test pattern.
+    test: (p: string) => /[A-Z]/.test(p)        },
+  { label: 'At least one number',
+    // Check whether the input matches the test pattern.
+    test: (p: string) => /[0-9]/.test(p)        },
+  { label: 'At least one special character',
+    // Check whether the input matches the test pattern.
+    test: (p: string) => /[^A-Za-z0-9]/.test(p) },
 ];
 
 // Weak and fair stay red and amber because they are warnings and must not be
@@ -43,6 +51,7 @@ function strengthLabel(score: number): { label: string; bar: string; text: strin
   return             { label: 'Strong', bar: 'bg-[var(--accent)]',     text: 'text-[var(--accent)]' };
 }
 
+// Render the field.
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -53,6 +62,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+// Render the card.
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="bg-white border border-[var(--border)] rounded-card">
@@ -64,6 +74,7 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
+// Render the profile page.
 export default function ProfilePage() {
   const { user, setUser } = useAuth();
   const isGoogleUser = !!user?.google_id;
@@ -89,6 +100,7 @@ export default function ProfilePage() {
   const strength       = strengthLabel(passScore);
   const passwordsMatch = confirmPassword === newPassword;
 
+  // Handle the avatar change.
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -102,6 +114,7 @@ export default function ProfilePage() {
     reader.readAsDataURL(file);
   };
 
+  // Handle the save.
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSuccessMsg(''); setErrorMsg('');

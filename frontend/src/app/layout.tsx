@@ -20,6 +20,7 @@ export const metadata: Metadata = {
   description: 'Learn smarter. Ask questions about any lecture via text or voice and get instant AI answers scoped to that lecture only.',
 };
 
+// Render the root layout.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={sans.variable}>

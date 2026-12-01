@@ -23,10 +23,12 @@ interface VoyageRerankResponse {
   data?: { index?: number; relevance_score?: number }[];
 }
 
+// Create the voyage rerank provider.
 export function createVoyageRerankProvider(config: VoyageRerankConfig): RerankProvider {
   const { apiKey, model } = config;
   const maxRetries = config.retry?.maxRetries ?? 3;
 
+  // Check that the provider has the settings it needs.
   const assertConfigured = (): void => {
     if (!apiKey) throw new AppError('RERANK_PROVIDER=voyage requires VOYAGE_API_KEY to be set in your .env.', 500);
   };
@@ -43,6 +45,7 @@ export function createVoyageRerankProvider(config: VoyageRerankConfig): RerankPr
       await probeVoyage(apiKey);
     },
 
+    // Reorder the candidates by relevance to the query.
     async rerank(query: string, candidates: RerankCandidate[]): Promise<RerankScore[]> {
       assertConfigured();
       if (candidates.length > MAX_DOCUMENTS) {

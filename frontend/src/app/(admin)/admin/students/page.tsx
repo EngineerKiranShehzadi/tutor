@@ -122,8 +122,10 @@ export default function AdminStudents() {
     }
   };
 
+  // Start the delete.
   const startDelete = (id: string) => { setDeleteId(id); setPageError(''); setNotice(''); };
 
+  // Load the confirm delete result.
   const confirmDelete = async (student: Student) => {
     try {
       await deleteUser({ variables: { id: student.id } });

@@ -1,5 +1,6 @@
 // Descriptive indicators only: not an IRT model, psychometric estimate or official grade.
 export type OutcomeStatus = 'NOT_ASSESSED'|'INSUFFICIENT_EVIDENCE'|'STRONG'|'DEVELOPING'|'NEEDS_REVISION';
+// Evaluate the outcome status.
 export function evaluateOutcomeStatus(attempted:number,correct:number):OutcomeStatus {
   if(!Number.isSafeInteger(attempted)||!Number.isSafeInteger(correct)||attempted<0||correct<0||correct>attempted)
     throw new Error('Invalid outcome evidence counts');

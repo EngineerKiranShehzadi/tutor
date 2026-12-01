@@ -13,6 +13,7 @@ import {
 import { AppError } from '../../middleware/errorHandler';
 import { logger } from '../../utils/logger';
 
+// Require the current account to have the admin role.
 function requireAdmin(ctx: GraphQLContext) {
   const user = (ctx.req as import('../../types').AuthenticatedRequest).user;
   if (!user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHENTICATED', status: 401 } });
@@ -23,12 +24,14 @@ function requireAdmin(ctx: GraphQLContext) {
   return user;
 }
 
+// Resolve the request for require auth.
 function requireAuth(ctx: GraphQLContext) {
   const user = (ctx.req as import('../../types').AuthenticatedRequest).user;
   if (!user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHENTICATED', status: 401 } });
   return user;
 }
 
+// Convert the value to the GraphQL response format.
 function toGql(lecture: import('../../types').Lecture) {
   return {
     id: String(lecture.id),
@@ -47,6 +50,7 @@ function toGql(lecture: import('../../types').Lecture) {
   };
 }
 
+// Run the operation and translate errors for the caller.
 function wrap(fn: () => Promise<unknown>) {
   return fn().catch((err: unknown) => {
     if (err instanceof AppError) {
@@ -69,12 +73,14 @@ export const lectureResolvers = {
         return list.map(toGql);
       }),
 
+    // Resolve the request for lecture question count.
     lectureQuestionCount: (_: unknown, { id }: { id: string }, ctx: GraphQLContext) =>
       wrap(async () => {
         requireAdmin(ctx);
         return lectureQuestionCount(Number(id));
       }),
 
+    // Resolve the request for lecture.
     lecture: (_: unknown, { id }: { id: string }, ctx: GraphQLContext) =>
       wrap(async () => {
         const user = requireAuth(ctx);
@@ -85,6 +91,7 @@ export const lectureResolvers = {
   },
 
   Mutation: {
+    // Create the lecture.
     createLecture: (
       _: unknown,
       { input }: { input: { title: string; description?: string; youtubeUrl: string; agentName: string; agentInstructions: string; courseId?: number } },
@@ -98,6 +105,7 @@ export const lectureResolvers = {
         return toGql(l);
       }),
 
+    // Update the lecture.
     updateLecture: (
       _: unknown,
       { id, input }: { id: string; input: { title?: string; description?: string; youtubeUrl?: string; courseId?: number } },
@@ -111,6 +119,7 @@ export const lectureResolvers = {
         return toGql(l);
       }),
 
+    // Archive the lecture.
     archiveLecture: (_: unknown, { id }: { id: string }, ctx: GraphQLContext) =>
       wrap(async () => {
         const admin = requireAdmin(ctx);
@@ -118,6 +127,7 @@ export const lectureResolvers = {
         return toGql(await archiveLecture(Number(id)));
       }),
 
+    // Restore the lecture.
     restoreLecture: (_: unknown, { id }: { id: string }, ctx: GraphQLContext) =>
       wrap(async () => {
         const admin = requireAdmin(ctx);
@@ -125,6 +135,7 @@ export const lectureResolvers = {
         return toGql(await restoreLecture(Number(id)));
       }),
 
+    // Delete the lecture.
     deleteLecture: (_: unknown, { id }: { id: string }, ctx: GraphQLContext) =>
       wrap(async () => {
         const admin = requireAdmin(ctx);

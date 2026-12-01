@@ -38,16 +38,19 @@ export interface RequestLogRow {
   schemaVersion: string | null;
 }
 
+// Read the value as a string.
 const str = (v: unknown): string | null => {
   if (typeof v === 'string') return v === '' ? null : v;
   return typeof v === 'number' || typeof v === 'boolean' ? String(v) : null;
 };
 
+// Convert the value to an integer.
 const int = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isInteger(n) ? n : null;
 };
 
+// Read the number of tokens from the source value.
 const tokenCount = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
 
@@ -137,8 +140,12 @@ export function buildRequestLogRow(
 // (undefined_column) falls back to the columns every database has, for the rest
 // of the process's life (restart after db:setup).
 const LATER_COLUMNS: { column: string; value: (row: RequestLogRow) => unknown }[] = [
-  { column: 'memory_skip_reason', value: r => r.memorySkipReason },
-  { column: 'format_repair_rejected', value: r => r.formatRepairRejected },
+  { column: 'memory_skip_reason',
+    // Read the value from the current result.
+    value: r => r.memorySkipReason },
+  { column: 'format_repair_rejected',
+    // Read the value from the current result.
+    value: r => r.formatRepairRejected },
 ];
 let laterColumnsMissing = false;
 
@@ -148,6 +155,7 @@ const BASE_COLUMNS = [
   'total_ms', 'stage_ms', 'llm_calls', 'input_tokens', 'output_tokens', 'est_cost_usd',
   'llm_model', 'exported_to_phoenix', 'schema_version',
 ];
+// Build the common fields for a request log entry.
 const baseValues = (row: RequestLogRow): unknown[] => [
   row.traceId, row.studentId, row.lectureId, row.sessionId, row.route, row.status, row.responseStatus,
   row.notFoundReason, row.errorCode, row.memoryResult, row.answerVerificationReason,
@@ -155,6 +163,7 @@ const baseValues = (row: RequestLogRow): unknown[] => [
   row.llmModel, row.exportedToPhoenix, row.schemaVersion,
 ];
 
+// Insert the row.
 const insertRow = (row: RequestLogRow, withLater: boolean) => {
   const columns = withLater ? [...BASE_COLUMNS, ...LATER_COLUMNS.map(c => c.column)] : BASE_COLUMNS;
   const values = withLater ? [...baseValues(row), ...LATER_COLUMNS.map(c => c.value(row))] : baseValues(row);

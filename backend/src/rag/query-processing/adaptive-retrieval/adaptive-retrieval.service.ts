@@ -29,6 +29,7 @@ import type {
 // missing aspect(s) decomposition already identified.
 const normalize = (text: string): string => text.trim().toLowerCase().replace(/\s+/g, ' ');
 
+// Convert the retrieval outcome to the returned result.
 function toResult(
   triggered: boolean,
   iterations: AdaptiveIterationRecord[],
@@ -189,6 +190,7 @@ export async function runAdaptiveRetrieval(
     reranked: perSubquery[index]?.reranked ?? [],
   }));
 
+  // Run the adaptive retrieval operation.
   const run = async (): Promise<AdaptiveRetrievalResult> => {
     if (!env.ADAPTIVE_RETRIEVAL.ENABLED || params.uncoveredSubqueryIndexes.length === 0) {
       return toResult(

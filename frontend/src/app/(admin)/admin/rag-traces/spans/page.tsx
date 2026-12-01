@@ -13,6 +13,7 @@ import { fmtDateTime } from '@/lib/chart-format';
 import { STAGE_LABELS } from '@/lib/monitor-labels';
 import type { ObservabilitySpan } from '@/types/observability';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
 const SPAN_KINDS = ['LLM', 'RETRIEVER', 'RERANKER', 'EMBEDDING', 'CHAIN'];
@@ -27,6 +28,7 @@ const SPAN_KINDS = ['LLM', 'RETRIEVER', 'RERANKER', 'EMBEDDING', 'CHAIN'];
 // neighbours and obeys the same rules.
 const PIPELINE_SPAN_NAMES = Object.keys(STAGE_LABELS);
 
+// Render the spans explorer page.
 export default function SpansExplorerPage() {
   const router = useRouter();
   const pathname = usePathname();
@@ -44,6 +46,7 @@ export default function SpansExplorerPage() {
   const name = searchParams.get('name') ?? '';
   const status = searchParams.get('status') ?? '';
 
+  // Update the filter.
   const updateFilter = (key: string, value: string) => {
     const params = new URLSearchParams(searchParams.toString());
     if (!value) params.delete(key); else params.set(key, value);
@@ -62,6 +65,7 @@ export default function SpansExplorerPage() {
     return [...all].sort();
   }, [spans, name]);
 
+  // Load the spans data.
   const load = useCallback(async (c: string | null, signal?: AbortSignal) => {
     setLoading(true);
     try {
@@ -84,7 +88,9 @@ export default function SpansExplorerPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageIndex, spanKind, name, status]);
 
+  // Move to the next step.
   const goNext = () => { if (!nextCursor) return; setCursorStack(s => [...s.slice(0, pageIndex + 1), nextCursor]); setPageIndex(i => i + 1); };
+  // Move to the previous step.
   const goPrev = () => { if (pageIndex > 0) setPageIndex(i => i - 1); };
 
   return (

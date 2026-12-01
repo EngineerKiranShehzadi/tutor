@@ -28,6 +28,7 @@ const YOUTUBE_LINK = /^\[([^\[\]\n]+)\]\((https:\/\/www\.youtube\.com\/watch\?v=
 const BULLET  = /^\s*[-*]\s+(.*)$/;
 const NUMBER  = /^\s*\d+[.)]\s+(.*)$/;
 
+// Build the inline value.
 function inline(text: string, keyPrefix: string): ReactNode[] {
   return text
     .split(INLINE_TOKEN)
@@ -62,6 +63,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
     });
 }
 
+// Render the answer.
 export function renderAnswer(raw: string): ReactNode {
   const lines = (raw ?? '').split(/\r?\n/);
   const blocks: ReactNode[] = [];
@@ -70,6 +72,7 @@ export function renderAnswer(raw: string): ReactNode {
   let list: { ordered: boolean; items: string[] } | null = null;
   let n = 0;
 
+  // Flush the paragraph.
   const flushParagraph = () => {
     if (paragraph.length === 0) return;
     const id = 'p' + n++;
@@ -81,6 +84,7 @@ export function renderAnswer(raw: string): ReactNode {
     paragraph = [];
   };
 
+  // Flush the list.
   const flushList = () => {
     if (!list) return;
     const id = 'l' + n++;
