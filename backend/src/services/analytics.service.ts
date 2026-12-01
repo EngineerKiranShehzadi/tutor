@@ -1,8 +1,9 @@
+import { neon } from '@neondatabase/serverless';
 import { query } from '../config/database';
 import { logger } from '../utils/logger';
 import { AppError } from '../middleware/errorHandler';
 import { getAllLectureReadiness } from './dataset-version.service';
-import { clampInt, likePattern, pageArgs } from '../utils/paging';
+import { ADMIN_EXPORT_MAX, clampInt, likePattern, pageArgs } from '../utils/paging';
 import { env } from '../config/env';
 
 /**
@@ -79,10 +80,25 @@ export const RECENT_QUESTIONS_PAGE_MAX = 200;
 
 export interface RecentQuestionsFilter { limit?: number | null; offset?: number | null; search?: string | null; lectureId?: number | null; courseId?: number | null }
 
-// Read the recent questions page.
-export const getRecentQuestionsPage = async (f: RecentQuestionsFilter) => {
-  const limit = clampInt(f.limit, 20, 1, RECENT_QUESTIONS_PAGE_MAX);
-  const offset = clampInt(f.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+interface RecentQuestionRow {
+  id: number; name: string; email: string; lecture_id: number; title: string;
+  course_id: number; course_title: string;
+  question: string; answer: string; trace_id: string | null;
+  response_status: string | null; not_found_reason: string | null; created_at: Date;
+}
+
+const recentQuestionColumns = `ch.id, u.name, u.email, ch.lecture_id, l.title,
+  c.id AS course_id, c.title AS course_title, ch.question, ch.answer,
+  ch.trace_id, rl.response_status, rl.not_found_reason, ch.created_at`;
+const recentQuestionOrder = 'ORDER BY ch.created_at DESC, ch.id DESC';
+// Keep stored answers that have no matching trace or request outcome.
+const recentQuestionSource = `FROM chat_history ch
+  JOIN users u ON u.id = ch.student_id
+  JOIN lectures l ON l.id = ch.lecture_id
+  JOIN courses c ON c.id = l.course_id
+  LEFT JOIN rag_request_log rl ON rl.trace_id = ch.trace_id`;
+
+function recentQuestionFilters(f: RecentQuestionsFilter) {
   const search = (f.search ?? '').trim().slice(0, 200);
   const where: string[] = [];
   const params: unknown[] = [];
@@ -104,71 +120,68 @@ export const getRecentQuestionsPage = async (f: RecentQuestionsFilter) => {
     params.push(f.courseId);
     where.push(`l.course_id = $${params.length}`);
   }
-  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  return { search, whereSql: where.length ? `WHERE ${where.join(' AND ')}` : '', params };
+}
 
-  /**
-   * Reads chat_history, not student_questions.
-   *
-   * Both tables record the same event. student_questions holds the question
-   * alone and was described as "admin analytics"; chat_history holds the
-   * question, the answer, the chunks it was built from and the trace id. The
-   * admin page was reading the thin copy, which is the only reason two
-   * thousand answers were stored and never shown anywhere.
-   *
-   * The LEFT JOIN adds what happened: rag_request_log carries the outcome for
-   * the same trace. It is a LEFT JOIN on purpose — chat_history.trace_id was
-   * added later and is NULL on older rows, and a row with no outcome must
-   * still appear with its question and answer rather than vanish.
-   *
-   * Trade-off, stated because it changes what this page means: a question
-   * that errored before an answer existed has no chat_history row, so it is
-   * not listed here. Those are in Observability, Errors.
-   */
-  const from = `FROM chat_history ch
-     JOIN users u ON u.id = ch.student_id
-     JOIN lectures l ON l.id = ch.lecture_id
-     JOIN courses c ON c.id = l.course_id
-     LEFT JOIN rag_request_log rl ON rl.trace_id = ch.trace_id`;
+const toRecentQuestion = (r: RecentQuestionRow) => ({
+  id:             r.id,
+  studentName:    r.name,
+  studentEmail:   r.email,
+  lectureId:      r.lecture_id,
+  lectureTitle:   r.title,
+  courseId:       r.course_id,
+  courseTitle:    r.course_title,
+  question:       r.question,
+  answer:         r.answer,
+  traceId:        r.trace_id,
+  outcome:        r.response_status,
+  notFoundReason: r.not_found_reason,
+  createdAt:      r.created_at.toISOString(),
+});
 
-  const [{ rows }, { rows: cnt }] = await Promise.all([
-    query<{
-      id: number; name: string; email: string; lecture_id: number; title: string;
-      course_id: number; course_title: string;
-      question: string; answer: string; trace_id: string | null;
-      response_status: string | null; not_found_reason: string | null; created_at: Date;
-    }>(
-      `SELECT ch.id, u.name, u.email, ch.lecture_id, l.title,
-              c.id AS course_id, c.title AS course_title,
-              ch.question, ch.answer,
-              ch.trace_id, rl.response_status, rl.not_found_reason, ch.created_at
-       ${from} ${whereSql}
-       ORDER BY ch.created_at DESC, ch.id DESC
+export const getRecentQuestionsPage = async (f: RecentQuestionsFilter) => {
+  const limit = clampInt(f.limit, 20, 1, RECENT_QUESTIONS_PAGE_MAX);
+  const offset = clampInt(f.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+  const { search, whereSql, params } = recentQuestionFilters(f);
+  const [{ rows }, { rows: count }] = await Promise.all([
+    query<RecentQuestionRow>(
+      `SELECT ${recentQuestionColumns} ${recentQuestionSource} ${whereSql}
+       ${recentQuestionOrder}
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     ),
-    query<{ n: string }>(`SELECT COUNT(*) AS n ${from} ${whereSql}`, params),
+    query<{ n: string }>(`SELECT COUNT(*) AS n ${recentQuestionSource} ${whereSql}`, params),
   ]);
-  const total = Number(cnt[0]?.n ?? 0);
+  const total = Number(count[0]?.n ?? 0);
   logger.info(`[ANALYTICS] recentQuestionsPage: ${rows.length} of ${total} (offset ${offset}${search ? ', search' : ''}${f.courseId != null ? `, course #${f.courseId}` : ''}${f.lectureId != null ? `, lecture #${f.lectureId}` : ''})`);
   return {
-    items: rows.map(r => ({
-      id:             r.id,
-      studentName:    r.name,
-      studentEmail:   r.email,
-      lectureId:      r.lecture_id,
-      lectureTitle:   r.title,
-      courseId:       r.course_id,
-      courseTitle:    r.course_title,
-      question:       r.question,
-      answer:         r.answer,
-      traceId:        r.trace_id,
-      outcome:        r.response_status,
-      notFoundReason: r.not_found_reason,
-      createdAt:      r.created_at.toISOString(),
-    })),
+    items: rows.map(toRecentQuestion),
     total,
     hasMore: offset + rows.length < total,
   };
+};
+
+export const getRecentQuestionsExport = async (f: RecentQuestionsFilter) => {
+  const { whereSql, params } = recentQuestionFilters(f);
+  const sql = `SELECT ${recentQuestionColumns} ${recentQuestionSource} ${whereSql}
+               ${recentQuestionOrder} LIMIT $${params.length + 1}`;
+  const args = [...params, ADMIN_EXPORT_MAX];
+  let rows: RecentQuestionRow[] | undefined;
+  const database = URL.canParse(env.DB.URL) ? new URL(env.DB.URL) : null;
+  // Large read-only results transfer faster over Neon's HTTPS endpoint in this environment.
+  if (database?.hostname.endsWith('.neon.tech') && ['postgresql:', 'postgres:'].includes(database.protocol)) {
+    try {
+      const read = neon(env.DB.URL);
+      rows = await read.query(sql, args, {
+        fetchOptions: { redirect: 'error', signal: AbortSignal.timeout(20_000) },
+      }) as RecentQuestionRow[];
+    } catch {
+      logger.warn('[ANALYTICS] Questions export over Neon HTTPS failed. Retrying through PostgreSQL.');
+    }
+  }
+  rows ??= (await query<RecentQuestionRow>(sql, args)).rows;
+  logger.info(`[ANALYTICS] recentQuestionsExport: ${rows.length} rows`);
+  return rows.map(toRecentQuestion);
 };
 
 // Read the recent questions.
@@ -285,10 +298,13 @@ export const getLectureAgentDetails = async () => {
 // One page of students (names and e-mails — never the whole table), with
 // server-side search over name/e-mail and an ACTIVE (asked at least one
 // question) / INACTIVE filter. The summary counts cover every student.
-export const getRegisteredStudents = async (
-  f: { limit?: number | null; offset?: number | null; search?: string | null; status?: string | null } = {}
-) => {
-  const { limit, offset, search } = pageArgs(f);
+interface StudentFilter { limit?: number | null; offset?: number | null; search?: string | null; status?: string | null }
+
+const readRegisteredStudents = async (f: StudentFilter, exporting: boolean) => {
+  const paging = pageArgs(f);
+  const { search } = paging;
+  const limit = exporting ? ADMIN_EXPORT_MAX : paging.limit;
+  const offset = exporting ? 0 : paging.offset;
   const where = [`u.role = 'STUDENT'`];
   const params: unknown[] = [];
   if (search) {
@@ -300,7 +316,7 @@ export const getRegisteredStudents = async (
   if (f.status === 'INACTIVE') where.push(`NOT ${asked}`);
   const whereSql = `WHERE ${where.join(' AND ')}`;
 
-  const [{ rows }, { rows: cnt }, { rows: summary }] = await Promise.all([
+  const [{ rows }, count, summary] = await Promise.all([
     query<{ id: string; name: string; email: string; created_at: Date; question_count: string }>(
       `SELECT u.id, u.name, u.email, u.created_at,
               (SELECT COUNT(*) FROM student_questions sq WHERE sq.student_id = u.id)::int AS question_count
@@ -309,15 +325,15 @@ export const getRegisteredStudents = async (
        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     ),
-    query<{ n: string }>(`SELECT COUNT(*) AS n FROM users u ${whereSql}`, params),
-    query<{ total: string; active: string }>(
+    exporting ? null : query<{ n: string }>(`SELECT COUNT(*) AS n FROM users u ${whereSql}`, params),
+    exporting ? null : query<{ total: string; active: string }>(
       `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE ${asked}) AS active FROM users u WHERE u.role = 'STUDENT'`
     ),
   ]);
-  const total = Number(cnt[0]?.n ?? 0);
-  const totalStudents = Number(summary[0]?.total ?? 0);
-  const activeCount = Number(summary[0]?.active ?? 0);
-  logger.info(`[ANALYTICS] registeredStudents: ${rows.length} of ${total} (offset ${offset}${search ? ', search' : ''}${f.status ? `, ${f.status}` : ''})`);
+  const total = Number(count?.rows[0]?.n ?? rows.length);
+  const totalStudents = Number(summary?.rows[0]?.total ?? 0);
+  const activeCount = Number(summary?.rows[0]?.active ?? 0);
+  logger.info(`[ANALYTICS] ${exporting ? 'registeredStudentsExport' : 'registeredStudents'}: ${rows.length} of ${total} (offset ${offset}${search ? ', search' : ''}${f.status ? `, ${f.status}` : ''})`);
   return {
     items: rows.map(r => {
       const qCount = Number(r.question_count);
@@ -337,6 +353,11 @@ export const getRegisteredStudents = async (
     inactiveCount: totalStudents - activeCount,
   };
 };
+
+export const getRegisteredStudents = (f: StudentFilter = {}) => readRegisteredStudents(f, false);
+
+export const getRegisteredStudentsExport = async (f: StudentFilter) =>
+  (await readRegisteredStudents(f, true)).items;
 
 // A student's profile plus ONE page of their questions (newest first). The
 // totals, first/last activity and per-lecture breakdown come from aggregates,

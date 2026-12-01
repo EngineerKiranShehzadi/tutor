@@ -1,11 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useApolloClient, useQuery } from '@apollo/client';
+import { useQuery } from '@apollo/client';
 import { GET_LECTURE_STATUS_LIST, GET_RECENT_QUESTIONS_PAGE } from '@/graphql/analytics.queries';
 import { GET_COURSES } from '@/graphql/course.queries';
 import { AdminPageHero } from '@/components/admin/AdminPageHero';
 import { btnRow } from '@/components/admin/buttons';
+import api from '@/lib/api';
 import { downloadCsv } from '@/lib/csv';
 import { responseStatusLabel, notFoundReasonLabel } from '@/lib/monitor-labels';
 
@@ -35,9 +36,6 @@ interface QuestionPage { items: RecentQuestion[]; total: number; hasMore: boolea
 const ANSWER_CLAMP_CHARS = 240;
 
 const PAGE_SIZE = 15;
-// Export pages through the same server API, 200 rows at a time.
-const EXPORT_PAGE = 200;
-const EXPORT_MAX = 20_000;
 
 // Defined once in components/admin/buttons.ts; a local copy here is how the
 // same button ended up at two different sizes.
@@ -62,7 +60,6 @@ const outlineBtn = btnRow;
  * Observability, Errors.
  */
 export default function AdminQuestions() {
-  const client = useApolloClient();
   const [searchInput,   setSearchInput]   = useState('');
   const [search,        setSearch]        = useState('');
   const [lectureFilter, setLectureFilter] = useState('ALL');
@@ -105,16 +102,7 @@ export default function AdminQuestions() {
   const exportCSV = async () => {
     setExporting(true); setExportError('');
     try {
-      const all: RecentQuestion[] = [];
-      for (let offset = 0; offset < EXPORT_MAX; offset += EXPORT_PAGE) {
-        const { data: d } = await client.query<{ recentQuestionsPage: QuestionPage }>({
-          query: GET_RECENT_QUESTIONS_PAGE,
-          variables: { limit: EXPORT_PAGE, offset, ...filters },
-          fetchPolicy: 'network-only',
-        });
-        all.push(...d.recentQuestionsPage.items);
-        if (!d.recentQuestionsPage.hasMore) break;
-      }
+      const { data: { data: all } } = await api.post<{ data: RecentQuestion[] }>('/admin/exports/questions', filters);
       // The answer and the outcome go in the file too. An export of questions
       // without the replies is not a record anyone can review.
       const rows = [['Student', 'Email', 'Course', 'Lecture', 'Question', 'Answer', 'Outcome', 'Asked']];
@@ -216,77 +204,64 @@ export default function AdminQuestions() {
           <ul className="divide-y divide-[var(--border)]">
             {paged.map(q => (
               <li key={q.id} className="py-4">
-                <p className="text-label text-[var(--text)] leading-relaxed">{q.question}</p>
-
-                {/* The reply, indented under the question it answers. A left
-                    rule rather than a tinted box: this is a transcript, and a
-                    card around every answer would turn fifteen turns into
-                    fifteen boxes. */}
-                <div className="mt-2 border-l-2 border-[var(--border)] pl-3">
-                  <p className={`text-label text-[var(--muted)] leading-relaxed whitespace-pre-wrap ${
-                    expanded.has(q.id) || q.answer.length <= ANSWER_CLAMP_CHARS ? '' : 'line-clamp-3'
-                  }`}>
-                    {q.answer}
-                  </p>
-                  {q.answer.length > ANSWER_CLAMP_CHARS && (
-                    <button
-                      onClick={() => setExpanded(prev => {
-                        const next = new Set(prev);
-                        if (next.has(q.id)) next.delete(q.id); else next.add(q.id);
-                        return next;
-                      })}
-                      className="mt-1 text-caption font-semibold text-[var(--accent)] hover:underline"
+                <div className="flex items-start justify-between gap-3 sm:gap-6">
+                  <p className="min-w-0 self-center break-words text-label leading-relaxed text-[var(--text)]">{q.question}</p>
+                  {q.traceId && (
+                    <Link
+                      href={`/admin/rag-traces/traces/${encodeURIComponent(q.traceId)}?from=questions`}
+                      className={`${btnRow} shrink-0 gap-2 whitespace-nowrap`}
                     >
-                      {expanded.has(q.id) ? 'Show less' : 'Show full answer'}
-                    </button>
+                      <i aria-hidden="true" className="fas fa-diagram-project" />
+                      View trace
+                    </Link>
                   )}
                 </div>
 
-                <p className="text-caption text-[var(--muted)] mt-1.5">
-                  {/* No link to the student: recentQuestionsPage returns the
-                      name and email but not the id the student page needs. */}
-                  <span title={q.studentEmail}>{q.studentName}</span>
-                  {' · '}
-                  <Link href={`/admin/lectures/${q.lectureId}`} className="hover:underline">
-                    {q.lectureTitle}
-                  </Link>
-                  {' · '}
-                  {new Date(q.createdAt).toLocaleString(undefined, {
-                    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-                  })}
-                  {/* Outcome and trace only when the row has them. Older rows
-                      predate chat_history.trace_id, and printing "Unknown
-                      outcome" on two thousand of them would be noise, not
-                      information. */}
-                  {q.outcome && (
-                    <>
-                      {' · '}
-                      {/* The outcome is the one part of this line an admin
-                          scans for, so it steps out of the muted run of text
-                          rather than reading as part of the sentence. Same
-                          rule as System Health: gold is reserved for the state
-                          a human may need to act on, and an answered turn is
-                          not one. */}
-                      <span className={q.outcome.includes('NOT_FOUND')
-                        ? 'font-semibold text-[var(--gold)]'
-                        : 'font-medium text-[var(--text)]'}>
-                        {responseStatusLabel(q.outcome)}
-                        {q.notFoundReason ? ` (${notFoundReasonLabel(q.notFoundReason)})` : ''}
-                      </span>
-                    </>
-                  )}
-                  {q.traceId && (
-                    <>
-                      {' · '}
-                      <Link
-                        href={`/admin/rag-traces/traces/${encodeURIComponent(q.traceId)}?from=questions`}
-                        className="text-[var(--accent)] hover:underline"
+                <div className="break-words">
+                  {/* The left rule groups the reply with the question it answers. */}
+                  <div className="mt-2 border-l-2 border-[var(--border)] pl-3">
+                    <p className={`text-label text-[var(--muted)] leading-relaxed whitespace-pre-wrap ${
+                      expanded.has(q.id) || q.answer.length <= ANSWER_CLAMP_CHARS ? '' : 'line-clamp-3'
+                    }`}>
+                      {q.answer}
+                    </p>
+                    {q.answer.length > ANSWER_CLAMP_CHARS && (
+                      <button
+                        onClick={() => setExpanded(prev => {
+                          const next = new Set(prev);
+                          if (next.has(q.id)) next.delete(q.id); else next.add(q.id);
+                          return next;
+                        })}
+                        className="mt-1 text-caption font-semibold text-[var(--accent)] hover:underline"
                       >
-                        View trace
-                      </Link>
-                    </>
-                  )}
-                </p>
+                        {expanded.has(q.id) ? 'Show less' : 'Show full answer'}
+                      </button>
+                    )}
+                  </div>
+
+                  <p className="text-caption text-[var(--muted)] mt-1.5">
+                    <span title={q.studentEmail}>{q.studentName}</span>
+                    {' · '}
+                    <Link href={`/admin/lectures/${q.lectureId}`} className="hover:underline">
+                      {q.lectureTitle}
+                    </Link>
+                    {' · '}
+                    {new Date(q.createdAt).toLocaleString(undefined, {
+                      day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+                    })}
+                    {q.outcome && (
+                      <>
+                        {' · '}
+                        <span className={q.outcome.includes('NOT_FOUND')
+                          ? 'font-semibold text-[var(--gold)]'
+                          : 'font-medium text-[var(--text)]'}>
+                          {responseStatusLabel(q.outcome)}
+                          {q.notFoundReason ? ` (${notFoundReasonLabel(q.notFoundReason)})` : ''}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
               </li>
             ))}
           </ul>
