@@ -4,8 +4,10 @@ import { fieldLabel } from '@/lib/ui';
 import { TraceStatusBadge } from './TraceStatusBadge';
 import type { ObservabilitySpan } from '@/types/observability';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
+// Render the field.
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   if (value === null || value === undefined || value === '') return null;
   return (
@@ -16,6 +18,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+// Render the span details panel.
 export function SpanDetailsPanel({ span, onClose }: { span: ObservabilitySpan; onClose?: () => void }) {
   return (
     <div className="bg-[var(--card)] rounded-card border border-[var(--border)] p-5">

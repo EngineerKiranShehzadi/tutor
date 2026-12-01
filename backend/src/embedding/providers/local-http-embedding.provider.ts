@@ -32,6 +32,7 @@ function assertVector(v: unknown, where: string): asserts v is number[] {
   }
 }
 
+// Create the local HTTP embedding provider.
 export function createLocalHttpEmbeddingProvider(retry: RetryOptions = DEFAULT_RETRY): EmbeddingProvider {
   // POST with bounded retry. Unreachable, or still 502/503/504 after the
   // retries, is EmbeddingUnavailableError (the dataset pipeline waits on it);
@@ -63,6 +64,7 @@ export function createLocalHttpEmbeddingProvider(retry: RetryOptions = DEFAULT_R
     dimensions: EMBEDDING_DIMS,
     healthUrl: LOCAL_EMBED_URL,
 
+    // Check that the provider has the settings it needs.
     assertConfigured(): void { /* no credentials needed */ },
 
     // isQuery must be true for student questions — BGE prepends a retrieval

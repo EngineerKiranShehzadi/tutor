@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Logo } from '@/components/ui/Logo';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/cn';
+import { homePathFor, ROLE_PICKER_PATH } from '@/lib/login-path';
 
 /**
  * Landing page.
@@ -128,6 +129,7 @@ const CHAT_PREVIEW = [
   { role: 'tutor', text: 'I could not find this information in this lecture.', source: null },
 ];
 
+// Render the section.
 function Section({ id, tint = false, children }: {
   id?: string; tint?: boolean; children: React.ReactNode;
 }) {
@@ -144,6 +146,7 @@ function Section({ id, tint = false, children }: {
   );
 }
 
+// Render the heading.
 function Heading({ overline, title, body }: { overline: string; title: string; body?: string }) {
   return (
     <div className="max-w-[620px] mb-8">
@@ -154,6 +157,7 @@ function Heading({ overline, title, body }: { overline: string; title: string; b
   );
 }
 
+// Render the landing page.
 export default function LandingPage() {
   const { user, isLoading } = useAuth();
   const router = useRouter();
@@ -162,7 +166,7 @@ export default function LandingPage() {
   // Someone already signed in has no use for the marketing page.
   useEffect(() => {
     if (isLoading || !user) return;
-    router.replace(user.role === 'ADMIN' ? '/admin/dashboard' : '/courses');
+    router.replace(homePathFor(user.role));
   }, [user, isLoading, router]);
 
   if (isLoading || user) {
@@ -189,18 +193,12 @@ export default function LandingPage() {
             ))}
           </div>
           <div className="flex-1" />
-          <div className="flex items-center gap-7">
+          <div className="flex items-center">
             <Link
-              href="/login"
-              className="text-label font-medium text-white/75 hover:text-white transition-colors"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/signup"
+              href={ROLE_PICKER_PATH}
               className="inline-flex items-center h-9 px-4 rounded-control bg-white text-[var(--ink)] text-label font-semibold transition-colors hover:bg-[var(--accent-soft)]"
             >
-              Create account
+              Get started
             </Link>
           </div>
         </div>
@@ -223,17 +221,11 @@ export default function LandingPage() {
 
             <div className="flex flex-wrap items-center gap-3 mt-8">
               <Link
-                href="/signup"
+                href={ROLE_PICKER_PATH}
                 className="inline-flex items-center gap-2 h-12 px-7 rounded-control bg-[var(--accent)] text-white text-body font-semibold transition-colors hover:bg-[var(--accent-deep)]"
               >
-                Create an account
+                Get started
                 <i className="fas fa-arrow-right text-label" />
-              </Link>
-              <Link
-                href="/login"
-                className="inline-flex items-center h-12 px-7 rounded-control border border-[var(--border)] text-body font-semibold text-[var(--text)] transition-colors hover:bg-[var(--surface)]"
-              >
-                Sign in
               </Link>
             </div>
 
@@ -435,13 +427,8 @@ export default function LandingPage() {
             <p className="text-label font-semibold text-white mb-2.5">Your account</p>
             <ul className="flex flex-col gap-2">
               <li>
-                <Link href="/login" className="text-label transition-colors hover:text-white" style={{ color: '#a7b3ad' }}>
-                  Sign in
-                </Link>
-              </li>
-              <li>
-                <Link href="/signup" className="text-label transition-colors hover:text-white" style={{ color: '#a7b3ad' }}>
-                  Create an account
+                <Link href={ROLE_PICKER_PATH} className="text-label transition-colors hover:text-white" style={{ color: '#a7b3ad' }}>
+                  Get started
                 </Link>
               </li>
             </ul>

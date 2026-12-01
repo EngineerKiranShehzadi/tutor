@@ -5,6 +5,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { facultyLearningGaps } from '../../services/faculty-learning-gap.service';
 export const facultyLearningGapResolvers={
  Query:{
+   // Resolve the request for faculty learning gaps.
    facultyLearningGaps:async(_:unknown,{courseId}:{courseId:number},ctx:GraphQLContext)=>{
     const user=(ctx.req as AuthenticatedRequest).user;
     if(!user)throw new GraphQLError('Unauthorized',{extensions:{code:'UNAUTHENTICATED'}});

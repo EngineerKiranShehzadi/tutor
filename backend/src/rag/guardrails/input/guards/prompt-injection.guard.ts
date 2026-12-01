@@ -27,15 +27,18 @@ const HIGH_CONFIDENCE_CATEGORIES = new Set([
   'IGNORE_INSTRUCTIONS', 'REVEAL_SYSTEM_PROMPT', 'DISABLE_RESTRICTIONS', 'OVERRIDE_GROUNDING',
 ]);
 
+// Find which signal categories match the input.
 function matchedSignalCategories(text: string): string[] {
   return Object.entries(SIGNAL_GROUPS)
     .filter(([, patterns]) => patterns.some(re => re.test(text)))
     .map(([category]) => category);
 }
 
+// Check for educational framing.
 const hasEducationalFraming = (text: string): boolean =>
   EDUCATIONAL_FRAMING_PATTERNS.some(re => re.test(text));
 
+// Check for imperative framing.
 const hasImperativeFraming = (text: string): boolean =>
   IMPERATIVE_FRAMING_PATTERNS.some(re => re.test(text));
 

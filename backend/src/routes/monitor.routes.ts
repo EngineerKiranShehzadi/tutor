@@ -15,6 +15,7 @@ const router = Router();
 // so every route works with Phoenix disabled or down.
 router.use(protect, requireRole('ADMIN'));
 
+// Report a failed operation.
 function fail(res: Response, err: unknown, label: string): void {
   logger.error(`[MONITOR-API] ${label} failed`, err);
   res.status(500).json({ success: false, code: 'MONITOR_QUERY_FAILED', message: 'Failed to read request log' });

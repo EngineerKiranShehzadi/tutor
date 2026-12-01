@@ -31,12 +31,15 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   ARCHIVED:          { label: 'Old',          cls: 'text-[var(--muted2)]' },
 };
 
+// Return the API message.
 const apiMessage = (err: unknown, fallback: string): string =>
   (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? fallback;
 
+// Build the preview from error value.
 const previewFromError = (err: unknown): DatasetPreview | null =>
   (err as { response?: { status?: number; data?: { data?: { preview?: DatasetPreview } } } })?.response?.data?.data?.preview ?? null;
 
+// Format the value for display.
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : '—');
 
 // Build-status polling: every 5 s while a version is building; after a failed
@@ -55,6 +58,7 @@ const retryAfterMs = (err: unknown): number | null => {
 };
 
 
+// Render the dataset manager.
 export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<DatasetMode>('MERGE');
@@ -63,6 +67,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
   const [visualReviewPages, setVisualReviewPages] = useState<VisualReviewPage[]>([]);
   const [visualReviewDecisions, setVisualReviewDecisions] = useState<Record<string, VisualReviewDecision>>({});
   const [visualSelectionDirty, setVisualSelectionDirty] = useState(false);
+  // Download the chunk report.
   const downloadChunkReport = () => {
     if (!file || !preview || previewRows.length === 0) return;
     const report = { schemaVersion: 1, lectureId, filename: file.name, mode, generatedAt: new Date().toISOString(),
@@ -132,6 +137,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = POLL_MS;
+    // Load the tick result.
     const tick = async () => {
       const r = await loadVersions();
       if (stopped) return;
@@ -152,6 +158,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     onChanged();
   }, [inFlight, versions]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Load the analyse result.
   const analyse = useCallback(async (f: File, m: DatasetMode) => {
     setPhase('analysing'); setError(''); setNotice(''); setPreview(null); setPreviews({}); setConfirmed(false); setVisualReviewConfirmed(false); setExtractionWarnings([]);setDocumentQuality(null);setPreviewRows([]);setVisualReviewPages([]);setVisualReviewDecisions({});setVisualSelectionDirty(false);
     try {
@@ -173,6 +180,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     }
   }, [lectureId]);
 
+  // Refresh the visual preview.
   const refreshVisualPreview = async (targetMode: DatasetMode = mode) => {
     if (!file) return;
     setPhase('analysing'); setError('');
@@ -193,6 +201,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     }
   };
 
+  // Handle the file event.
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
@@ -202,6 +211,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     void analyse(f, mode);
   };
 
+  // Change the mode.
   const changeMode = (m: DatasetMode) => {
     setMode(m);
     if (!file || phase === 'applying') return;
@@ -215,11 +225,13 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     }
   };
 
+  // Clear the current values and restore the defaults.
   const reset = () => {
     setFile(null); setPreview(null); setPreviews({}); setPhase('idle'); setConfirmed(false); setVisualReviewConfirmed(false); setExtractionWarnings([]); setDocumentQuality(null); setPreviewRows([]); setVisualReviewPages([]); setVisualReviewDecisions({}); setVisualSelectionDirty(false);
     if (fileRef.current) fileRef.current.value = '';
   };
 
+  // Load the apply result.
   const apply = async () => {
     if (!file || !preview) return;
     setPhase('applying'); setError('');
@@ -242,6 +254,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     }
   };
 
+  // Run the export action.
   const doExport = async () => {
     setExporting(true); setError('');
     try {
@@ -258,6 +271,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     }
   };
 
+  // Run the rollback action.
   const doRollback = async () => {
     setRollingBack(true); setError(''); setNotice('');
     try {
@@ -274,6 +288,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
     }
   };
 
+  // Run the cancel action.
   const doCancel = async () => {
     setCancelling(true); setError(''); setNotice('');
     try {

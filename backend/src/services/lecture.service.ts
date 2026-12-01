@@ -5,6 +5,7 @@ import { Lecture } from '../types';
 import { logger } from '../utils/logger';
 import { defaultCourseId, getCourse } from './course.service';
 
+// Extract the video ID.
 // ── HELPERS ────────────────────────────────────────────────────
 function extractVideoId(youtubeUrl: string): string | null {
   try {
@@ -23,6 +24,7 @@ function extractVideoId(youtubeUrl: string): string | null {
   }
 }
 
+// Validate the youtube URL.
 function validateYoutubeUrl(url: string): string {
   const videoId = extractVideoId(url);
   if (!videoId) throw new AppError('Invalid YouTube URL. Use youtube.com/watch?v=ID or youtu.be/ID format.', 400);
@@ -32,6 +34,7 @@ function validateYoutubeUrl(url: string): string {
 // ── CREATE ─────────────────────────────────────────────────────
 const MAX_AGENT_INSTRUCTIONS_CHARS = 4000;
 
+// Create the lecture.
 export const createLecture = async (input: {
   title: string;
   description?: string;
@@ -82,6 +85,7 @@ export const createLecture = async (input: {
   return lecture;
 };
 
+// Read the lectures.
 // ── GET ALL ────────────────────────────────────────────────────
 export const getLectures = async (courseId?: number, includeArchived = false): Promise<Lecture[]> => {
   if (courseId !== undefined) await getCourse(courseId);
@@ -101,6 +105,7 @@ export const getLectures = async (courseId?: number, includeArchived = false): P
   return rows;
 };
 
+// Find the lecture by ID.
 // ── GET ONE ────────────────────────────────────────────────────
 export const getLectureById = async (id: number): Promise<Lecture> => {
   const { rows } = await query<Lecture>('SELECT l.*, ap.agent_name FROM lectures l LEFT JOIN lecture_agent_profiles ap ON ap.lecture_id = l.id WHERE l.id = $1', [id]);
@@ -108,6 +113,7 @@ export const getLectureById = async (id: number): Promise<Lecture> => {
   return rows[0];
 };
 
+// Update the lecture.
 // ── UPDATE ─────────────────────────────────────────────────────
 export const updateLecture = async (
   id: number,
@@ -161,6 +167,7 @@ export const archiveLecture = async (id: number): Promise<Lecture> => {
   return getLectureById(id);
 };
 
+// Restore the lecture.
 export const restoreLecture = async (id: number): Promise<Lecture> => {
   await getLectureById(id);
   await query('UPDATE lectures SET archived_at = NULL, updated_at = NOW() WHERE id = $1', [id]);
@@ -201,6 +208,7 @@ export const deleteLecture = async (id: number): Promise<boolean> => {
   return true;
 };
 
+// Update the lecture status.
 // ── UPDATE STATUS (internal use by dataset pipeline) ───────────
 export const updateLectureStatus = async (
   id: number,
@@ -215,6 +223,7 @@ export const updateLectureStatus = async (
   }
 };
 
+// Update the lecture progress.
 export const updateLectureProgress = async (
   id: number,
   current: number,

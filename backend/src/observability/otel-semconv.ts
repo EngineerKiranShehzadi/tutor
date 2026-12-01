@@ -124,6 +124,7 @@ export const STAGE_SPAN_KIND: Record<string, OpenInferenceSpanKind> = {
   multi_query_call: OpenInferenceSpanKind.LLM,
 };
 
+// Choose the span kind for this operation.
 export function spanKindFor(name: string): OpenInferenceSpanKind {
   return STAGE_SPAN_KIND[name] ?? OpenInferenceSpanKind.CHAIN;
 }

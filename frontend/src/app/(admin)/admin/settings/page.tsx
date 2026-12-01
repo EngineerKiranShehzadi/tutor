@@ -30,6 +30,7 @@ const FIELD =
   'text-[var(--text)] outline-none focus:border-[var(--accent)] focus:bg-[var(--card)] ' +
   'transition-colors placeholder:text-caption placeholder:text-[var(--muted2)]';
 
+// Render the admin settings page.
 export default function AdminSettingsPage() {
   const { user, setUser } = useAuth();
   const [updateProfile, { loading }] = useMutation(UPDATE_ADMIN_PROFILE_MUTATION);
@@ -85,6 +86,7 @@ export default function AdminSettingsPage() {
     ...(googleAccount ? [] : [{ key: 'password' as const, label: 'Change Password', icon: 'fa-lock' }]),
   ];
 
+  // Validate and submit the form.
   const handleSubmit = async () => {
     setSuccessMsg(''); setErrorMsg('');
 
@@ -147,6 +149,11 @@ export default function AdminSettingsPage() {
               </span>
             </div>
             <p className="text-label text-[var(--muted)] mt-0.5 truncate">{user?.email}</p>
+            {user?.admin_username && (
+              <p className="text-label text-[var(--muted)] mt-0.5 break-all">
+                Username <span className="font-medium">{user.admin_username}</span>
+              </p>
+            )}
             {joinedDate && (
               <p className="text-caption text-[var(--muted2)] mt-2">Member since {joinedDate}</p>
             )}

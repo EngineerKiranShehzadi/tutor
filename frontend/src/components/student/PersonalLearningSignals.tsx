@@ -5,6 +5,7 @@ import { GET_MY_MISCONCEPTION_EVIDENCE, GET_MY_OUTCOME_TIMELINE } from '@/graphq
 
 type Misconception={id:number;outcomeId:number;outcomeCode:string;code:string;description:string;occurrences:number;attempts:number;repeated:boolean;lastSeen:string|null};
 type Timeline={outcomeId:number;code:string;quizId:number;submittedAt:string;attempted:number;correct:number};
+// Render the personal learning signals.
 export function PersonalLearningSignals({courseId,lectureLinks}:{courseId:number;lectureLinks:Record<number,number[]>}){
  const signals=useQuery(GET_MY_MISCONCEPTION_EVIDENCE,{variables:{courseId},fetchPolicy:'cache-and-network'});
  const timeline=useQuery(GET_MY_OUTCOME_TIMELINE,{variables:{courseId},fetchPolicy:'cache-and-network'});

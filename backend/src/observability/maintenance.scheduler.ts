@@ -29,6 +29,7 @@ let alertRunning = false;
 let retentionRunning = false;
 let healthRunning = false;
 
+// Run the retention.
 export async function runRetention(): Promise<number> {
   // Defensive floor: a cutoff of now() would delete the whole log. env.ts
   // already refuses 0 or a non-number at boot (positiveInt); this guards any
@@ -98,6 +99,7 @@ export async function runHealthPoll(): Promise<number> {
   }
 }
 
+// Start the maintenance scheduler.
 export function startMaintenanceScheduler(): void {
   if (retentionTimer) return;
 
@@ -112,6 +114,7 @@ export function startMaintenanceScheduler(): void {
     alertTimer.unref();
   }
 
+  // Remove records older than the retention period.
   const retention = (): void => {
     if (retentionRunning) return;
     retentionRunning = true;
@@ -149,6 +152,7 @@ export function maintenanceSchedulerState(): { retention: boolean; alerts: boole
   return { retention: retentionTimer !== null, alerts: alertTimer !== null, healthPoll: healthTimer !== null };
 }
 
+// Stop the maintenance scheduler.
 export function stopMaintenanceScheduler(): void {
   if (alertTimer) clearInterval(alertTimer);
   if (retentionTimer) clearInterval(retentionTimer);

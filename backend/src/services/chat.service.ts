@@ -99,6 +99,7 @@ export interface AskLectureAgentDeps {
   onTraceComplete?:        (trace: FinishedTrace) => void | Promise<void>;
 }
 
+// Map the routing method.
 function mapRoutingMethod(source: RouteClassification['source']): 'DETERMINISTIC_RULE' | 'LLM_CLASSIFIER' | 'SAFE_DEFAULT' {
   if (source === 'rule') return 'DETERMINISTIC_RULE';
   if (source === 'llm') return 'LLM_CLASSIFIER';
@@ -127,6 +128,7 @@ export interface ChatSession {
   updatedAt:     string;
 }
 
+// Create the chat session.
 export const createChatSession = async (
   studentId: string,
   lectureId: number
@@ -142,6 +144,7 @@ export const createChatSession = async (
   return { id: r.id, title: r.title, messageCount: 0, firstQuestion: null, createdAt: r.created_at.toISOString(), updatedAt: r.updated_at.toISOString() };
 };
 
+// Read the chat sessions.
 export const getChatSessions = async (
   studentId: string,
   lectureId: number
@@ -173,6 +176,7 @@ export const getChatSessions = async (
   }));
 };
 
+// Read the session history.
 export const getSessionHistory = async (
   studentId: string,
   sessionId: number
@@ -187,6 +191,7 @@ export const getSessionHistory = async (
   return rows;
 };
 
+// Read the recent session history for prompt.
 export const getRecentSessionHistoryForPrompt = async (
   studentId: string, sessionId: number, turns: number
 ): Promise<Pick<ChatHistoryEntry, 'question' | 'answer'>[]> => {
@@ -202,6 +207,7 @@ export const getRecentSessionHistoryForPrompt = async (
   return rows.reverse();
 };
 
+// Delete the chat session.
 export const deleteChatSession = async (
   studentId: string,
   sessionId: number
@@ -219,6 +225,7 @@ export const deleteChatSession = async (
   return (rowCount ?? 0) > 0;
 };
 
+// Rename the chat session.
 export const renameChatSession = async (
   studentId: string,
   sessionId: number,
@@ -247,6 +254,7 @@ const touchSession = async (
   );
 };
 
+// Save the chat entry.
 // ── SAVE CHAT ENTRY ────────────────────────────────────────────
 export const saveChatEntry = async (params: {
   studentId:      string;
@@ -269,6 +277,7 @@ export const saveChatEntry = async (params: {
   return rows[0].id;
 };
 
+// Ask the lecture agent.
 // ── ASK LECTURE AGENT (orchestrator) ──────────────────────────
 export const askLectureAgent = async (
   params: {
@@ -332,6 +341,7 @@ export const askLectureAgent = async (
   // one Phoenix trace); later calls are no-ops. The outer catch relies on this
   // to record any failure that escaped without a trace, exactly once.
   let traceFinished = false;
+  // Finish the trace.
   const finishTrace = (status: 'SUCCESS' | 'ERROR', extra: SafeMetadata): void => {
     if (traceFinished) return;
     traceFinished = true;
@@ -358,6 +368,7 @@ export const askLectureAgent = async (
   // `trace` through every function signature in the pipeline.
   return trace.runAsActive(() => runAskLectureAgent());
 
+  // Run the ask lecture agent.
   async function runAskLectureAgent(): Promise<{ answer: string; sources: QnaChunk[] }> {
   try {
     // 1. Confirm lecture is READY
@@ -560,6 +571,7 @@ export const askLectureAgent = async (
       ? deps.datasetVersionId
       : await (await import('./rag-answer-memory.service')).getActiveDatasetVersionId(lectureId);
     const searchChunksBase      = deps.searchChunks          ?? (await import('./vector-search.service')).searchChunks;
+    // Search the chunks.
     const searchChunks          = (embedding: number[], lecId: number, limit: number) =>
       searchChunksBase(embedding, lecId, limit, pinnedVersionId ?? undefined);
     // Hybrid (vector + full-text, fused) is only wired in for the real
@@ -684,6 +696,7 @@ export const askLectureAgent = async (
     if (route === 'LECTURE_SUMMARY') {
       const summaryModule = await import('./lecture-summary.service');
       const getAllLectureChunksBase  = deps.getAllLectureChunks    ?? summaryModule.getAllLectureChunks;
+      // Read the all lecture chunks fn.
       const getAllLectureChunksFn    = (lecId: number) => getAllLectureChunksBase(lecId, pinnedVersionId ?? undefined);
       const generateLectureSummaryFn = deps.generateLectureSummary ?? summaryModule.generateLectureSummary;
       const summaryUnavailable       = summaryModule.LECTURE_SUMMARY_UNAVAILABLE_MESSAGE;
@@ -1326,6 +1339,7 @@ export const askLectureAgent = async (
   }
 };
 
+// Read the chat history.
 // ── LEGACY HELPERS (kept for ChatDrawer / admin analytics) ────
 export const getChatHistory = async (
   studentId: string,
@@ -1341,6 +1355,7 @@ export const getChatHistory = async (
   return rows;
 };
 
+// Clear the chat.
 export const clearChat = async (studentId: string, lectureId: number): Promise<void> => {
   // Hide old history and remove the matching Socratic topics as one unit.
   // Student ownership and lecture scope are enforced in BOTH statements.
@@ -1366,6 +1381,7 @@ export const clearChat = async (studentId: string, lectureId: number): Promise<v
   } finally { client.release(); }
 };
 
+// Delete the chat entry.
 export const deleteChatEntry = async (studentId: string, entryId: number): Promise<boolean> => {
   const { rowCount } = await query(
     `UPDATE chat_history SET cleared_by_student = TRUE
@@ -1375,6 +1391,7 @@ export const deleteChatEntry = async (studentId: string, entryId: number): Promi
   return (rowCount ?? 0) > 0;
 };
 
+// Rename the chat entry.
 export const renameChatEntry = async (studentId: string, entryId: number, label: string): Promise<boolean> => {
   const { rowCount } = await query(
     `UPDATE chat_history SET display_label = $3
@@ -1384,6 +1401,7 @@ export const renameChatEntry = async (studentId: string, entryId: number, label:
   return (rowCount ?? 0) > 0;
 };
 
+// Read the paginated chat history.
 export const getPaginatedChatHistory = async (
   studentId: string,
   lectureId: number,
@@ -1406,6 +1424,7 @@ export const getPaginatedChatHistory = async (
   return { entries: rows, total: parseInt(countRows[0].count, 10) };
 };
 
+// Search the chat history.
 export const searchChatHistory = async (
   studentId: string,
   lectureId: number,

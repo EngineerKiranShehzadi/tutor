@@ -48,6 +48,7 @@ export default function StudentJourneyPage({ params }: { params: { id: string } 
   const questions = [...(journey?.questions ?? []), ...moreQuestions];
   const canLoadMore = moreHasMore ?? journey?.hasMoreQuestions ?? false;
 
+  // Load the more.
   const loadMore = async () => {
     setLoadingMore(true);
     try {
@@ -65,8 +66,10 @@ export default function StudentJourneyPage({ params }: { params: { id: string } 
     }
   };
 
+  // Format the date.
   const fmtDate = (iso: string) =>
     new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  // Format the timestamp for display.
   const fmtWhen = (iso: string) =>
     new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 

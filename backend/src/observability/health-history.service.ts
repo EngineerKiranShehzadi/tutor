@@ -47,6 +47,7 @@ const consecutiveFailures = new Map<string, number>();
 /** Tests only. */
 export const resetConsecutiveFailures = (): void => consecutiveFailures.clear();
 
+// Track the consecutive failures.
 function trackConsecutiveFailures(components: ReadinessResult['components']): void {
   const threshold = env.OBSERVABILITY.ALERT_CONSECUTIVE_HEALTH_FAILURES;
   for (const [name, c] of Object.entries(components)) {

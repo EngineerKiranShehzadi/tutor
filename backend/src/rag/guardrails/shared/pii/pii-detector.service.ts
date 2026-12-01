@@ -7,6 +7,7 @@ import {
 } from './pii.patterns';
 import type { PiiCategory, PiiScanResult } from './pii.types';
 
+// Return the luhn valid.
 function luhnValid(digits: string): boolean {
   if (digits.length === 0) return false;
   let sum = 0;
@@ -129,6 +130,7 @@ function isSourced(candidate: string, trustedTexts: string[]): boolean {
   return trustedTexts.some(t => t.includes(candidate));
 }
 
+// Find the redactions.
 function findRedactions(text: string, trustedTexts: string[] = []): Redaction[] {
   const redactions: Redaction[] = [];
 

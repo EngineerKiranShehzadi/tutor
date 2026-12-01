@@ -12,8 +12,10 @@ import type { SessionDetail } from '@/types/observability';
 
 const CARD = 'bg-[var(--card)] rounded-card border border-[var(--border)]';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
+// Render the summary field.
 function SummaryField({ label, value, warn }: { label: string; value: React.ReactNode; warn?: boolean }) {
   return (
     <div className="min-w-0">
@@ -25,6 +27,7 @@ function SummaryField({ label, value, warn }: { label: string; value: React.Reac
   );
 }
 
+// Render the session detail page.
 export default function SessionDetailPage({ params }: { params: { sessionId: string } }) {
   const router = useRouter();
   const { sessionId } = params;
@@ -32,6 +35,7 @@ export default function SessionDetailPage({ params }: { params: { sessionId: str
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Load the session ID data.
   const load = useCallback(async () => {
     setLoading(true);
     try { setDetail(await observabilityApi.getSession(sessionId)); setError(null); }

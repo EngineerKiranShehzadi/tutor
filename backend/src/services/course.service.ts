@@ -32,6 +32,7 @@ export async function listCourses(includeArchived = false): Promise<Course[]> {
     GROUP BY c.id ORDER BY c.created_at ASC, c.id ASC`);
   return rows;
 }
+// Read the course.
 export async function getCourse(id: number): Promise<Course> {
   if (!Number.isSafeInteger(id) || id < 1) throw new AppError('Invalid course ID', 400);
   const { rows } = await query<Course>(`SELECT ${FIELDS} FROM courses c
@@ -40,12 +41,14 @@ export async function getCourse(id: number): Promise<Course> {
   if (!rows[0]) throw new AppError('Course not found', 404);
   return rows[0];
 }
+// Find the ID of the default course.
 export async function defaultCourseId(): Promise<number> {
   const { rows } = await query<{ id: number }>(
     "SELECT id FROM courses WHERE legacy_key = 'original-playlist' LIMIT 1");
   if (!rows[0]) throw new AppError('Default course unavailable. Apply migration 022.', 503);
   return rows[0].id;
 }
+// Return the value after checking the input.
 function validated(input: {title: string; subtitle?: string | null; description?: string | null}) {
   const title = (input.title ?? '').trim();
   const subtitle = (input.subtitle ?? '').trim();
@@ -63,6 +66,7 @@ async function assertTitleFree(title: string, exceptId?: number): Promise<void> 
     throw new AppError('A course with this title already exists.', 409);
   }
 }
+// Create the course.
 export async function createCourse(input: {title: string; subtitle?: string | null; description?: string | null}): Promise<Course> {
   const {title, subtitle, description} = validated(input);
   await assertTitleFree(title);
@@ -71,6 +75,7 @@ export async function createCourse(input: {title: string; subtitle?: string | nu
     [title, subtitle, description]);
   return getCourse(rows[0].id);
 }
+// Update the course.
 export async function updateCourse(
   id: number, input: { title?: string | null; subtitle?: string | null; description?: string | null }
 ): Promise<Course> {
@@ -110,6 +115,7 @@ export async function archiveCourse(id: number): Promise<Course> {
   return getCourse(id);
 }
 
+// Restore the course.
 export async function restoreCourse(id: number): Promise<Course> {
   await getCourse(id);
   await query('UPDATE courses SET archived_at = NULL, updated_at = NOW() WHERE id = $1', [id]);

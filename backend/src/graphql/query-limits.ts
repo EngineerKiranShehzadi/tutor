@@ -12,6 +12,7 @@ import { GraphQLError, Kind, type FragmentDefinitionNode, type SelectionSetNode,
 
 export interface QueryLimits { maxDepth: number; maxFields: number }
 
+// Enforce the GraphQL query depth and size limits.
 export function queryLimitsRule({ maxDepth, maxFields }: QueryLimits): ValidationRule {
   return context => {
     const fragments = new Map<string, FragmentDefinitionNode>();
@@ -20,10 +21,12 @@ export function queryLimitsRule({ maxDepth, maxFields }: QueryLimits): Validatio
     }
 
     return {
+      // Check the operation against the GraphQL request limits.
       OperationDefinition(op) {
         let fields = 0;
         let deepest = 0;
         let stop = false;
+        // Visit the child nodes to collect the matching values.
         const walk = (set: SelectionSetNode, depth: number, path: Set<string>): void => {
           for (const sel of set.selections) {
             if (stop) return;

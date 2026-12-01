@@ -15,6 +15,7 @@ const transporter = nodemailer.createTransport({
 
 const FROM = `"${env.EMAIL.FROM_NAME}" <${env.EMAIL.USER}>`;
 
+// Build the email HTML value.
 // ── SHARED EMAIL WRAPPER ───────────────────────────────
 const emailHtml = (userName: string, heading: string, subtext: string, otp: string, note: string) => `
 <!DOCTYPE html>
@@ -88,6 +89,7 @@ const noticeHtml = (userName: string, heading: string, paragraphs: string[], not
   emailHtml(userName, heading, paragraphs.join('</p><p>'), '', note)
     .replace(/<div class="otp-box">[\s\S]*?<\/div>\s*<\/div>/, '');
 
+// Send the admin invite email.
 // ── ADMIN INVITATION ──────────────────────────────────
 export const sendAdminInviteEmail = async (
   to: string,
@@ -121,28 +123,36 @@ export const sendAdminInviteEmail = async (
   logger.info(`Admin invitation email sent to ${to}`);
 };
 
+// Send the admin role granted email.
 // ── ADMIN ROLE GRANTED ────────────────────────────────
 export const sendAdminRoleGrantedEmail = async (
   to: string,
   userName: string,
   byName: string,
+  username: string | null,
 ): Promise<void> => {
   const appUrl = env.FRONTEND_URL ?? '';
+  const signInUrl = appUrl ? `${appUrl}/admin/login` : '';
+  const credentials = username
+    ? `Sign in with the username ${username} and your account password.`
+    : 'Sign in with your admin username and password.';
+  const resetNote = 'If you use Google sign-in, select Forgot password on the admin sign-in page to set a password.';
   await transporter.sendMail({
     from:    FROM,
     to,
     subject: 'You are now an administrator on AskAITutor',
     text:    `${byName} gave you the admin role on AskAITutor. You can manage courses, lectures and students. `
-           + `You will be signed out once, so sign in again to pick up the change.`
-           + (appUrl ? ` ${appUrl}/admin/dashboard` : ''),
+           + `${credentials} ${resetNote}`
+           + (signInUrl ? ` ${signInUrl}` : ''),
     html: noticeHtml(
       userName,
       'You are now an administrator',
       [
         `<strong>${byName}</strong> gave you the admin role on AskAITutor.`,
         `You can now manage courses and lectures, upload teaching material, and see what students are asking.`,
-        `You will be signed out once so the change takes effect; sign in again as usual.`,
-        appUrl ? `<a href="${appUrl}/admin/dashboard" style="color:#065fd4;font-weight:600">Open the admin console</a>` : '',
+        credentials,
+        resetNote,
+        signInUrl ? `<a href="${signInUrl}" style="color:#065fd4;font-weight:600">Sign in to the admin console</a>` : '',
       ].filter(Boolean),
       `If you were not expecting this, contact whoever runs your course — being made an administrator `
       + `gives access to every student's questions.`,
@@ -181,6 +191,7 @@ export const sendPasswordChangedEmail = async (to: string, userName: string): Pr
   logger.info(`Password change notice email sent to ${to}`);
 };
 
+// Send the password reset OTP.
 // ── OTP EMAIL ─────────────────────────────────────────
 export const sendPasswordResetOtp = async (
   to: string,
@@ -204,6 +215,7 @@ export const sendPasswordResetOtp = async (
   logger.info(`Password reset OTP email sent to ${to}`);
 };
 
+// Send the signup verification OTP.
 // ── SIGNUP VERIFICATION OTP EMAIL ─────────────────────
 export const sendSignupVerificationOtp = async (
   to: string,
@@ -274,6 +286,7 @@ export const sendAdminAlertEmail = async (subject: string, lines: string[]): Pro
   logger.info(`Admin alert email sent to ${to.length} recipient(s): ${subject}`);
 };
 
+// Verify the email transport.
 // ── TRANSPORT VERIFY ──────────────────────────────────
 export const verifyEmailTransport = async (): Promise<void> => {
   await transporter.verify();

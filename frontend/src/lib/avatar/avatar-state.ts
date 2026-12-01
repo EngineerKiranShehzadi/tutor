@@ -63,6 +63,7 @@ export interface AvatarPose {
 // Hanging straight down along the body (T-pose arm rotated ~90 degrees), no elbow bend.
 const REST_ARM: ArmPose = { down: 1.5, forward: 0, elbow: 0, wrist: 0 };
 
+// Build the mulberry32 value.
 const mulberry32 = (seed: number) => () => {
   let t = (seed += 0x6d2b79f5);
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -87,9 +88,11 @@ export const GESTURES: GestureDef[] = [
   { name: 'nod',           duration: 0.9, head: { pitch: 0.1 } },
 ];
 
+// Build the damp value.
 const damp = (cur: number, target: number, ratePerSec: number, dt: number) =>
   cur + (target - cur) * (1 - Math.exp(-ratePerSec * Math.max(0, dt)));
 
+// Build the env value.
 const env = (p: number) => Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, p))), 1.4);
 
 export class AvatarPoseDriver {
@@ -106,6 +109,7 @@ export class AvatarPoseDriver {
   /** most recent gesture name, for tests/diagnostics */
   get currentGesture(): string | null { return this.gesture?.def.name ?? null; }
 
+  // Initialize this avatar pose driver.
   constructor(seed = 20260101, private armGestures: boolean = ARM_GESTURES_ENABLED) {
     this.rng = mulberry32(seed);
   }
@@ -152,10 +156,12 @@ export class AvatarPoseDriver {
     // A gesture that is running keeps full weight even if speech just ended,
     // but its envelope already returns to 0, so no jump occurs.
     const g = this.gesture?.def;
+    // Calculate the arm pose for the avatar gesture.
     const gestureArm = (side: 'left' | 'right'): Partial<ArmPose> => (g && g[side]) || {};
 
     // ── breathing and idle sway ─────────────────────────────────────────
     const breath = Math.sin((2 * Math.PI * t) / 4.2);
+    // Build the sway value.
     const sway = (a: number, f: number, ph = 0) => a * Math.sin(2 * Math.PI * f * t + ph);
 
     const head: HeadPose = {
@@ -173,6 +179,7 @@ export class AvatarPoseDriver {
       roll: sway(0.008, 0.09, 1.7),
     };
 
+    // Build the arm value.
     // ── arms: rest + thinking pose + gesture ───────────────────────────
     const arm = (side: 'left' | 'right'): ArmPose => {
       const gv = gestureArm(side);

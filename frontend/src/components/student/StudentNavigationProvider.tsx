@@ -25,9 +25,12 @@ export function StudentNavigationProvider({ children }: { children: React.ReactN
   useEffect(() => {
     const gate = createPrefetchGate();
     let disposed = false;
+    // Read the student navigation provider data.
     const read = (key: string, query: DocumentNode, variables?: Record<string, unknown>) =>
       gate.run(key, () => disposed ? Promise.resolve() : client.query({ query, variables, fetchPolicy: 'network-only' }));
+    // Build the catalog value.
     const catalog = () => Promise.all([read('courses', GET_COURSES), read('lectures', GET_LECTURES)]);
+    // Build the prefetch value.
     const prefetch = (href: string) => {
       const target = studentDestination(href, window.location.origin);
       if (!target || disposed || !navigator.onLine) return;
@@ -43,11 +46,13 @@ export function StudentNavigationProvider({ children }: { children: React.ReactN
     };
     // Metadata only, after authentication. Never generate quizzes or chat sessions.
     void catalog();
+    // Build the intent value.
     const intent = (event: Event) => {
       if (!(event.target instanceof Element)) return;
       const link = event.target.closest('a[href]');
       if (link) prefetch(link.getAttribute('href')!);
     };
+    // Fetch the latest data for the current view.
     const refresh = () => {
       if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       void catalog();

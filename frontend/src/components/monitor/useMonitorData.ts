@@ -33,6 +33,7 @@ export function useMonitorData<T>(
     return () => controller.abort();
   }, [resetKey, tick, retry]);
 
+  // Load the current data again.
   const reload = () => { setState((s) => (s.data ? s : { ...s, loading: true, error: false })); setRetry((n) => n + 1); };
   return { ...state, reload };
 }

@@ -21,6 +21,7 @@ const NORMAL_RESPONSE_STATUSES = new Set([
   'ANSWERED', 'MEMORY_HIT_ANSWERED', 'GREETING_ANSWERED', 'SUMMARY_ANSWERED',
 ]);
 
+// Decide whether this trace should be exported.
 export function decideTraceExport(
   trace: FinishedTrace,
   sampleRate: number,
@@ -53,6 +54,7 @@ export function decideTraceExport(
     : { export: false, reason: 'dropped' };
 }
 
+// Decide whether to export trace.
 export function shouldExportTrace(
   trace: FinishedTrace,
   sampleRate: number,

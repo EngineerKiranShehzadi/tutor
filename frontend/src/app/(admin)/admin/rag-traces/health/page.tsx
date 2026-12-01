@@ -15,6 +15,7 @@ import { fmtDateTime } from '@/lib/chart-format';
 import { fieldLabel } from '@/lib/ui';
 import type { ObservabilityStatus, PhoenixCapabilities } from '@/types/observability';
 
+// Format the duration in milliseconds.
 function fmtMs(ms: number): string { return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(2)}s`; }
 
 // The order health.service.ts checks them in (requiredComponents). Any
@@ -65,6 +66,7 @@ function uptimeCell(h: { uptime: number | null; sampleCount: number } | undefine
   };
 }
 
+// Render the detail.
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline gap-2">
@@ -74,6 +76,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   );
 }
 
+// Render the system health page.
 export default function SystemHealthPage() {
   const [readiness, setReadiness] = useState<ReadinessResult | null>(null);
   const [readinessError, setReadinessError] = useState<string | null>(null);
@@ -88,6 +91,7 @@ export default function SystemHealthPage() {
   // all is already proof that it is up.
   const [roundTripMs, setRoundTripMs] = useState<number | null>(null);
 
+  // Load the health data.
   const load = useCallback(async () => {
     setLoading(true);
     const startedAt = performance.now();

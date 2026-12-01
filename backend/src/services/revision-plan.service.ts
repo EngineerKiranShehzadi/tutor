@@ -1,12 +1,15 @@
 import {query} from '../config/database';
 import {AppError} from '../middleware/errorHandler';
 import {normalizeRevisionGuidance,revisionEligible} from './revision-plan-policy';
+// Keep a positive value or use the fallback.
 const positive=(n:number,label:string)=>{if(!Number.isSafeInteger(n)||n<1)throw new AppError('Invalid '+label,400);return n;};
+// Read the map.
 const readMap=(r:any)=>({
  outcomeId:Number(r.outcome_id),code:r.code,description:r.description,
  lectureId:Number(r.lecture_id),lectureTitle:r.lecture_title,guidance:r.guidance,
  status:r.status,approvedAt:r.approved_at?.toISOString?.()??null
 });
+// List the faculty revision plans.
 export async function listFacultyRevisionPlans(courseId:number){
  positive(courseId,'course');
  const {rows}=await query<any>(`SELECT p.*,o.code,o.description,l.title AS lecture_title FROM approved_revision_plans p
@@ -14,6 +17,7 @@ export async function listFacultyRevisionPlans(courseId:number){
  JOIN lectures l ON l.id=p.lecture_id WHERE o.course_id=$1 ORDER BY o.code`,[courseId]);
  return rows.map(readMap);
 }
+// Load the upsert revision plan result.
 export async function upsertRevisionPlan(adminId:string,courseId:number,outcomeId:number,lectureId:number,guidance:string,approve:boolean){
  positive(courseId,'course');positive(outcomeId,'outcome');positive(lectureId,'lecture');
  let note:string;
@@ -34,6 +38,7 @@ export async function upsertRevisionPlan(adminId:string,courseId:number,outcomeI
  if(!rows.length)throw new AppError('Select a non-archived lecture explicitly mapped to this course outcome',400);
  return listFacultyRevisionPlans(courseId);
 }
+// Load the withdraw revision plan result.
 export async function withdrawRevisionPlan(courseId:number,outcomeId:number){
  positive(courseId,'course');positive(outcomeId,'outcome');
  const {rowCount}=await query(`UPDATE approved_revision_plans p SET status='DRAFT',
@@ -42,6 +47,7 @@ export async function withdrawRevisionPlan(courseId:number,outcomeId:number){
  if(!rowCount)throw new AppError('No approved plan exists for this course outcome',404);
  return listFacultyRevisionPlans(courseId);
 }
+// Return the signed-in user's revision recommendations.
 export async function myRevisionRecommendations(studentId:string,courseId:number){
  positive(courseId,'course');
  // Student ownership is enforced in SQL; no faculty-only draft guidance leaks.

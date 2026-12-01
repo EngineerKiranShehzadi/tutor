@@ -12,6 +12,7 @@ const TABS = [
   { href: '/admin/rag-traces/health', label: 'System Health', icon: 'fas fa-heart-pulse' },
 ];
 
+// Render the observability tabs.
 export function ObservabilityTabs() {
   const pathname = usePathname();
   return (

@@ -56,6 +56,7 @@ export function parseDecompositionResponse(raw: string, maxSubqueries: number): 
   return { decision: 'DECOMPOSE', subqueries, reason };
 }
 
+// Read the configured call decomposition LLM.
 const callDecompositionLlm = async (effectiveQuery: string): Promise<RawDecompositionDecision | null> => {
   const provider = resolveLlmProvider(env.LLM.QUERY_DECOMPOSITION.PROVIDER);
   const model = env.LLM.QUERY_DECOMPOSITION.MODEL;

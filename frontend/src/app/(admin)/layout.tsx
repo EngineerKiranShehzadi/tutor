@@ -5,6 +5,7 @@ import { Logo } from '@/components/ui/Logo';
 import { useRouter, usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/cn';
+import { ADMIN_LOGIN_PATH } from '@/lib/login-path';
 
 // Keep the grouped admin navigation and every adaptive-learning page.
 const COURSE_NAV = [
@@ -32,6 +33,7 @@ const DEV_NAV = [
   { href: '/admin/rag-traces', icon: 'fas fa-timeline', label: 'Observability' },
 ];
 
+// Render the admin layout.
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const { user, isLoading, logout } = useAuth();
   const router   = useRouter();
@@ -40,7 +42,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     if (isLoading) return;
-    if (!user) { router.replace('/login'); return; }
+    if (!user) { router.replace(ADMIN_LOGIN_PATH); return; }
     if (user.role !== 'ADMIN') router.replace('/courses');
   }, [user, isLoading, router]);
 
@@ -58,6 +60,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
+  // Build the nav link value.
   const navLink = (href: string, icon: string, label: string) => {
     const active = pathname === href || pathname.startsWith(href + '/');
     return (

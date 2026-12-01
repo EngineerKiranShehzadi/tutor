@@ -101,6 +101,7 @@ export default function AdminQuestions() {
   const lectures = [...(lectureData?.lectureStatusList ?? [])].sort((a, b) => a.title.localeCompare(b.title));
   const filtering = Boolean(search) || lectureFilter !== 'ALL' || courseFilter !== 'ALL';
 
+  // Export the CSV.
   const exportCSV = async () => {
     setExporting(true); setExportError('');
     try {

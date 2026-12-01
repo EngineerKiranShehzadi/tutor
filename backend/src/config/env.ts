@@ -4,12 +4,14 @@ import type { LlmThinking } from '../llm/llm.types';
 
 dotenv.config({ path: path.join(__dirname, '../../.env') });
 
+// Read a required environment setting.
 const required = (key: string): string => {
   const val = process.env[key];
   if (!val) throw new Error(`Missing required env var: ${key}`);
   return val;
 };
 
+// Read an optional environment value with a fallback.
 const optional = (key: string, fallback: string): string =>
   process.env[key] ?? fallback;
 
@@ -17,6 +19,7 @@ const optional = (key: string, fallback: string): string =>
 // brute-forced offline from a single captured token. Production refuses to boot
 // with one; other environments get a warning so throwaway setups still run.
 const MIN_JWT_SECRET_BYTES = 32;
+// Read the signing secret and check its length.
 const jwtSecret = (key: string): string => {
   const val = required(key);
   if (Buffer.byteLength(val, 'utf8') < MIN_JWT_SECRET_BYTES) {
@@ -33,6 +36,7 @@ const jwtSecret = (key: string): string => {
 // guard silently off) or quietly fell back to the default.
 const rawEnv = (key: string): string => (process.env[key] ?? '').trim();
 
+// Read an environment setting as a nonnegative integer.
 const nonNegativeInt = (key: string, fallback: number): number => {
   const raw = rawEnv(key);
   if (raw === '') return fallback;
@@ -53,6 +57,7 @@ const finiteFloat = (key: string, fallback: number): number => {
   return n;
 };
 
+// Read an environment setting as a positive integer.
 const positiveInt = (key: string, fallback: number): number => {
   const raw = rawEnv(key);
   if (raw === '') return fallback;
@@ -63,6 +68,7 @@ const positiveInt = (key: string, fallback: number): number => {
 // Per-task thinking effort (off|minimal|low|medium|high). An unrecognised
 // value falls back to the task's default rather than failing boot.
 const THINKING_LEVELS: readonly LlmThinking[] = ['off', 'minimal', 'low', 'medium', 'high'];
+// Read the selected reasoning setting.
 const thinking = (key: string, fallback: LlmThinking): LlmThinking => {
   const raw = (process.env[key] ?? '').trim().toLowerCase();
   return (THINKING_LEVELS as readonly string[]).includes(raw) ? (raw as LlmThinking) : fallback;

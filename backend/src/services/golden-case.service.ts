@@ -13,6 +13,7 @@ const VALID_CATEGORIES = new Set([
 ]);
 const VALID_STATUSES = new Set(['DRAFT', 'APPROVED', 'REJECTED', 'NEEDS_EVIDENCE']);
 
+// Require a positive integer for an ID.
 const posInt = (v: number, name: string): number => {
   if (!Number.isSafeInteger(v) || v < 1) throw new AppError(`Invalid ${name}`, 400);
   return v;
@@ -36,19 +37,49 @@ export interface GoldenCase {
   createdAt: string;
 }
 
-const map = (r: any): GoldenCase => ({
+export type GoldenCaseSummary = Pick<GoldenCase, 'id' | 'caseKey' | 'question' | 'category'
+  | 'answerable' | 'reviewStatus' | 'generationMethod' | 'expectedChunkIds'>;
+
+interface GoldenCaseSummaryRow {
+  id: string | number;
+  case_key: string;
+  question: string;
+  expected_chunk_ids: number[];
+  category: string;
+  answerable: boolean;
+  review_status: string;
+  generation_method: string;
+}
+
+interface GoldenCaseRow extends GoldenCaseSummaryRow {
+  lecture_id: number;
+  dataset_version_id: number;
+  expected_answer: string | null;
+  source_chunk_ids: number[];
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  created_at: Date;
+}
+
+// Map the fields shown in the review list.
+const mapSummary = (r: GoldenCaseSummaryRow): GoldenCaseSummary => ({
   id: Number(r.id),
   caseKey: r.case_key,
-  lectureId: Number(r.lecture_id),
-  datasetVersionId: Number(r.dataset_version_id),
   question: r.question,
-  expectedAnswer: r.expected_answer ?? null,
   expectedChunkIds: (r.expected_chunk_ids ?? []).map(Number),
-  sourceChunkIds: (r.source_chunk_ids ?? []).map(Number),
   category: r.category,
   answerable: r.answerable === true,
   reviewStatus: r.review_status,
   generationMethod: r.generation_method,
+});
+
+// Include the additional fields needed for editing and export.
+const map = (r: GoldenCaseRow): GoldenCase => ({
+  ...mapSummary(r),
+  lectureId: Number(r.lecture_id),
+  datasetVersionId: Number(r.dataset_version_id),
+  expectedAnswer: r.expected_answer ?? null,
+  sourceChunkIds: (r.source_chunk_ids ?? []).map(Number),
   reviewedBy: r.reviewed_by ?? null,
   reviewedAt: r.reviewed_at ? new Date(r.reviewed_at).toISOString() : null,
   createdAt: new Date(r.created_at).toISOString(),
@@ -67,6 +98,7 @@ const manualCaseKey = (lectureId: number, datasetVersionId: number, question: st
     .update('manual:' + question.trim().toLowerCase().replace(/\s+/g, ' '))
     .digest('hex').slice(0, 8)}`;
 
+// Check that evidence contains distinct positive chunk IDs.
 const validEvidence = (ids: unknown): ids is number[] =>
   Array.isArray(ids) && ids.every(x => Number.isSafeInteger(x) && (x as number) >= 1) && new Set(ids).size === ids.length;
 
@@ -85,6 +117,29 @@ async function assertEvidenceInVersion(datasetVersionId: number, ids: number[]):
   if (missing.length) {
     throw new AppError(`Chunk ID(s) ${missing.slice(0, 10).join(', ')} are not in dataset version ${datasetVersionId}`, 400);
   }
+}
+
+export interface GoldenBenchmarkLecture {
+  id: number;
+  title: string;
+  archived: boolean;
+  versions: { id: number; versionNo: number; status: string; isActive: boolean }[];
+}
+
+// Load lecture and version options in one query.
+export async function listGoldenBenchmarkLectures(): Promise<GoldenBenchmarkLecture[]> {
+  const { rows } = await query<GoldenBenchmarkLecture>(
+    `SELECT l.id, l.title, (l.archived_at IS NOT NULL) AS archived,
+            COALESCE(json_agg(json_build_object(
+              'id', v.id, 'versionNo', v.version_no, 'status', v.status,
+              'isActive', (v.id = l.active_version_id) IS TRUE
+            ) ORDER BY v.version_no DESC) FILTER (WHERE v.id IS NOT NULL), '[]'::json) AS versions
+       FROM lectures l
+       LEFT JOIN dataset_versions v ON v.lecture_id = l.id
+      GROUP BY l.id
+      ORDER BY l.created_at DESC, l.id DESC`,
+  );
+  return rows;
 }
 
 /**
@@ -122,42 +177,74 @@ export async function generateDraftCases(lectureId: number, datasetVersionId: nu
     [datasetVersionId, lectureId]
   );
 
-  let created = 0;
-  for (const r of rows) {
-    const key = caseKey(lectureId, datasetVersionId, r.qa_id);
-    const ids = (r.chunk_ids ?? []).map(Number);
-    const ins = await query<{ id: number }>(
-      `INSERT INTO golden_benchmark_cases
+  const drafts = rows.map(r => ({
+    case_key: caseKey(lectureId, datasetVersionId, r.qa_id),
+    question: String(r.question ?? '').trim(),
+    // Normalize a surrogate that the character cap may have split before JSONB decoding.
+    answer: Buffer.from((r.answer ?? '').slice(0, 20000), 'utf8').toString('utf8'),
+    chunk_ids: (r.chunk_ids ?? []).map(Number),
+    qa_id: r.qa_id,
+  }));
+  if (!drafts.length) return { datasetVersionId, lectureId, candidateChunks: 0, created: 0, skipped: 0 };
+
+  // Consistent key order also lets concurrent draft requests resolve conflicts in the same order.
+  const inserted = await query(
+    `INSERT INTO golden_benchmark_cases
          (case_key, lecture_id, dataset_version_id, question, expected_answer,
           expected_chunk_ids, source_chunk_ids, category, answerable,
           review_status, generation_method, generation_metadata)
-       VALUES ($1,$2,$3,$4,$5,$6::int[],$6::int[],'factual',TRUE,'DRAFT','DETERMINISTIC_CHUNK',
-               jsonb_build_object('qaId',$7::text,'pieceCount',cardinality($6::int[])))
-       ON CONFLICT (dataset_version_id, case_key) DO NOTHING
-       RETURNING id`,
-      [key, lectureId, datasetVersionId, String(r.question ?? '').trim(),
-       (r.answer ?? '').slice(0, 20000), ids, r.qa_id]
-    );
-    if (ins.rows.length) created++;
-  }
+     SELECT d.case_key, $1, $2, d.question, d.answer, d.chunk_ids, d.chunk_ids,
+            'factual', TRUE, 'DRAFT', 'DETERMINISTIC_CHUNK',
+            jsonb_build_object('qaId', d.qa_id, 'pieceCount', cardinality(d.chunk_ids))
+       FROM jsonb_to_recordset($3::jsonb) AS d(case_key text, question text, answer text, chunk_ids int[], qa_id text)
+      ORDER BY d.case_key
+     ON CONFLICT (dataset_version_id, case_key) DO NOTHING`,
+    [lectureId, datasetVersionId, JSON.stringify(drafts)],
+  );
 
+  const created = inserted.rowCount ?? 0;
   const skipped = rows.length - created;
   return { datasetVersionId, lectureId, candidateChunks: rows.length, created, skipped };
 }
 
-export async function listGoldenCases(datasetVersionId: number, status?: string, limit = 500) {
+// Build the shared filter and ID cursor for both case lists.
+function casePageFilter(datasetVersionId: number, status: string | undefined, limit: number, afterId?: number | null) {
   posInt(datasetVersionId, 'datasetVersionId');
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2000) throw new AppError('Limit must be 1–2000', 400);
   if (status !== undefined && !VALID_STATUSES.has(status)) throw new AppError('Invalid review status', 400);
   const params: unknown[] = [datasetVersionId];
-  let where = 'dataset_version_id = $1';
-  if (status) { params.push(status); where += ` AND review_status = $${params.length}`; }
+  const conditions = ['dataset_version_id = $1'];
+  if (status) {
+    params.push(status);
+    conditions.push(`review_status = $${params.length}`);
+  }
+  if (afterId != null) {
+    params.push(posInt(afterId, 'afterId'));
+    conditions.push(`id > $${params.length}`);
+  }
   params.push(limit);
-  const { rows } = await query<any>(
-    `SELECT * FROM golden_benchmark_cases WHERE ${where} ORDER BY id LIMIT $${params.length}`,
+  return { clause: `WHERE ${conditions.join(' AND ')} ORDER BY id LIMIT $${params.length}`, params };
+}
+
+// Load complete cases for callers that need answers and provenance.
+export async function listGoldenCases(datasetVersionId: number, status?: string, limit = 500, afterId?: number | null) {
+  const { clause, params } = casePageFilter(datasetVersionId, status, limit, afterId);
+  const { rows } = await query<GoldenCaseRow>(
+    `SELECT * FROM golden_benchmark_cases ${clause}`,
     params
   );
   return rows.map(map);
+}
+
+// Load only the fields the admin review page displays.
+export async function listGoldenCaseSummaries(datasetVersionId: number, status?: string, limit = 41, afterId?: number | null) {
+  const { clause, params } = casePageFilter(datasetVersionId, status, limit, afterId);
+  const { rows } = await query<GoldenCaseSummaryRow>(
+    `SELECT id, case_key, question, expected_chunk_ids, category, answerable, review_status, generation_method
+       FROM golden_benchmark_cases ${clause}`,
+    params
+  );
+  return rows.map(mapSummary);
 }
 
 /**
@@ -181,7 +268,7 @@ export async function reviewGoldenCase(
   if (!VALID_STATUSES.has(input.status)) throw new AppError('Invalid review status', 400);
   if (input.category !== undefined && !VALID_CATEGORIES.has(input.category)) throw new AppError('Invalid category', 400);
 
-  const cur = await query<any>(`SELECT * FROM golden_benchmark_cases WHERE id = $1`, [id]);
+  const cur = await query<GoldenCaseRow>(`SELECT * FROM golden_benchmark_cases WHERE id = $1`, [id]);
   if (!cur.rows.length) throw new AppError('Golden case not found', 404);
   const existing = map(cur.rows[0]);
 
@@ -201,7 +288,7 @@ export async function reviewGoldenCase(
   }
   if (input.expectedChunkIds !== undefined) await assertEvidenceInVersion(existing.datasetVersionId, expected);
 
-  const { rows } = await query<any>(
+  const { rows } = await query<GoldenCaseRow>(
     `UPDATE golden_benchmark_cases
         SET review_status = $2, question = $3, category = $4, answerable = $5,
             expected_chunk_ids = $6::int[],
@@ -251,7 +338,7 @@ export async function createGoldenCase(
   if (!owns.rows.length) throw new AppError('Dataset version does not belong to this lecture', 404);
   await assertEvidenceInVersion(datasetVersionId, expected);
 
-  const { rows } = await query<any>(
+  const { rows } = await query<GoldenCaseRow>(
     `INSERT INTO golden_benchmark_cases
        (case_key, lecture_id, dataset_version_id, question, expected_answer,
         expected_chunk_ids, source_chunk_ids, category, answerable,
@@ -293,7 +380,7 @@ export async function approveAllDrafts(reviewerId: string | null, datasetVersion
  */
 export async function exportApprovedGold(datasetVersionId: number) {
   posInt(datasetVersionId, 'datasetVersionId');
-  const { rows } = await query<any>(
+  const { rows } = await query<GoldenCaseRow & { reviewer_label: string }>(
     `SELECT g.*, COALESCE(u.name, u.email, g.reviewed_by::text, 'faculty') AS reviewer_label
        FROM golden_benchmark_cases g
        LEFT JOIN users u ON u.id = g.reviewed_by

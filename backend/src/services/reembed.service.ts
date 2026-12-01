@@ -30,6 +30,7 @@ export interface ReembedResult {
   error?: string;
 }
 
+// Load the reembed lectures result.
 export async function reembedLectures(opts: { apply: boolean; lectureIds?: number[]; finish?: FinishDeps }): Promise<ReembedResult[]> {
   const { rows: lectures } = await query<{ id: number; title: string; in_flight: boolean }>(
     `SELECT l.id, l.title,

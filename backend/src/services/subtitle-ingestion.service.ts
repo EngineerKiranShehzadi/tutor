@@ -12,8 +12,10 @@ const MAX_TEXT_BYTES = 4_000_000;
 const MAX_GROUP_CHARS = 950;
 const MAX_GROUP_MS = 90_000;
 
+// Check whether the value matches the subtitle extension condition.
 export const isSubtitleExtension = (ext: string): boolean => ext === '.srt' || ext === '.vtt';
 
+// Build the timestamp ms value.
 const timestampMs = (value: string): number | null => {
   const match = /^(?:(\d{1,3}):)?(\d{2}):(\d{2})[.,](\d{3})$/.exec(value);
   if (!match) return null;
@@ -22,11 +24,13 @@ const timestampMs = (value: string): number | null => {
   return (((hours * 60) + minutes) * 60 + seconds) * 1000 + millis;
 };
 
+// Format the caption time.
 export const formatCaptionTime = (ms: number): string => {
   const h = Math.floor(ms / 3_600_000), m = Math.floor(ms / 60_000) % 60, s = Math.floor(ms / 1000) % 60;
   return [h, m, s].map(n => String(n).padStart(2, '0')).join(':') + '.' + String(ms % 1000).padStart(3, '0');
 };
 
+// Build the clean caption value.
 const cleanCaption = (value: string): string =>
   value.replace(/<[^>]*>/g, '')
     .replace(/&(?:amp|lt|gt|quot|apos|nbsp);/g, m =>
@@ -34,6 +38,7 @@ const cleanCaption = (value: string): string =>
     .replace(/\{\\an\d+\}/g, '')
     .replace(/\s+/g, ' ').trim();
 
+// Parse the subtitle.
 export function parseSubtitle(buffer: Buffer, extension: string): CaptionCue[] {
   if (!isSubtitleExtension(extension)) throw new AppError('Unsupported subtitle format', 400);
   if (!buffer.length || buffer.length > MAX_TEXT_BYTES) throw new AppError('Subtitle file is empty or too large', 413);
@@ -64,11 +69,13 @@ export function parseSubtitle(buffer: Buffer, extension: string): CaptionCue[] {
   return cues;
 }
 
+// Read the configured caption cues to rows.
 export function captionCuesToRows(filename: string, cues: CaptionCue[]): SubtitleRows {
   const safeName = path.basename(filename).replace(/[\x00-\x1f]/g, ' ').slice(0, 140);
   if (!safeName || !cues.length) throw new AppError('Empty subtitle content', 422);
   const rows: RawRow[] = [];
   let group: CaptionCue[] = [];
+  // Send or save the buffered data.
   const flush = () => {
     if (!group.length) return;
     const start = formatCaptionTime(group[0].startMs);
@@ -100,5 +107,6 @@ export function captionCuesToRows(filename: string, cues: CaptionCue[]): Subtitl
   return { rows, warnings: [], units: cues.length };
 }
 
+// Build the subtitle to rows value.
 export const subtitleToRows = (filename: string, buffer: Buffer, extension: string): SubtitleRows =>
   captionCuesToRows(filename, parseSubtitle(buffer, extension));

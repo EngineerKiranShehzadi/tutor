@@ -29,6 +29,7 @@ import { ANSWER_PROMPT_VERSION } from './answer-generation.service';
 // rule as for SYSTEM_PROMPT.
 const AGENT_FINGERPRINT_FORMAT = 1;
 
+// Compute the agent config fingerprint.
 export const computeAgentConfigFingerprint = (
   profile: Pick<LectureAgentProfile, 'agent_name' | 'instructions'>
 ): string => {
@@ -68,6 +69,7 @@ const resolvePromptVersion = (explicit: string | undefined): string | null => {
 // can't survive into the key.
 const EDGE_PUNCTUATION = /^[\s?!.,;:"'()]+|[\s?!.,;:"'()]+$/g;
 
+// Normalize the query.
 export const normalizeQuery = (question: string): string =>
   question
     .normalize('NFKC')

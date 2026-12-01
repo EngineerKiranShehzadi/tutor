@@ -8,8 +8,10 @@ type Level = 'ok' | 'warn' | 'down' | 'unknown';
 // stops students from getting answers.
 const REQUIRED = ['database', 'pgvector', 'embeddingServer', 'reranker', 'answerLlm'];
 
+// Join the names.
 const joinNames = (names: string[]) => names.join(' and ');
 
+// Build the describe health value.
 export function describeHealth(h: ReadinessResult | null): { level: Level; text: string; notes: string[]; checked: string[] } {
   if (!h) return { level: 'unknown', text: 'Health check could not be loaded', notes: [], checked: [] };
   const entries = Object.entries(h.components ?? {});
@@ -70,6 +72,7 @@ const DOT: Record<Level, string> = {
   unknown: 'bg-[var(--muted2)]',
 };
 
+// Render the status banner.
 export function StatusBanner({ health, loading, checkedAt }: {
   health: ReadinessResult | null; loading: boolean; checkedAt?: Date | null;
 }) {

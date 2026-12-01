@@ -18,6 +18,7 @@ interface Props {
   message?: string;
 }
 
+// Render the OTP verification step.
 export const OtpVerificationStep = ({
   email,
   otp,

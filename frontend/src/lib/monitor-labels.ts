@@ -123,6 +123,7 @@ export const ATTENTION_NOT_READY_LABELS: Record<string, string> = {
   STALE_EMBEDDING_MODEL: 'Lecture not ready — some answers need re-processing',
 };
 
+// Check whether the input matches the not ready label pattern.
 function notReadyLabel(reason?: string | null): string {
   if (!reason) return 'Lecture not ready yet';
   const [code, counts] = reason.split(' ');
@@ -210,6 +211,7 @@ export const MEMORY_RESULT_LABELS: Record<string, string> = {
   NOT_ATTEMPTED: 'Not attempted',
 };
 
+// Choose the matching item from the available options.
 const pick = (map: Record<string, string>, code: string | null | undefined, fallback: string): string =>
   (code != null && Object.prototype.hasOwnProperty.call(map, code) ? map[code] : fallback);
 
@@ -217,14 +219,22 @@ const pick = (map: Record<string, string>, code: string | null | undefined, fall
 // unmapped route or memory result is a real value the reader may need to see,
 // not an unknown.
 export const routeLabel = (c?: string | null) => (c ? pick(ROUTE_LABELS, c, c) : '—');
+// Return the memory result label.
 export const memoryResultLabel = (c?: string | null) => (c ? pick(MEMORY_RESULT_LABELS, c, c) : '—');
 
+// Return the response status label.
 export const responseStatusLabel = (c?: string | null) => pick(RESPONSE_STATUS_LABELS, c, GENERIC.responseStatus);
+// Return the not found reason label.
 export const notFoundReasonLabel = (c?: string | null) => pick(NOT_FOUND_REASON_LABELS, c, GENERIC.notFoundReason);
+// Return the error code label.
 export const errorCodeLabel = (c?: string | null) => pick(ERROR_CODE_LABELS, c, GENERIC.errorCode);
+// Return the stage label.
 export const stageLabel = (c?: string | null) => pick(STAGE_LABELS, c, GENERIC.stage);
+// Return the verifier reason label.
 export const verifierReasonLabel = (c?: string | null) => pick(VERIFIER_REASON_LABELS, c, GENERIC.verifierReason);
+// Return the attention reason label.
 export const attentionReasonLabel = (c?: string | null) => pick(ATTENTION_REASON_LABELS, c, GENERIC.attentionReason);
+// Return the component label.
 export const componentLabel = (c?: string | null) => pick(COMPONENT_LABELS, c, GENERIC.component);
 
 // One specific label per cause on an attention row (error code, outcome,

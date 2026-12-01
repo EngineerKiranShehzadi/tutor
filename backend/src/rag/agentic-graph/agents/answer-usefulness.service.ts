@@ -34,6 +34,7 @@ const UsefulnessResponse = z.object({
   reason: z.string().optional().default(''),
 });
 
+// Check whether the draft answers the question.
 export async function judgeUsefulness(
   question: string,
   draft: string,

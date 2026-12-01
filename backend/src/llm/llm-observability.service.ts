@@ -22,6 +22,7 @@ export interface LlmDiagnostic {
   validContextSupplied?: boolean;
 }
 
+// Log the LLM diagnostic.
 export function logLlmDiagnostic(diag: LlmDiagnostic): void {
   const parts = [
     `op=${diag.operationType}`,
@@ -71,6 +72,7 @@ export async function withLlmDiagnostic<T>(
   extractTokens?: (result: T) => { input?: number; output?: number; finishReason?: string }
 ): Promise<T> {
   const trace = getActiveTrace();
+  // Run the LLM observability operation.
   const run = async (): Promise<T> => {
     const start = process.hrtime.bigint();
     try {

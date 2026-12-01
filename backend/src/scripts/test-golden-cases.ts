@@ -8,6 +8,7 @@
  * Usage: node_modules/.bin/ts-node --transpile-only src/scripts/test-golden-cases.ts
  */
 import { strict as assert } from 'assert';
+import { createHash } from 'crypto';
 import Module from 'module';
 
 type Row = Record<string, any>;
@@ -16,6 +17,7 @@ const calls: { sql: string; params: unknown[] }[] = [];
 // Fake corpus: lecture 2 owns version 8 (chunks 101–103); lecture 4 owns version 16 (chunk 201).
 const versions = new Map<number, number>([[8, 2], [16, 4]]);
 const versionChunks = new Map<number, Set<number>>([[8, new Set([101, 102, 103])], [16, new Set([201])]]);
+const draftSources = new Map<number, Row[]>();
 const cases = new Map<number, Row>();
 let nextId = 1;
 const baseRow = (r: Row): Row => ({
@@ -28,15 +30,48 @@ cases.set(nextId, baseRow({
   answerable: true, review_status: 'DRAFT', generation_method: 'DETERMINISTIC_CHUNK',
 }));
 
-async function fakeQuery(sql: string, params: unknown[] = []): Promise<{ rows: Row[] }> {
+async function fakeQuery(sql: string, params: unknown[] = []): Promise<{ rows: Row[]; rowCount?: number }> {
   calls.push({ sql, params });
   const s = sql.replace(/\s+/g, ' ');
   if (s.includes('FROM dataset_versions WHERE id = $1 AND lecture_id = $2')) {
     return { rows: versions.get(params[0] as number) === params[1] ? [{ ok: 1 }] : [] };
   }
+  if (s.includes('FROM dataset_versions v JOIN lectures l')) {
+    return { rows: versions.get(params[0] as number) === params[1]
+      ? [{ title: 'Fixture lecture', version_no: 1, status: 'SUPERSEDED' }] : [] };
+  }
+  if (s.includes('FROM golden_benchmark_cases g LEFT JOIN users')) {
+    return { rows: [...cases.values()]
+      .filter(c => c.dataset_version_id === params[0] && c.review_status === 'APPROVED')
+      .map(c => ({ ...c, reviewer_label: 'faculty' })) };
+  }
+  if (s.includes('SELECT COUNT(*) AS members') && s.includes('bad_dims')) {
+    return { rows: [{ members: '3', wrong_model: '0', no_vec: '0', bad_dims: '0', bad_vec: '0' }] };
+  }
+  if (s.includes('FROM dataset_version_chunks') && (s.includes('GROUP BY qa_id') || s.includes('ORDER BY random()'))) {
+    return { rows: [] };
+  }
+  if (s.includes('GROUP BY c.qa_id')) {
+    return { rows: draftSources.get(params[0] as number) ?? [] };
+  }
   if (s.includes('FROM dataset_version_chunks') && s.includes('ANY($2::int[])')) {
     const set = versionChunks.get(params[0] as number) ?? new Set<number>();
     return { rows: (params[1] as number[]).filter(id => set.has(id)).map(chunk_id => ({ chunk_id })) };
+  }
+  if (s.startsWith('INSERT INTO golden_benchmark_cases') && s.includes('jsonb_to_recordset')) {
+    const [lecture, version, payload] = params as [number, number, string];
+    let rowCount = 0;
+    for (const draft of JSON.parse(payload) as Row[]) {
+      if ([...cases.values()].some(c => c.dataset_version_id === version && c.case_key === draft.case_key)) continue;
+      const id = nextId++;
+      cases.set(id, baseRow({
+        id, case_key: draft.case_key, lecture_id: lecture, dataset_version_id: version,
+        question: draft.question, expected_answer: draft.answer, expected_chunk_ids: draft.chunk_ids,
+        category: 'factual', answerable: true, review_status: 'DRAFT', generation_method: 'DETERMINISTIC_CHUNK',
+      }));
+      rowCount++;
+    }
+    return { rows: [], rowCount };
   }
   if (s.startsWith('INSERT INTO golden_benchmark_cases')) {
     const [key, lec, ver, question, answer, expected, category, answerable, method] = params as any[];
@@ -52,6 +87,16 @@ async function fakeQuery(sql: string, params: unknown[] = []): Promise<{ rows: R
   if (s.startsWith('SELECT * FROM golden_benchmark_cases WHERE id = $1')) {
     const r = cases.get(params[0] as number);
     return { rows: r ? [r] : [] };
+  }
+  if (s.includes('FROM golden_benchmark_cases WHERE dataset_version_id = $1') && s.includes('ORDER BY id LIMIT')) {
+    const filter = /review_status = \$(\d+)/.exec(s);
+    const cursor = /id > \$(\d+)/.exec(s);
+    const rows = [...cases.values()].filter(row =>
+      row.dataset_version_id === params[0]
+      && (!filter || row.review_status === params[Number(filter[1]) - 1])
+      && (!cursor || row.id > Number(params[Number(cursor[1]) - 1]))
+    );
+    return { rows: rows.sort((a, b) => a.id - b.id).slice(0, Number(params[params.length - 1])) };
   }
   if (s.startsWith('UPDATE golden_benchmark_cases')) {
     const [id, status, question, category, answerable, expected, reviewer] = params as any[];
@@ -89,6 +134,37 @@ const status = async (p: Promise<unknown>): Promise<number | 'ok'> => {
 let passed = 0;
 const tests: [string, () => Promise<void>][] = [];
 const test = (name: string, fn: () => Promise<void>) => tests.push([name, fn]);
+
+test('draft generation inserts a whole version in one write and preserves existing reviews', async () => {
+  versions.set(18, 6);
+  draftSources.set(18, Array.from({ length: 48 }, (_, i) => ({
+    qa_id: `qa-${i}`, question: `  What is benchmark case ${i}?  `,
+    answer: 'An answer', chunk_ids: [301 + i],
+  })));
+  const before = calls.length;
+  const first = await golden.generateDraftCases(6, 18);
+  assert.deepEqual(first, { lectureId: 6, datasetVersionId: 18, candidateChunks: 48, created: 48, skipped: 0 });
+  assert.equal(calls.slice(before).filter(c => c.sql.includes('INSERT INTO golden_benchmark_cases')).length, 1);
+  const one = [...cases.values()].find(c => c.dataset_version_id === 18)!;
+  await golden.reviewGoldenCase('admin-1', one.id, { status: 'APPROVED', question: 'A reviewed question?' });
+  const second = await golden.generateDraftCases(6, 18);
+  assert.equal(second.created, 0);
+  assert.equal(second.skipped, 48);
+  assert.equal(cases.get(one.id)!.review_status, 'APPROVED');
+  assert.equal(cases.get(one.id)!.question, 'A reviewed question?');
+});
+
+test('compact case pages honor the version, status, and cursor without loading answers', async () => {
+  const firstPage = await golden.listGoldenCaseSummaries(18, 'DRAFT', 3);
+  const secondPage = await golden.listGoldenCaseSummaries(18, 'DRAFT', 3, firstPage[2].id);
+  assert.equal(firstPage.length, 3);
+  assert.equal(secondPage.length, 3);
+  assert(secondPage[0].id > firstPage[2].id);
+  assert(secondPage.every((row: Row) => row.reviewStatus === 'DRAFT' && row.caseKey.startsWith('L6-V18-')));
+  assert.equal('expectedAnswer' in firstPage[0], false);
+  assert.doesNotMatch(calls[calls.length - 1].sql, /SELECT \*|expected_answer|generation_metadata/);
+  assert.equal(await status(golden.listGoldenCaseSummaries(18, 'DRAFT', 3, 0)), 400);
+});
 
 // ── Manual cases (the only way to add an unsupported case to the bank) ──
 test('createGoldenCase is exported', async () => {
@@ -184,6 +260,98 @@ test('import accepts a ~900k-char pretty predictions.json (317 cases with --answ
 
 test('import still rejects absurdly large JSON', async () => {
   assert.equal(await status(bench.importRagBenchmark('admin-1', 'Too big', 'x'.repeat(3_000_001), '{}')), 400);
+});
+
+const live = require('../services/rag-benchmark-live.service') as typeof import('../services/rag-benchmark-live.service');
+const capture = require('../services/rag-benchmark-capture.service') as typeof import('../services/rag-benchmark-capture.service');
+const startLiveRun = (fingerprint: string, onProgress = (_completed: number, _total: number) => {}) =>
+  live.runGoldenBenchmark('admin-1', 2, 8, fingerprint, new AbortController().signal, onProgress);
+
+function datasetForLiveEvaluation() {
+  for (let i = 0; i < 10; i++) {
+    const id = nextId++;
+    cases.set(id, baseRow({
+      id, case_key: `L2-V8-test-${id}`, lecture_id: 2, dataset_version_id: 8,
+      question: `Approved question number ${i}?`, expected_chunk_ids: i ? [101] : [],
+      category: i ? 'factual' : 'unsupported', answerable: i > 0, review_status: 'APPROVED',
+    }));
+  }
+}
+
+test('empty versions cannot run and a version from another lecture is rejected', async () => {
+  assert.equal(await status(live.prepareGoldenBenchmark(2, 16)), 404);
+  const prepared = await live.prepareGoldenBenchmark(4, 16);
+  assert.equal(prepared.caseCount, 0);
+  assert.match(prepared.evaluationIssue ?? '', /10–2000/);
+  const result = live.runGoldenBenchmark('admin-1', 4, 16, prepared.fingerprint, new AbortController().signal, () => {});
+  assert.equal(await status(result), 400);
+});
+
+test('live run scores the exported snapshot on its pinned version and saves measured metrics', async () => {
+  datasetForLiveEvaluation();
+  const original = capture.captureRagCase;
+  capture.captureRagCase = async c => {
+    assert.deepEqual([c.lectureId, c.datasetVersionId], [2, 8]);
+    return {
+      id: c.id, lectureId: c.lectureId, datasetVersionId: c.datasetVersionId,
+      vectorIds: [102, 101], hybridIds: [102, 101], dedupSelectionIds: c.answerable ? [101] : [],
+      rerankedIds: [101, 102], finalContextIds: c.answerable ? [101] : [], citationChunkIds: [],
+      refused: !c.answerable, latencyMs: 100,
+      human: { answerCorrect: 'UNREVIEWED', grounded: 'UNREVIEWED', citationValid: 'UNREVIEWED' },
+    };
+  };
+  try {
+    const prepared = await live.prepareGoldenBenchmark(2, 8);
+    assert.equal(prepared.evaluationIssue, null);
+    assert.equal(prepared.fingerprint, createHash('sha256').update(prepared.goldJson).digest('hex'));
+    assert.equal(JSON.parse(prepared.goldJson).cases.length, 11);
+    const progress: number[] = [];
+    const run = await startLiveRun(prepared.fingerprint, (n, total) => {
+      assert.equal(total, 11);
+      progress.push(n);
+    });
+    const metrics = JSON.parse(run.metrics);
+    assert.deepEqual(progress, Array.from({ length: 12 }, (_, i) => i));
+    assert.deepEqual(run.lectureVersions, ['2:8']);
+    assert.equal(metrics.retrieval.vector.mrr, 0.55);
+    assert.equal(metrics.retrieval.finalContext.recallAt5, 0.95);
+    assert.equal(metrics.refusal.unsupportedCorrectRate, 1);
+    assert.equal(metrics.citations.recall, null);
+    assert.equal(metrics.human.answerCorrect.passRate, null);
+  } finally {
+    capture.captureRagCase = original;
+  }
+});
+
+test('editing an approved case invalidates its earlier gold.json fingerprint', async () => {
+  const prepared = await live.prepareGoldenBenchmark(2, 8);
+  const before = calls.length;
+  const approved = cases.get(1)!;
+  cases.set(1, { ...approved, question: 'What is the role of prompt engineering?' });
+  try {
+    await assert.rejects(startLiveRun(prepared.fingerprint), /Generate a fresh gold.json/);
+    assert.equal(calls.slice(before).some(c => c.sql.includes('INSERT INTO rag_benchmark_runs')), false);
+  } finally {
+    cases.set(1, approved);
+  }
+});
+
+test('a retrieval failure never saves partial scores', async () => {
+  const prepared = await live.prepareGoldenBenchmark(2, 8);
+  const original = capture.captureRagCase;
+  capture.captureRagCase = async c => ({
+    id: c.id, lectureId: c.lectureId, datasetVersionId: c.datasetVersionId,
+    vectorIds: [], hybridIds: [], dedupSelectionIds: [], rerankedIds: [], finalContextIds: [],
+    citationChunkIds: [], refused: false, latencyMs: 100, captureError: 'simulated outage',
+    human: { answerCorrect: 'UNREVIEWED', grounded: 'UNREVIEWED', citationValid: 'UNREVIEWED' },
+  });
+  const before = calls.length;
+  try {
+    assert.equal(await status(startLiveRun(prepared.fingerprint)), 503);
+    assert.equal(calls.slice(before).some(c => c.sql.includes('INSERT INTO rag_benchmark_runs')), false);
+  } finally {
+    capture.captureRagCase = original;
+  }
 });
 
 // ── Automatic drafting when a dataset version goes live ──

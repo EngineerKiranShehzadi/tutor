@@ -36,9 +36,12 @@ ORDER BY s.lecture_id, s.position`;
 type Entry = { expires: number; sources: QuizSource[] };
 const cache = new Map<string, Entry>();
 const pending = new Map<string, Promise<QuizSource[]>>();
+// Copy the value for later use.
 const copy = (sources: QuizSource[]) => sources.map(s => ({ ...s }));
+// Build the key for this operation.
 const keyFor = (course: number, s: EvidenceScope) => `${course}:${s.lectureId}:${s.versionId}:${POLICY}`;
 
+// Load the quiz evidence pools.
 export async function loadQuizEvidencePools(courseId: number, scopes: EvidenceScope[]): Promise<EvidencePool[]> {
   if (!Number.isSafeInteger(courseId) || courseId <= 0 || scopes.length < 1 || scopes.length > 50 ||
       scopes.some(s => !Number.isSafeInteger(s.lectureId) || s.lectureId <= 0 || !Number.isSafeInteger(s.versionId) || s.versionId <= 0) ||
@@ -102,6 +105,7 @@ export function selectQuizEvidence(sources: QuizSource[], seed: string, usedSour
   for (let i = 0; i < count; i++) {
     const bucket = candidates.slice(Math.floor(i * candidates.length / count), Math.floor((i + 1) * candidates.length / count));
     bucket.sort((a, b) => {
+      // Build the rank value.
       const rank = (s: QuizSource) => (usedSourceIds.has(s.id) ? 2 : 0) + (s.topic?.trim() && topics.has(s.topic.trim().toLowerCase()) ? 1 : 0);
       return rank(a) - rank(b) || createHash('sha256').update(`${seed}:${a.id}`).digest('hex').localeCompare(createHash('sha256').update(`${seed}:${b.id}`).digest('hex'));
     });

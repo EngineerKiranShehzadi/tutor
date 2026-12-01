@@ -10,6 +10,7 @@ import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { REFRESH_COOKIE, REFRESH_COOKIE_OPTS, VERIFY_TICKET_COOKIE_OPTS, CLEAR_COOKIE_OPTS } from '../utils/auth-cookies';
 
+// Send an HTTPS POST request and read the response.
 function httpsPost(url: string, body: string, headers: Record<string, string>): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     try {
@@ -34,6 +35,7 @@ function httpsPost(url: string, body: string, headers: Record<string, string>): 
   });
 }
 
+// Send an HTTPS GET request and read the response.
 function httpsGet(url: string, headers: Record<string, string>): Promise<{ status: number; body: string }> {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
@@ -69,32 +71,53 @@ export const loginValidators = [
   body('password').notEmpty().withMessage('Password is required'),
 ];
 
+export const adminLoginValidators = [
+  body('username').isString().bail().trim().matches(/^[a-z0-9][a-z0-9_-]{2,63}$/i).withMessage('Valid username required'),
+  body('password').isString().bail().notEmpty().withMessage('Password is required'),
+];
+
 export const resendLoginOtpValidators = [
   body('email').isEmail().withMessage('Valid email required'),
 ];
 
-// ── Controllers ───────────────────────────────────────
-export const login = asyncHandler(async (req: Request, res: Response) => {
-  const { email, password } = req.body;
-  logger.info(`[AUTH] Login attempt: "${email}"`);
-  const result = await AuthService.loginUser(email, password);
-
+// Return the login result and set the matching cookie.
+const sendLoginResult = (res: Response, result: Awaited<ReturnType<typeof AuthService.loginUser>>) => {
   if (result.status === 'AUTHENTICATED') {
     // The refresh token goes only in the httpOnly cookie, never in the body —
     // no script on the page (or body logger) may ever see it.
     const { refreshToken: refresh, ...body } = result;
     res.cookie(REFRESH_COOKIE, refresh, REFRESH_COOKIE_OPTS);
-    logger.info(`[AUTH] ✅ Login success: "${email}" role=${result.user.role}`);
     sendSuccess(res, 'Logged in successfully', body);
   } else {
     // The ticket goes in an httpOnly cookie, never in the body.
     const { verificationTicket, ...body } = result;
     res.cookie(AuthService.VERIFY_TICKET_COOKIE, verificationTicket, VERIFY_TICKET_COOKIE_OPTS);
-    logger.info(`[AUTH] ⚠️  Email verification required for: "${email}"`);
+    logger.info(`[AUTH] ⚠️  Email verification required for: "${result.email}"`);
     sendSuccess(res, 'Email verification required', body, 200);
   }
+};
+
+// Sign in the account using the supplied credentials.
+// ── Controllers ───────────────────────────────────────
+export const login = asyncHandler(async (req: Request, res: Response) => {
+  const { email, password } = req.body;
+  logger.info(`[AUTH] Login attempt: "${email}"`);
+  sendLoginResult(res, await AuthService.loginUser(email, password));
 });
 
+// Sign in a student with email and password.
+export const studentLogin = asyncHandler(async (req: Request, res: Response) => {
+  const { email, password } = req.body;
+  sendLoginResult(res, await AuthService.loginUser(email, password, 'STUDENT'));
+});
+
+// Sign in an admin with a username and password.
+export const adminLogin = asyncHandler(async (req: Request, res: Response) => {
+  const { username, password } = req.body;
+  sendLoginResult(res, await AuthService.loginAdmin(username, password));
+});
+
+// Exchange the refresh token for a new session token.
 export const refreshToken = asyncHandler(async (req: Request, res: Response) => {
   const token = req.cookies?.[REFRESH_COOKIE];
   if (!token) {
@@ -138,11 +161,13 @@ export const logoutAll = asyncHandler(async (req: Request, res: Response) => {
   sendSuccess(res, 'Logged out of all devices');
 });
 
+// Return the signed-in account.
 export const getMe = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   logger.debug(`[AUTH] GetMe: "${req.user?.email}" (role=${req.user?.role})`);
   sendSuccess(res, 'User fetched', req.user);
 });
 
+// Save changes to the signed-in account.
 export const updateMe = asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const { name, currentPassword, newPassword, avatarUrl } = req.body;
   logger.info(`[AUTH] UpdateMe: "${req.user?.email}"`);
@@ -152,6 +177,7 @@ export const updateMe = asyncHandler(async (req: AuthenticatedRequest, res: Resp
   sendSuccess(res, 'Profile updated', updated);
 });
 
+// Resend the login OTP.
 export const resendLoginOtp = asyncHandler(async (req: Request, res: Response) => {
   const { email } = req.body;
   logger.info(`[AUTH] Resend login OTP requested for: "${email}"`);
@@ -174,12 +200,14 @@ const OAUTH_STATE_COOKIE_OPTS = {
   path:     '/api/v1/auth/google',
 };
 
+// Check that the saved and returned sign-in states match.
 const statesMatch = (a: string | undefined, b: string | undefined): boolean => {
   if (!a || !b) return false;
   const x = Buffer.from(a), y = Buffer.from(b);
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
+// Start Google sign-in and store its state.
 export const googleRedirect = (_req: Request, res: Response): void => {
   const { CLIENT_ID, CALLBACK_URL } = env.GOOGLE;
   if (!CLIENT_ID) {
@@ -200,6 +228,7 @@ export const googleRedirect = (_req: Request, res: Response): void => {
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params}`);
 };
 
+// Exchange the Google authorization code and establish the account session.
 export const googleCallback = asyncHandler(async (req: Request, res: Response) => {
   const { code, state } = req.query as { code?: string; state?: string };
   const { CLIENT_ID, CLIENT_SECRET, CALLBACK_URL } = env.GOOGLE;

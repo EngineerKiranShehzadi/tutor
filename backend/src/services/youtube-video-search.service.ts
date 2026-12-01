@@ -45,24 +45,29 @@ const LANGUAGE_ALIASES: Record<string, string[]> = {
   en: ['English'], hi: ['Hindi', 'हिंदी', 'हिन्दी'], ur: ['Urdu', 'اردو'],
 };
 
+// Build the object value.
 const object = (value: unknown): JsonObject | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as JsonObject : undefined;
 
+// Return the text.
 const text = (value: unknown, limit: number): string => typeof value === 'string'
   ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, limit)
   : '';
 
+// Build the clone value.
 const clone = (result: VideoSearchResult): VideoSearchResult => ({
   status: result.status, videos: result.videos.map(video => ({ ...video })),
 });
 
+// Read the configured configured key.
 function configuredKey(): string {
   // Lazy loading keeps this optional integration independent of DB/JWT setup in tests.
   const { env } = require('../config/env') as { env: { YOUTUBE?: { API_KEY?: string } } };
   return env.YOUTUBE?.API_KEY ?? '';
 }
 
+// Check whether the input matches the explicit language claim pattern.
 function explicitLanguageClaim(value: string, names: string[]): boolean {
   for (const name of names) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -82,6 +87,7 @@ function explicitLanguageClaim(value: string, names: string[]): boolean {
   return false;
 }
 
+// Check whether the input matches the language matches pattern.
 function languageMatches(snippet: JsonObject, languageCode: string, languageName: string): boolean {
   const audio = text(snippet.defaultAudioLanguage, 40).toLowerCase();
   const base = languageCode.split('-')[0];
@@ -93,6 +99,7 @@ function languageMatches(snippet: JsonObject, languageCode: string, languageName
     || explicitLanguageClaim(text(snippet.description, 5000), names);
 }
 
+// Check whether the input matches the lookup pattern.
 async function lookup(
   request: VideoSearchRequest, apiKey: string, fetcher: YouTubeFetch, timeoutMs: number,
 ): Promise<VideoSearchResult> {
@@ -100,10 +107,12 @@ async function lookup(
   const videos: YouTubeVideo[] = [];
   const seen = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Build the failure value.
   const failure = (): VideoSearchResult => ({
     status: videos.length ? 'OK' : 'UNAVAILABLE', videos,
   });
 
+  // Load the get result.
   const get = async (resource: string, params: Record<string, string>): Promise<JsonObject> => {
     if (controller.signal.aborted) throw new Error('Lookup ended');
     const url = new URL(`https://www.googleapis.com/youtube/v3/${resource}`);
@@ -119,6 +128,7 @@ async function lookup(
     return payload;
   };
 
+  // Gather the matching items.
   const collect = async (): Promise<VideoSearchResult> => {
     let pageToken = '';
     for (let page = 0; page < 2 && videos.length < 3; page += 1) {
@@ -174,6 +184,7 @@ async function lookup(
   }
 }
 
+// Search the YouTube videos.
 export async function searchYouTubeVideos(
   request: VideoSearchRequest, deps: YouTubeSearchDependencies = {},
 ): Promise<VideoSearchResult> {

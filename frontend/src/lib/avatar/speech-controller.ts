@@ -55,6 +55,7 @@ export interface SpeechSnapshot {
 const RATE = 0.85;                     // same pace as the existing useVoice implementation
 const START_TIMEOUT_MS = 2500;         // no `start` within this => likely blocked by autoplay policy
 
+// Build the clean for speech value.
 const cleanForSpeech = (raw: string): string =>
   stripHtml(raw)
     .replace(/```[\s\S]*?```/g, ' ')
@@ -83,20 +84,26 @@ export class SpeechController {
   private listeners = new Set<(s: SpeechSnapshot) => void>();
   readonly stats = { boundaryEvents: 0, chunksSpoken: 0 };
 
+  // Initialize this speech controller.
   constructor(private deps: SpeechDeps) {}
 
+  // Build the subscribe value.
   // ── observation ───────────────────────────────────────────────────────
   subscribe(fn: (s: SpeechSnapshot) => void): () => void {
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
+  // Build the snapshot value.
   snapshot(): SpeechSnapshot {
     return { state: this.state, muted: this.muted, error: this.error, waitingForAudio: this.waitingForAudio };
   }
+  // Send the event to registered listeners.
   private emit(): void { const s = this.snapshot(); this.listeners.forEach(l => l(s)); }
+  // Set the state.
   private setState(next: SpeechState): void {
     if (this.state !== next) { this.state = next; this.emit(); }
   }
+  // Return the last text sent to speech playback.
   get lastSpokenText(): string { return this.lastText; }
 
   /** Live mouth shape for the render loop. Closed whenever not actively speaking. */
@@ -106,6 +113,7 @@ export class SpeechController {
     return sampleTimeline(this.timeline, elapsed);
   }
 
+  // Start speech playback for the answer.
   // ── commands ──────────────────────────────────────────────────────────
   speak(raw: string): void {
     const text = cleanForSpeech(raw);
@@ -122,10 +130,12 @@ export class SpeechController {
     this.startChunk(this.token);
   }
 
+  // Build the replay value.
   replay(): void {
     if (this.lastText) this.speak(this.lastText);
   }
 
+  // Build the pause value.
   pause(): void {
     if (this.state !== 'speaking') return;
     this.pausedAt = this.deps.now();
@@ -134,6 +144,7 @@ export class SpeechController {
     this.setState('paused');
   }
 
+  // Resume the speech controller data.
   resume(): void {
     if (this.state !== 'paused') return;
     this.pausedAccum += this.deps.now() - this.pausedAt;
@@ -145,6 +156,7 @@ export class SpeechController {
     }
   }
 
+  // Stop the current operation.
   stop(): void {
     this.halt();
     this.waitingForAudio = false;
@@ -152,6 +164,7 @@ export class SpeechController {
     this.emit();
   }
 
+  // Set the muted.
   setMuted(muted: boolean): void {
     if (this.muted === muted) return;
     this.muted = muted;
@@ -182,6 +195,7 @@ export class SpeechController {
     this.emit();
   }
 
+  // Build the dispose value.
   dispose(): void {
     this.halt();
     this.listeners.clear();
@@ -200,10 +214,12 @@ export class SpeechController {
     this.pendingAdvance = false;
   }
 
+  // Clear the inter chunk timer.
   private clearInterChunkTimer(): void {
     if (this.interChunkTimer !== null) { this.deps.clearTimeout(this.interChunkTimer); this.interChunkTimer = null; }
   }
 
+  // Report a failed operation.
   private fail(token: number, message: string): void {
     if (token !== this.token) return;
     this.halt();
@@ -213,6 +229,7 @@ export class SpeechController {
     this.emit();
   }
 
+  // Start the chunk.
   private startChunk(token: number): void {
     if (token !== this.token) return;
     const chunk = this.chunks[this.chunkIndex];
@@ -276,6 +293,7 @@ export class SpeechController {
     this.deps.synth.speak(u);
   }
 
+  // Build the advance value.
   private advance(token: number, pauseMs: number): void {
     if (token !== this.token) return;
     if (this.state === 'paused') { this.pendingAdvance = true; return; }
@@ -288,6 +306,7 @@ export class SpeechController {
     }, pauseMs);
   }
 
+  // Complete the pending operation.
   private finish(token: number): void {
     if (token !== this.token) return;
     this.chunkClockRunning = false;
@@ -303,10 +322,14 @@ export const createBrowserSpeechDeps = (pickVoice: SpeechDeps['pickVoice']): Spe
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
   return {
     synth: window.speechSynthesis as unknown as SynthLike,
+    // Create the utterance.
     createUtterance: (text) => new SpeechSynthesisUtterance(text) as unknown as UtteranceLike,
     pickVoice,
+    // Build the now value.
     now: () => performance.now(),
+    // Schedule playback work after the delay.
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    // Clear the timeout.
     clearTimeout: (h) => window.clearTimeout(h as number),
   };
 };

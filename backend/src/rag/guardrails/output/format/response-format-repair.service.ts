@@ -23,6 +23,7 @@ import type { ExpectedResponseFormat, ResponseFormatRepairOutcome } from './resp
 const MIN_ITEMS_FOR_DETERMINISTIC_REPAIR = 3;
 const ENUMERATION_SENTENCE = /([^.\n]*:)\s*([^.\n]+)\.(\s|$)/;
 
+// Split the enumeration items.
 function splitEnumerationItems(itemsText: string): string[] {
   return itemsText
     .replace(/,?\s+and\s+/i, ', ')
@@ -31,6 +32,7 @@ function splitEnumerationItems(itemsText: string): string[] {
     .filter(Boolean);
 }
 
+// Attempt the deterministic list repair.
 function attemptDeterministicListRepair(answer: string): string | null {
   const match = ENUMERATION_SENTENCE.exec(answer);
   if (!match) return null;
@@ -57,6 +59,7 @@ Rules:
 - Never use outside knowledge — the original answer is the only source you have.
 - Return only the reformatted answer text — no preamble, no explanation of what changed.`;
 
+// Build the format repair user prompt.
 function buildFormatRepairUserPrompt(expectedFormat: ExpectedResponseFormat, answer: string): string {
   const instruction = expectedFormat === 'TABLE'
     ? 'Reformat the answer below as a Markdown table (a header row, a separator row of dashes, then one row per item) that presents the same information the answer already contains. Choose the clearest reasonable columns without adding anything new.'
@@ -65,6 +68,7 @@ function buildFormatRepairUserPrompt(expectedFormat: ExpectedResponseFormat, ans
   return `${instruction}\n\nOriginal answer:\n${answer}`;
 }
 
+// Repair the with LLM.
 async function repairWithLlm(expectedFormat: ExpectedResponseFormat, answer: string): Promise<ResponseFormatRepairOutcome> {
   try {
     const provider = resolveLlmProvider(env.LLM.OUTPUT_FORMAT_REPAIR.PROVIDER);

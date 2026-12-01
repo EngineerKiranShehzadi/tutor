@@ -16,6 +16,7 @@ import { useResendSignupOtp } from '@/hooks/useResendSignupOtp';
 import { useVerifySignupOtp } from '@/hooks/useVerifySignupOtp';
 import { useAuth } from '@/hooks/useAuth';
 import { setAccessToken } from '@/lib/auth-token';
+import { homePathFor, ROLE_PICKER_PATH, STUDENT_LOGIN_PATH } from '@/lib/login-path';
 
 type Step = 'form' | 'otp';
 
@@ -33,6 +34,7 @@ const schema = z.object({
 });
 type FormData = z.infer<typeof schema>;
 
+// Extract the message.
 const extractMessage = (err: unknown): string => {
   const ae = err as ApolloError | undefined;
   if (ae?.graphQLErrors?.length) return ae.graphQLErrors[0].message;
@@ -41,18 +43,22 @@ const extractMessage = (err: unknown): string => {
   return 'Something went wrong. Please try again.';
 };
 
+// Render the signup page.
 export default function SignupPage() {
   const router = useRouter();
   const { user, isLoading, setUser } = useAuth();
+  const [formReady, setFormReady] = useState(false);
   const [step, setStep] = useState<Step>('form');
   const [pendingEmail, setPendingEmail] = useState('');
   const [signupMessage, setSignupMessage] = useState('');
   const [serverError, setServerError] = useState('');
 
+  useEffect(() => setFormReady(true), []);
+
   // Redirect already-logged-in users away from this page
   useEffect(() => {
     if (!isLoading && user) {
-      router.replace(user.role === 'ADMIN' ? '/admin/dashboard' : '/courses');
+      router.replace(homePathFor(user.role));
     }
   }, [user, isLoading, router]);
 
@@ -73,6 +79,7 @@ export default function SignupPage() {
     resolver: zodResolver(schema),
   });
 
+  // Start the countdown before another code can be requested.
   const startCountdown = () => {
     if (intervalRef.current) clearInterval(intervalRef.current);
     let secs = 60;
@@ -91,6 +98,7 @@ export default function SignupPage() {
 
   useEffect(() => () => { if (intervalRef.current) clearInterval(intervalRef.current); }, []);
 
+  // Update the selected digit in the verification code.
   const handleDigitChange = (i: number, value: string) => {
     if (!/^\d*$/.test(value)) return;
     const next = [...digits];
@@ -99,10 +107,12 @@ export default function SignupPage() {
     if (value && i < 5) inputRefs.current[i + 1]?.focus();
   };
 
+  // Move focus between the verification code fields.
   const handleDigitKeyDown = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace' && !digits[i] && i > 0) inputRefs.current[i - 1]?.focus();
   };
 
+  // Handle the submit event.
   const onSubmit = async (data: FormData) => {
     setServerError('');
     try {
@@ -116,6 +126,7 @@ export default function SignupPage() {
     }
   };
 
+  // Submit the verification code.
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setOtpError('');
@@ -127,7 +138,7 @@ export default function SignupPage() {
       const result = await verifyOtp(pendingEmail, code);
       setAccessToken(result.accessToken);
       setUser(result.user);
-      router.replace(result.user.role === 'ADMIN' ? '/admin/dashboard' : '/courses');
+      router.replace(homePathFor(result.user.role));
     } catch (err) {
       setOtpError(extractMessage(err));
       setDigits(['', '', '', '', '', '']);
@@ -135,6 +146,7 @@ export default function SignupPage() {
     }
   };
 
+  // Request a new verification code.
   const handleResend = async () => {
     setResendError('');
     setOtpError('');
@@ -221,13 +233,15 @@ export default function SignupPage() {
         <Logo variant="light" className="h-10 w-auto" />
       </div>
 
-      {/* Heading */}
+      <Link href={ROLE_PICKER_PATH} className="inline-flex items-center gap-2 text-caption text-[var(--accent)] font-medium hover:underline mb-6">
+        <i className="fas fa-arrow-left" aria-hidden="true" /> Change account type
+      </Link>
       <h1 className="text-h2 font-semibold text-slate-900 mb-1">Create your account</h1>
       <p className="text-caption text-[var(--muted)] mb-5 leading-relaxed">
-        Join thousands of students learning smarter with AI.
+        We’ll email you a verification code. If you received an admin invitation, use your invited email address.
       </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
+      <form method="post" onSubmit={handleSubmit(onSubmit)} className="flex flex-col gap-4">
 
         {/* Full Name */}
         <div className="flex flex-col gap-1.5">
@@ -235,6 +249,7 @@ export default function SignupPage() {
           <Input
             iconInField="fas fa-user"
             type="text"
+            disabled={!formReady}
             placeholder="Sara Ahmed"
             error={errors.name?.message}
             className="bg-white border-slate-200 focus:border-[var(--accent)] py-3"
@@ -248,6 +263,7 @@ export default function SignupPage() {
           <Input
             iconInField="fas fa-envelope"
             type="email"
+            disabled={!formReady}
             placeholder="you@example.com"
             error={errors.email?.message}
             className="bg-white border-slate-200 focus:border-[var(--accent)] py-3"
@@ -261,6 +277,7 @@ export default function SignupPage() {
           <Input
             iconInField="fas fa-lock"
             type="password"
+            disabled={!formReady}
             showPasswordToggle
             placeholder="Min 8 chars, 1 uppercase, 1 number"
             error={errors.password?.message}
@@ -275,6 +292,7 @@ export default function SignupPage() {
           <Input
             iconInField="fas fa-lock"
             type="password"
+            disabled={!formReady}
             showPasswordToggle
             placeholder="Repeat your password"
             error={errors.confirmPassword?.message}
@@ -293,6 +311,7 @@ export default function SignupPage() {
           type="submit"
           size="lg"
           loading={signupLoading}
+          disabled={!formReady}
           className="mt-1 w-full rounded-lg py-3 text-[14px] font-semibold"
         >
           Create Account <i className="fas fa-arrow-right text-[12px] ml-1" />
@@ -310,7 +329,7 @@ export default function SignupPage() {
       {/* Footer */}
       <p className="text-center text-label text-[var(--muted)] mt-8">
         Already have an account?{' '}
-        <Link href="/login" className="text-[var(--accent)] font-semibold hover:underline">
+        <Link href={STUDENT_LOGIN_PATH} className="text-[var(--accent)] font-semibold hover:underline">
           Sign In
         </Link>
       </p>

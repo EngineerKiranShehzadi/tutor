@@ -3,6 +3,7 @@ interface Props {
   lectureTitle: string;   // full title, shown truncated
 }
 
+// Render the chat toggle bar.
 export const ChatToggleBar = ({ onOpen, lectureTitle }: Props) => (
   <div className="fixed bottom-0 left-0 right-[340px] bg-white border-t border-[var(--border)] px-6 py-2.5 flex items-center gap-3 z-50 shadow-[0_-2px_12px_rgba(0,0,0,0.06)]">
     <button

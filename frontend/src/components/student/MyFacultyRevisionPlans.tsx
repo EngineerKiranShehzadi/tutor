@@ -4,11 +4,13 @@ import {useEffect} from 'react';
 import {useQuery} from '@apollo/client';
 import {GET_MY_REVISION_RECOMMENDATIONS} from '@/graphql/revision-plan.queries';
 type Plan={outcomeId:number;code:string;description:string;lectureId:number;lectureTitle:string;guidance:string;attempted:number;correct:number};
+// Render the my faculty revision plans.
 export function MyFacultyRevisionPlans({courseId}:{courseId:number}){
  const result=useQuery(GET_MY_REVISION_RECOMMENDATIONS,{variables:{courseId},fetchPolicy:'cache-and-network'});
  // Admin may approve or withdraw a plan while this student page stays open.
  // Revalidate when the student returns to the tab rather than trusting stale cache.
  useEffect(()=>{
+  // Fetch the latest data for the current view.
   const refresh=()=>{if(document.visibilityState==='visible')void result.refetch();};
   document.addEventListener('visibilitychange',refresh);
   return ()=>document.removeEventListener('visibilitychange',refresh);

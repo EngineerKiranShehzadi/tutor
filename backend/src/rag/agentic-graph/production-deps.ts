@@ -42,13 +42,16 @@ export interface ProductionDepsContext {
   topN?: number;
 }
 
+// Build the production deps.
 export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
   const topK = ctx.topK ?? 5;
   const topN = ctx.topN ?? 5;
 
   return {
+    // Classify the route.
     classifyRoute: async (question) => (await classifyRoute(question)).route,
 
+    // Return the welcome response for this tutor.
     greet: (question, lectureTitle, history) =>
       generateGreetingResponse(question, lectureTitle, history),
 
@@ -58,9 +61,11 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
       ? (question, history) => assessClarity(question, history, env.LLM.CLARITY_ASSESSOR)
       : async () => ({ clear: true, clarification: '' }),
 
+    // Rewrite the query before searching for evidence.
     transformQuery: async (question, history) =>
       (await resolveRetrievalQuery(question, history)).query,
 
+    // Expand the query.
     expandQuery: async (query) => {
       // Always retrieve for the literal query; add a HyDE hypothetical and a
       // few paraphrases to widen recall. Each sub-agent fails open (returns
@@ -75,6 +80,7 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
       return variants;
     },
 
+    // Fetch the evidence needed to answer the question.
     retrieve: async (queries, lectureId) => {
       const primary = queries[0];
       // Embed + hybrid-search every variant IN PARALLEL. A variant whose
@@ -120,6 +126,7 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
       ? (question, documents) => gradeRelevance(question, documents, env.LLM.RELEVANCE_GRADER)
       : async () => 'RELEVANT' as const,
 
+    // Generate the response for this request.
     generate: (args) =>
       generateAnswer(
         args.question,
@@ -132,6 +139,7 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
         ctx.agentProfile, // real lecture persona profile, resolved per-request by the orchestrator
       ),
 
+    // Verify the grounded.
     verifyGrounded: async (question, documents, draft) => {
       const outcome = await verifyAnswerGroundedness({
         question,
@@ -150,8 +158,10 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
       };
     },
 
+    // Verify the useful.
     verifyUseful: (question, draft) => judgeUsefulness(question, draft, env.LLM.ANSWER_USEFULNESS),
 
+    // Revise the draft using the verification result.
     revise: async (args) => {
       const outcome = await reviseAnswer({
         question: args.question,

@@ -4,6 +4,7 @@
 // and retry" apart from "this particular text cannot be embedded". Every
 // embedding adapter must throw it for the first case.
 export class EmbeddingUnavailableError extends Error {
+  // Initialize this embedding unavailable error.
   constructor(message: string) {
     super(message);
     this.name = 'EmbeddingUnavailableError';
@@ -15,6 +16,7 @@ export class EmbeddingUnavailableError extends Error {
 // within the dataset pipeline's outage time limit), but reported as a rate
 // limit so the admin sees the real cause.
 export class EmbeddingRateLimitedError extends EmbeddingUnavailableError {
+  // Initialize this embedding rate limited error.
   constructor(message: string) {
     super(message);
     this.name = 'EmbeddingRateLimitedError';
@@ -25,6 +27,7 @@ export class EmbeddingRateLimitedError extends EmbeddingUnavailableError {
 // `insufficient_quota`). Waiting does not fix it, so this is NOT an outage:
 // the dataset build fails at once with a message saying what to do.
 export class EmbeddingQuotaExceededError extends Error {
+  // Initialize this embedding quota exceeded error.
   constructor(message: string) {
     super(message);
     this.name = 'EmbeddingQuotaExceededError';

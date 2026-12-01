@@ -85,6 +85,7 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
     if (!res.writableEnded) logger.info(`[CHAT-STREAM] client disconnected before the answer — heartbeat stopped (session #${String(sessionId)})`);
   });
 
+  // Send the prepared payload to the receiver.
   const send = (event: string, data: unknown): void => {
     if (clientGone || res.writableEnded) return;
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -105,7 +106,9 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
       // Preserve the internal streaming generation path and its PII checks,
       // but never send provisional tokens before verification settles.
       stream: {
+        // Handle the next piece of the streamed response.
         onDelta: () => {},
+        // Clear the state for a new run.
         onReset: () => {},
       },
     });

@@ -7,6 +7,7 @@ import { classifyErrorCode } from '../observability/tracer';
 import { logSafeText } from '../observability/sanitize';
 
 export class AppError extends Error {
+  // Initialize this app error.
   constructor(public message: string, public statusCode: number) {
     super(message);
     this.name = 'AppError';
@@ -27,8 +28,10 @@ export function describeError(err: unknown): { line: string; details?: { message
   return env.LOG_ERROR_DETAILS ? { line, details: { message: String(e?.message ?? err), stack: e?.stack } } : { line };
 }
 
+// Convert megabytes to bytes.
 const MB = (n: number) => `${Math.round(n / 1024 / 1024)} MB`;
 
+// Read the configured error handler.
 export const errorHandler = (
   err: Error,
   req: Request,
@@ -68,6 +71,7 @@ export const errorHandler = (
   sendError(res, 'Internal server error', 500);
 };
 
+// Pass errors from an asynchronous route to Express.
 export const asyncHandler =
   (fn: (req: Request, res: Response, next: NextFunction) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction): void => {

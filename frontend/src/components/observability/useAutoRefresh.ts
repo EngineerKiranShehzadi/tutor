@@ -12,6 +12,7 @@ export function useAutoRefresh(callback: () => void) {
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
+  // Fetch the latest data for the current view.
   const refresh = useCallback(() => {
     callbackRef.current();
     setLastRefreshedAt(new Date());
@@ -21,9 +22,12 @@ export function useAutoRefresh(callback: () => void) {
     if (!interval) return;
     let timer: number | null = null;
 
+    // Start the use auto refresh data.
     const start = () => { timer = window.setInterval(() => callbackRef.current(), interval) as unknown as number; };
+    // Stop the current operation.
     const stop = () => { if (timer !== null) { window.clearInterval(timer); timer = null; } };
 
+    // Handle the visibility event.
     const onVisibility = () => { document.hidden ? stop() : start(); };
     if (!document.hidden) start();
     document.addEventListener('visibilitychange', onVisibility);

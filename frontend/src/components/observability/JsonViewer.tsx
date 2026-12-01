@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 
+// Render the copy button.
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -15,6 +16,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+// Render the node.
 function Node({ label, value, depth }: { label?: string; value: unknown; depth: number }) {
   const [open, setOpen] = useState(depth < 2);
 
@@ -65,6 +67,7 @@ function Node({ label, value, depth }: { label?: string; value: unknown; depth: 
   return <Row label={label}><span className="text-[var(--muted2)]">{String(value)}</span></Row>;
 }
 
+// Render the row.
 function Row({ label, raw, children }: { label?: string; raw?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-1.5 py-0.5 group">
@@ -75,6 +78,7 @@ function Row({ label, raw, children }: { label?: string; raw?: string; children:
   );
 }
 
+// Render the JSON viewer.
 export function JsonViewer({ data, title }: { data: unknown; title?: string }) {
   const serialized = JSON.stringify(data, null, 2);
   return (

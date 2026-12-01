@@ -17,6 +17,7 @@ import { logger } from '../utils/logger';
 // 0 disables either limit.
 
 export class AskQuotaExceededError extends AppError {
+  // Initialize this ask quota exceeded error.
   constructor(message: string, public retryAfterSec: number) {
     super(message, 429);
     this.name = 'AskQuotaExceededError';
@@ -40,6 +41,7 @@ const sweep = (now: number): void => {
 
 export interface AskQuotaLimits { perMinute: number; perDay: number }
 
+// Read the configured default limits.
 const defaultLimits = (): AskQuotaLimits => ({
   perMinute: env.CHAT.RATE_LIMIT_PER_MINUTE,
   perDay: env.CHAT.DAILY_QUESTION_LIMIT,
@@ -77,4 +79,5 @@ export async function enforceAskQuota(userId: string, limits: AskQuotaLimits = d
 
 /** Tests only. */
 export const resetAskQuotaForTests = (): void => { recent.clear(); lastSweep = Date.now(); };
+// Ask the quota tracked users.
 export const askQuotaTrackedUsers = (): number => recent.size;

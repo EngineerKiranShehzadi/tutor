@@ -17,6 +17,7 @@ interface SectionCardProps {
   children: ReactNode;
 }
 
+// Render the default skeleton.
 const DefaultSkeleton = () => (
   <div className="space-y-3" aria-hidden="true">
     {[0, 1, 2, 3].map((i) => <div key={i} className="h-9 rounded-card bg-[var(--surface)] animate-pulse" />)}

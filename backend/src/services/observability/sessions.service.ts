@@ -17,6 +17,7 @@ interface RawSession {
   traces: { traceId: string; startTime: string; endTime: string }[];
 }
 
+// Summarize the from raw session.
 function summarizeFromRawSession(s: RawSession): SessionSummary {
   return {
     sessionId: s.sessionId,
@@ -59,6 +60,7 @@ interface SessionLogRow {
 const encodeSessionCursor = (lastActivity: string, sessionId: string): string =>
   Buffer.from(JSON.stringify([lastActivity, sessionId])).toString('base64url');
 
+// Decode the session cursor.
 function decodeSessionCursor(cursor: string): [string, string] | null {
   try {
     const parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
@@ -138,6 +140,7 @@ async function listSessionsFromRequestLog(limit: number, cursor?: string | null)
   };
 }
 
+// List the all sessions.
 export async function listAllSessions(limit = 25, cursor?: string | null): Promise<{ sessions: SessionSummary[]; nextCursor: string | null }> {
   // The log is the system of record and needs no Phoenix at all, so this path
   // keeps working when Phoenix is down, old or has pruned its history.
@@ -161,6 +164,7 @@ export async function listAllSessions(limit = 25, cursor?: string | null): Promi
   return { sessions: page.map(summarizeFromRawSession), nextCursor };
 }
 
+// Read the session detail.
 export async function getSessionDetail(sessionId: string): Promise<SessionDetail> {
   const caps = await getPhoenixCapabilities();
   const logEnabled = env.OBSERVABILITY.REQUEST_LOG_ENABLED;

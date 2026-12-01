@@ -29,6 +29,7 @@ router.use(protect, requireRole('ADMIN'));
 let lastSuccessfulQueryAt: string | null = null;
 let lastRecentError: string | null = null;
 
+// Mark the success.
 function markSuccess(): void {
   lastSuccessfulQueryAt = new Date().toISOString();
   lastRecentError = null;
@@ -52,6 +53,7 @@ function clearRecentErrorIfReachable(reachable: boolean): void {
   if (reachable) lastRecentError = null;
 }
 
+// Handle the error.
 function handleError(res: Response, err: unknown, routeLabel: string): void {
   // Anything that is not an ObservabilityError was reported to the browser AND
   // written to this log as PHOENIX_UNREACHABLE with no detail. A failing
@@ -73,6 +75,7 @@ function handleError(res: Response, err: unknown, routeLabel: string): void {
   res.status(e.statusCode).json({ success: false, code: e.code, message: e.message });
 }
 
+// Return the safe endpoint label.
 function safeEndpointLabel(url: string): string {
   try {
     const u = new URL(url);
@@ -134,13 +137,21 @@ router.get('/overview', overviewValidators, validate, async (req: Request, res: 
 // short-lived cache in aggregate.service.ts instead of issuing a second
 // Phoenix read per widget.
 const METRIC_SLICES: Record<string, (m: Awaited<ReturnType<typeof computeOverview>>['metrics']) => unknown> = {
+  // Build the latency value.
   latency: m => m.latencyMs,
+  // Return the tokens.
   tokens: m => m.tokens,
+  // Build the errors value.
   errors: m => ({ errorRate: m.errorRate, failedTraces: m.failedTraces, mostFrequentErrors: m.mostFrequentErrors }),
+  // Build the routes value.
   routes: m => m.routeDistribution,
+  // Build the models value.
   models: m => m.modelDistribution,
+  // Build the retrieval value.
   retrieval: m => ({ retrievalCallCount: m.retrievalCallCount, zeroRetrievalCount: m.zeroRetrievalCount, rerankerCallCount: m.rerankerCallCount }),
+  // Build the memory value.
   memory: m => m.memory,
+  // Return the result used when the main path is unavailable.
   fallback: m => ({ count: m.fallbackCount, breakdown: m.fallbackBreakdown }),
 };
 

@@ -8,24 +8,29 @@ export interface LearningOutcome {
   id: number; courseId: number; code: string; description: string;
   externalGuid: string | null; lectureIds: number[];
 }
+// Keep a positive value or use the fallback.
 const positive = (n: number, name: string) => {
   if (!Number.isSafeInteger(n) || n <= 0) throw new AppError('Invalid ' + name, 400);
   return n;
 };
+// Normalize the code.
 const normalizeCode = (v: string) => {
   const code = (v || '').trim().toUpperCase();
   if (!/^[A-Z0-9][A-Z0-9._-]{0,31}$/.test(code)) throw new AppError('Use 1–32 letters, numbers, dots, dashes or underscores for CLO code', 400);
   return code;
 };
+// Normalize the description.
 const normalizeDescription = (v: string) => {
   const d = (v || '').trim();
   if (d.length < 5 || d.length > 1000) throw new AppError('Outcome description must be 5–1000 characters', 400);
   return d;
 };
+// Convert the row to the form used by the application.
 const map = (r: any): LearningOutcome => ({
   id: Number(r.id), courseId: Number(r.course_id), code: r.code, description: r.description,
   externalGuid: r.external_guid || null, lectureIds: (r.lecture_ids || []).map(Number)
 });
+// List the course outcomes.
 export async function listCourseOutcomes(courseId: number): Promise<LearningOutcome[]> {
   positive(courseId, 'course');
   const { rows } = await query<any>(
@@ -36,6 +41,7 @@ export async function listCourseOutcomes(courseId: number): Promise<LearningOutc
       WHERE o.course_id=$1 GROUP BY o.id ORDER BY o.code`, [courseId]);
   return rows.map(map);
 }
+// Create the course outcome.
 export async function createCourseOutcome(courseId: number, code: string, description: string) {
   positive(courseId, 'course');
   const course = await query('SELECT 1 FROM courses WHERE id=$1', [courseId]);
@@ -49,6 +55,7 @@ export async function createCourseOutcome(courseId: number, code: string, descri
   }
   return listCourseOutcomes(courseId);
 }
+// Update the course outcome.
 export async function updateCourseOutcome(outcomeId: number, description: string) {
   positive(outcomeId, 'outcome');
   const { rows } = await query<any>(
@@ -57,6 +64,7 @@ export async function updateCourseOutcome(outcomeId: number, description: string
   if (!rows.length) throw new AppError('Outcome not found', 404);
   return listCourseOutcomes(Number(rows[0].course_id));
 }
+// Set the lecture outcome.
 export async function setLectureOutcome(courseId: number, lectureId: number, outcomeId: number, selected: boolean) {
   positive(courseId,'course'); positive(lectureId,'lecture'); positive(outcomeId,'outcome');
   const {rows} = await query<any>(
@@ -69,6 +77,7 @@ export async function setLectureOutcome(courseId: number, lectureId: number, out
   else await query('DELETE FROM lecture_learning_outcomes WHERE lecture_id=$1 AND outcome_id=$2',[lectureId,outcomeId]);
   return listCourseOutcomes(courseId);
 }
+// Map the question outcome.
 export async function mapQuestionOutcome(courseId:number,questionId:number,outcomeId:number) {
   positive(courseId,'course'); positive(questionId,'question'); positive(outcomeId,'outcome');
   // The faculty-tagged question must belong to an existing quiz from THIS course.
@@ -84,6 +93,7 @@ export async function mapQuestionOutcome(courseId:number,questionId:number,outco
   if(!rows.length)throw new AppError('Question or CLO not found in the selected course',400);
   return true;
 }
+// Load the unmap question outcome result.
 export async function unmapQuestionOutcome(courseId:number,questionId:number) {
   positive(courseId,'course');positive(questionId,'question');
   await query(`DELETE FROM practice_question_outcomes m USING practice_questions q,practice_quizzes z
@@ -91,6 +101,7 @@ export async function unmapQuestionOutcome(courseId:number,questionId:number) {
     [courseId,questionId]);
   return true;
 }
+// Load the outcome questions result.
 export async function outcomeQuestions(courseId:number,limit=50) {
   positive(courseId,'course');
   if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new AppError('Limit must be 1–100',400);
@@ -106,6 +117,7 @@ export async function outcomeQuestions(courseId:number,limit=50) {
     outcomeId:r.outcome_id===null?null:Number(r.outcome_id)
   }));
 }
+// Load the student outcome progress result.
 export async function studentOutcomeProgress(studentId:string,courseId:number){
   positive(courseId,'course');
   const {rows}=await query<any>(
@@ -127,6 +139,7 @@ export async function studentOutcomeProgress(studentId:string,courseId:number){
       percent:attempted?Math.round(correct*100/attempted):null,status:evaluateOutcomeStatus(attempted,correct),lectureIds:(r.lecture_ids || []).map(Number)};
   });
 }
+// Load the faculty outcome summary result.
 export async function facultyOutcomeSummary(courseId:number){
   positive(courseId,'course');
   const {rows}=await query<any>(

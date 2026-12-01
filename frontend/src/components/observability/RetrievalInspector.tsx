@@ -1,6 +1,7 @@
 'use client';
 import type { ObservabilitySpan } from '@/types/observability';
 
+// Format the score.
 function fmtScore(s: number | null): string { return s === null ? '—' : s.toFixed(3); }
 
 // Shows the retrieval pipeline in three stages, reading directly from the

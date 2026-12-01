@@ -5,6 +5,7 @@ import {AppError} from '../../middleware/errorHandler';
 import {myObservedLearningProgress} from '../../services/learning-effectiveness.service';
 export const learningEffectivenessResolvers={
  Query:{
+  // Return the signed-in user's observed learning progress.
   myObservedLearningProgress:async(_:unknown,{courseId}:{courseId:number},ctx:GraphQLContext)=>{
    const user=(ctx.req as AuthenticatedRequest).user;
    if(!user)throw new GraphQLError('Unauthorized',{extensions:{code:'UNAUTHENTICATED'}});

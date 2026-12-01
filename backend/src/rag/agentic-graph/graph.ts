@@ -61,6 +61,7 @@ function afterClarity(s: AgenticStateType): 'transform' | 'clarify' {
   return s.clear ? 'transform' : 'clarify';
 }
 
+// Build the agentic graph.
 export function buildAgenticGraph(opts: BuildOptions) {
   const config: GraphConfig = { ...DEFAULT_GRAPH_CONFIG, ...opts.config };
   const n = makeNodes(opts.deps, config);
@@ -125,6 +126,7 @@ export interface AgenticInput {
   agentProfileName?: string | null;
 }
 
+// Run the agentic graph.
 export async function runAgenticGraph(graph: AgenticGraph, input: AgenticInput): Promise<AgenticStateType> {
   const result = await graph.invoke({
     question: input.question,

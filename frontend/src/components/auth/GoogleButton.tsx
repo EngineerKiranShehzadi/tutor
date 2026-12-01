@@ -2,6 +2,7 @@
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000/api/v1';
 
+// Render the google button.
 export const GoogleButton = () => (
   <a
     href={`${API_URL}/auth/google`}

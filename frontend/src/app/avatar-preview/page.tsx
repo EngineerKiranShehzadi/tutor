@@ -13,6 +13,7 @@ import { MouthWeights } from '@/lib/avatar/lip-sync';
 const SAMPLE = 'Efficient time management helps you complete more work in less time. Plan your day, then follow the schedule step by step.';
 const STATES: AvatarState[] = ['IDLE', 'LISTENING', 'THINKING', 'SPEAKING', 'ERROR'];
 
+// Render the avatar preview page.
 export default function AvatarPreviewPage() {
   const speech = useAvatarSpeech();
   const [text, setText] = useState(SAMPLE);

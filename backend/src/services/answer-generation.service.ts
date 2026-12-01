@@ -37,8 +37,10 @@ export const HISTORY_MAX_ANSWER_CHARS = 600;
 export const HISTORY_MAX_QUESTION_CHARS = 300;
 export const HISTORY_MAX_CHARS = 4000;
 const HISTORY_HEADER = 'Conversation history (for context only — do not repeat unless directly relevant):\n';
+// Clip the answer generation data.
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+// Build the history block.
 export function buildHistoryBlock(turns: ConversationTurn[]): string {
   if (turns.length === 0) return '';
   const kept: string[] = [];
@@ -111,6 +113,7 @@ export const buildAgentInstructionBlock = (profile?: LectureAgentProfile | null)
 // rows that kept the right gist but dropped a number or name).
 export const ANSWER_PROMPT_VERSION = 'v4';
 
+// Wait for the requested delay.
 const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
 let retrySleeper = sleep;
 
@@ -131,6 +134,7 @@ export interface AnswerStreamHandlers {
   onReset?: () => void;
 }
 
+// Generate the answer.
 export const generateAnswer = async (
   question: string,
   chunks: QnaChunk[],

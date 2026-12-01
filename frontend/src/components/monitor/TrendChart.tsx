@@ -28,6 +28,7 @@ function tickLabel(bucket: string, size: 'hour' | 'day') {
     ? d.toLocaleDateString([], { day: 'numeric', month: 'short' })
     : d.toLocaleTimeString([], { hour: '2-digit', hour12: false }) + ':00';
 }
+// Return the full label.
 function fullLabel(bucket: string, size: 'hour' | 'day') {
   const d = new Date(bucket);
   return size === 'day'
@@ -59,6 +60,7 @@ function BucketTooltip({ active, payload, size }: {
   );
 }
 
+// Render the trend chart.
 export function TrendChart({ windowKey, tick }: { windowKey: MonitorWindow; tick: number }) {
   const { data, loading, error, reload } = useMonitorData<MonitorTimeseries>((s) => monitorApi.getTimeseries(windowKey, s), windowKey, tick);
   const size = data?.bucketSize ?? 'day';

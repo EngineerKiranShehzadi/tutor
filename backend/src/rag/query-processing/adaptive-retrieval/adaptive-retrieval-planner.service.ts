@@ -34,6 +34,7 @@ export function parseAdaptiveRetrievalPlan(raw: string): AdaptiveRetrievalPlan |
   return { action: 'RETRIEVE', retrievalQuery, targetAspect: targetAspect || undefined, reason };
 }
 
+// Build the user prompt.
 function buildUserPrompt(params: { effectiveQuery: string; uncoveredAspects: string[]; attemptedQueries: string[] }): string {
   const sections = [
     `Original/effective question:\n"""${params.effectiveQuery}"""`,

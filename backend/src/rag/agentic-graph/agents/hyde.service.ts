@@ -28,6 +28,7 @@ const HYDE_SYSTEM_PROMPT =
   'improve document retrieval, never shown to the student. Stay on the topic of ' +
   'the question.';
 
+// Generate the hyde.
 export async function generateHyde(question: string, cfg: HydeTaskConfig): Promise<string> {
   try {
     const provider = resolveLlmProvider(cfg.PROVIDER);

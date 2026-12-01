@@ -26,6 +26,7 @@ const FOLLOW_UP_PHRASES = [
 // short-but-complete questions like "What is RAG?".
 const VERY_SHORT_WORD_COUNT = 2;
 
+// Check whether the value matches the context dependent condition.
 export const isContextDependent = (question: string): boolean => {
   const trimmed = question.trim();
   if (!trimmed) return false;
@@ -85,6 +86,7 @@ export const parseRewriteResponse = (raw: string): string | null => {
   return rewritten.length > 0 ? rewritten : null;
 };
 
+// Read the configured call LLM rewriter.
 const callLlmRewriter = async (
   question: string,
   history: ConversationTurn[],

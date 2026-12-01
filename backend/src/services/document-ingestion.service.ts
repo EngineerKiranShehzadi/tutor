@@ -13,6 +13,7 @@ import { parseLogicalSections } from './document-semantic-chunk.service';
 // the uploaded bytes through stdin and outputs structured JSON through stdout.
 export const DOCUMENT_EXTENSIONS = new Set(['.pdf', '.docx', '.ppt', '.pptx', '.txt', '.html', '.htm', '.srt', '.vtt']);
 
+// Build the supported dataset extension value.
 export const supportedDatasetExtension = (filename: string): string | null => {
   const ext = path.extname(filename).toLowerCase();
   return ext === '.xlsx' || DOCUMENT_EXTENSIONS.has(ext) ? ext : null;
@@ -29,6 +30,7 @@ const MAX_RESULT_BYTES = 4_000_000;
 const MAX_DOCUMENT_BYTES = Math.min(env.DATASET.MAX_UPLOAD_BYTES, 25 * 1024 * 1024); // 900k Unicode characters can occupy >1 MB in JSON
 const EXTRACT_TIMEOUT_MS = 30_000;
 
+// Extract the text only.
 const extractTextOnly = (buffer: Buffer, extension: string): Promise<ExtractionResult> => {
   if (!DOCUMENT_EXTENSIONS.has(extension) || extension === '.srt' || extension === '.vtt') {
     throw new AppError('Unsupported document format', 400);
@@ -44,6 +46,7 @@ const extractTextOnly = (buffer: Buffer, extension: string): Promise<ExtractionR
     let settled = false;
     let output = '';
     let outputSize = 0;
+    // Resolve or reject the pending operation.
     const settle = (err?: Error, result?: ExtractionResult) => {
       if (settled) return;
       settled = true;
@@ -90,6 +93,7 @@ const extractionCache = new Map<string, { expiresAt: number; result: ExtractionR
 const EXTRACTION_CACHE_MS = 10 * 60_000;
 const EXTRACTION_CACHE_LIMIT = 8;
 
+// Run the document extractor.
 export async function runDocumentExtractor(buffer: Buffer, extension: string): Promise<ExtractionResult> {
   const digest = createHash('sha256').update(extension).update(buffer).digest('hex');
   const found = extractionCache.get(digest);
@@ -120,6 +124,7 @@ export const documentToRows = async (
   let unitNumber = 0, qaRecords=0, proseRecords=0, qaChildRecords=0;
   const extension = path.extname(filename).toLowerCase();
   const qaOccurrences = new Map<string, number>();
+  // Return the source ID.
   const sourceId = (locator: string, kind: string, identity: string, occurrence: number) =>
     'doc_' + createHash('sha256').update([safeName, locator, kind, identity, String(occurrence)].join('\0')).digest('hex').slice(0, 24);
   for (const unit of extracted.units) {

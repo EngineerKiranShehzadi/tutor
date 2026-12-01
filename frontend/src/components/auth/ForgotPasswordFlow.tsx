@@ -15,6 +15,7 @@ interface Props {
   onBack: () => void;
 }
 
+// Extract the message.
 const extractMessage = (err: unknown): string => {
   const ae = err as ApolloError | undefined;
   if (ae?.graphQLErrors?.length) return ae.graphQLErrors[0].message;
@@ -23,6 +24,7 @@ const extractMessage = (err: unknown): string => {
   return 'Something went wrong. Please try again.';
 };
 
+// Render the forgot password flow.
 export function ForgotPasswordFlow({ onBack }: Props) {
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -52,6 +54,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
   const { mutateAsync: verifyOtp,    isLoading: otpLoading }      = useVerifyOtp();
   const { mutateAsync: resetPwd,     isLoading: resetLoading }    = useResetPassword();
 
+  // Start the countdown before another code can be requested.
   // ── Countdown ─────────────────────────────────────────
   const startCountdown = () => {
     if (intervalRef.current) clearInterval(intervalRef.current);
@@ -71,6 +74,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
 
   useEffect(() => () => { if (intervalRef.current) clearInterval(intervalRef.current); }, []);
 
+  // Update the selected digit in the verification code.
   // ── OTP digit handlers ────────────────────────────────
   const handleDigitChange = (i: number, value: string) => {
     if (!/^\d*$/.test(value)) return;
@@ -80,10 +84,12 @@ export function ForgotPasswordFlow({ onBack }: Props) {
     if (value && i < 5) inputRefs.current[i + 1]?.focus();
   };
 
+  // Move focus between the verification code fields.
   const handleDigitKeyDown = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace' && !digits[i] && i > 0) inputRefs.current[i - 1]?.focus();
   };
 
+  // Handle the email submit.
   // ── Step: Email ───────────────────────────────────────
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,6 +106,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
     }
   };
 
+  // Submit the verification code.
   // ── Step: OTP ─────────────────────────────────────────
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,6 +123,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
     }
   };
 
+  // Request a new verification code.
   const handleResend = async () => {
     setResendError('');
     setOtpError('');
@@ -129,6 +137,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
     }
   };
 
+  // Handle the reset submit.
   // ── Step: Reset ───────────────────────────────────────
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

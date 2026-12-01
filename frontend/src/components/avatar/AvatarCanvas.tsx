@@ -22,6 +22,7 @@ interface SceneProps {
   onProgress?: (fraction: number) => void;
 }
 
+// Render the teacher.
 const Teacher = ({ url, state, getMouth, onStatus, onProgress }: SceneProps) => {
   const vrmRef = useRef<VRM | null>(null);
   const [scene, setScene] = useState<Object3D | null>(null);   // re-render once the model is in
@@ -85,8 +86,10 @@ const Teacher = ({ url, state, getMouth, onStatus, onProgress }: SceneProps) => 
   return scene ? <primitive object={scene} /> : null;
 };
 
+// Apply the pose.
 const applyPose = (vrm: VRM, p: AvatarPose, f: number) => {
   const h = vrm.humanoid;
+  // Read the requested bone from the avatar rig.
   const bone = (n: Parameters<typeof h.getNormalizedBoneNode>[0]) => h.getNormalizedBoneNode(n);
 
   const spine = bone('spine'), chest = bone('chest');
@@ -97,6 +100,7 @@ const applyPose = (vrm: VRM, p: AvatarPose, f: number) => {
   if (neck) neck.rotation.set(f * p.head.pitch * 0.35, p.head.yaw * 0.4, f * p.head.roll * 0.4);
   if (head) head.rotation.set(f * p.head.pitch * 0.65, p.head.yaw * 0.6, f * p.head.roll * 0.6);
 
+  // Build the arm value.
   const arm = (side: 'left' | 'right') => {
     const a = side === 'left' ? p.leftArm : p.rightArm;
     const upper = bone(side === 'left' ? 'leftUpperArm' : 'rightUpperArm');
@@ -133,8 +137,11 @@ const applyPose = (vrm: VRM, p: AvatarPose, f: number) => {
 // A WebGL/context failure inside Canvas must not take the chat page down.
 class CanvasBoundary extends Component<{ onError: (m: string) => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
+  // Read the derived state from error.
   static getDerivedStateFromError() { return { failed: true }; }
+  // Build the component did catch value.
   componentDidCatch(err: Error) { this.props.onError(err?.message ?? 'Rendering failed'); }
+  // Render the avatar canvas data.
   render() { return this.state.failed ? null : this.props.children; }
 }
 
@@ -142,6 +149,7 @@ export interface AvatarCanvasProps extends SceneProps {
   className?: string;
 }
 
+// Render the avatar canvas.
 export default function AvatarCanvas({ url, state, getMouth, onStatus, onProgress, className }: AvatarCanvasProps) {
   return (
     <div className={className} style={{ width: '100%', height: '100%' }}>

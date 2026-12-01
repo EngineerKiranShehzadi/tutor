@@ -17,6 +17,7 @@ export function toProjectGlobalId(id: string): string {
   return /^\d+$/.test(id) ? Buffer.from(`Project:${id}`).toString('base64') : id;
 }
 
+// Format the phoenix trace URL.
 export function formatPhoenixTraceUrl(publicUrl: string, projectGlobalId: string, traceId: string): string {
   return `${publicUrl.replace(/\/+$/, '')}/projects/${projectGlobalId}/traces/${traceId}`;
 }
@@ -32,6 +33,7 @@ let cachedProjectId: string | null = null;
 let failedAt = 0;
 let inFlight: Promise<string | null> | null = null;
 
+// Fetch the project global ID.
 async function fetchProjectGlobalId(): Promise<string | null> {
   try {
     const { projectName } = phoenixProject();
@@ -65,6 +67,7 @@ export async function resolvePhoenixProjectId(): Promise<string | null> {
   return inFlight;
 }
 
+// Build the phoenix trace URL.
 export async function buildPhoenixTraceUrl(traceId: string): Promise<string | null> {
   try {
     const publicUrl = env.OBSERVABILITY.PHOENIX_PUBLIC_URL;

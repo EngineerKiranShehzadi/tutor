@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { getAccessToken, setAccessToken, refreshAccessToken } from './auth-token';
+import { loginPathFor } from './login-path';
 
 const api = axios.create({
   baseURL:         process.env.NEXT_PUBLIC_API_URL,
@@ -23,7 +24,7 @@ api.interceptors.response.use(
 
     // These endpoints return 401 as a legitimate business error (wrong password,
     // Google-only account, bad OTP, etc.) — never treat them as expired sessions.
-    const AUTH_ENDPOINTS = ['/auth/login', '/auth/refresh-token',
+    const AUTH_ENDPOINTS = ['/auth/student-login', '/auth/admin-login', '/auth/refresh-token',
                             '/auth/verify-email', '/auth/forgot-password', '/auth/reset-password'];
     if (AUTH_ENDPOINTS.some(p => original.url?.includes(p))) {
       return Promise.reject(error);
@@ -35,7 +36,10 @@ api.interceptors.response.use(
       const newToken = await refreshAccessToken();
       if (!newToken) {
         setAccessToken(null);
-        if (typeof window !== 'undefined') window.location.href = '/login';
+        if (typeof window !== 'undefined') {
+          const loginPath = loginPathFor(window.location.pathname);
+          if (window.location.pathname !== loginPath) window.location.href = loginPath;
+        }
         return Promise.reject(error);
       }
       original.headers.Authorization = `Bearer ${newToken}`;
@@ -49,12 +53,21 @@ export default api;
 
 // ── Typed helpers ─────────────────────────────────────
 export const authApi = {
+  // Sign in the account using the supplied credentials.
   login:            (data: { email: string; password: string }) =>
-                      api.post('/auth/login', data),
+                      api.post('/auth/student-login', data),
+  // Sign in an admin with a username and password.
+  adminLogin:       (data: { username: string; password: string }) =>
+                      api.post('/auth/admin-login', data),
+  // Resend the login OTP.
   resendLoginOtp:   (email: string) => api.post('/auth/resend-login-otp', { email }),
+  // End the current session.
   logout:           () => api.post('/auth/logout'),
+  // End all sessions for the account.
   logoutAll:        () => api.post('/auth/logout-all'),
+  // Return the signed-in account.
   getMe:            () => api.get('/auth/me'),
+  // Update the profile.
   updateProfile:    (data: { name?: string; currentPassword?: string; newPassword?: string; avatarUrl?: string }) =>
                       api.patch('/auth/me', data),
 };
@@ -116,10 +129,13 @@ export const datasetApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
+  // Build the versions value.
   versions: (lectureId: number) => api.get(`/datasets/versions/${lectureId}`),
+  // Build the rollback value.
   rollback: (lectureId: number) => api.post(`/datasets/rollback/${lectureId}`),
   // Stops the in-flight update (marks it failed); the live dataset is untouched.
   cancel: (lectureId: number) => api.post(`/datasets/cancel/${lectureId}`),
+  // Export the xlsx.
   exportXlsx: (lectureId: number) => api.get(`/datasets/export/${lectureId}`, { responseType: 'blob' }),
 };
 

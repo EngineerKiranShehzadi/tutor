@@ -44,10 +44,12 @@ interface OpenAiEmbeddingResponse {
   data?: { index?: number; embedding?: unknown }[];
 }
 
+// Create the OpenAI embedding provider.
 export function createOpenAiEmbeddingProvider(config: OpenAiEmbeddingConfig): EmbeddingProvider {
   const { apiKey, model, dimensions } = config;
   const maxRetries = config.retry?.maxRetries ?? 3;
 
+  // Check that the provider has the settings it needs.
   const assertConfigured = (): void => {
     if (!apiKey) {
       throw new AppError('EMBEDDING_PROVIDER=openai requires OPENAI_API_KEY to be set in your .env.', 500);
@@ -125,6 +127,7 @@ export function createOpenAiEmbeddingProvider(config: OpenAiEmbeddingConfig): Em
     return out as number[][];
   };
 
+  // Return the require text.
   const requireText = (texts: string[]): void => {
     if (texts.some(t => t.length === 0)) throw new Error('Cannot embed an empty text (OpenAI rejects empty inputs)');
   };
@@ -162,6 +165,7 @@ export function createOpenAiEmbeddingProvider(config: OpenAiEmbeddingConfig): Em
       return vec;
     },
 
+    // Get embeddings for a batch of texts.
     async embedBatch(texts: string[]): Promise<number[][]> {
       requireText(texts);
       const all: number[][] = [];

@@ -44,6 +44,7 @@ const SMALL_TALK_FRAGMENTS = [
 // greeting, so "tell me about RAG" never qualifies.
 const SMALL_TALK_FILLER = /^(and|so|well|then|also|hmm|um|uh|ok|okay|tell|me|please|pls|kindly|can|could|would|you|say|just|actually|about|regarding)$/;
 
+// Check whether the value matches the greeting condition.
 const isGreeting = (trimmed: string): boolean => {
   const words = trimmed.toLowerCase().replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 14) return false;
@@ -99,6 +100,7 @@ const TOPIC_QUALIFIER = new RegExp(
   String.raw`\b(?:about|regarding|concerning)\b|\b(?:of|on|in|for)\s+(?!(?:this|the|whole|entire|full|today'?s)\s+(?:lecture|video|class|session|lesson)\b)(?!${COUNT}\b)[a-z0-9]`,
   'i');
 
+// Check whether the value matches the lecture summary request condition.
 const isLectureSummaryRequest = (trimmed: string): boolean => {
   const lower = trimmed.toLowerCase();
   if (!new RegExp(SUMMARY_SIGNAL.source, 'i').test(lower)) return false;
@@ -119,9 +121,11 @@ const isLectureSummaryRequest = (trimmed: string): boolean => {
 // questions) defaults straight to FACT_QUESTION with no LLM call at all.
 const QUESTION_LIKE_OPENERS = /^(what|why|how|when|where|who|which|explain|describe|define|give|list|can|could|does|do|is|are|tell|summarize|summarise)\b/i;
 
+// Check whether the input matches the looks like well formed request pattern.
 const looksLikeWellFormedRequest = (trimmed: string): boolean =>
   /\?\s*$/.test(trimmed) || QUESTION_LIKE_OPENERS.test(trimmed);
 
+// Classify the by rule.
 const classifyByRule = (question: string): LectureQueryRoute | null => {
   const trimmed = question.trim();
   if (!trimmed) return 'FACT_QUESTION';
@@ -176,6 +180,7 @@ export const parseRouteResponse = (raw: string): LectureQueryRoute | null => {
   return route as LectureQueryRoute;
 };
 
+// Classify the with LLM.
 const classifyWithLlm = async (question: string, timeoutMs: number): Promise<LectureQueryRoute | null> => {
   try {
     const provider = resolveLlmProvider(env.LLM.QUERY_ROUTER.PROVIDER);

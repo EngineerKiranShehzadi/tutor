@@ -12,6 +12,7 @@ SELECT q.course_id, q.lecture_ids, q.status, q.question_count,
 FROM practice_quizzes q LEFT JOIN practice_questions p ON p.quiz_id = q.id
 WHERE q.id = $1 AND q.student_id = $2
 GROUP BY q.id`;
+// Load the retake context.
 export async function loadRetakeContext(studentId: string, previousQuizId: number): Promise<RetakeContext> {
   if (!Number.isSafeInteger(previousQuizId) || previousQuizId <= 0) throw new AppError('Invalid quiz.', 400);
   const { rows } = await query<{ course_id: number; lecture_ids: number[]; status: string; question_count: number; questions: PreviousQuestion[] }>(RETAKE_CONTEXT_SQL, [previousQuizId, studentId]);

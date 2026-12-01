@@ -34,6 +34,7 @@ const PROFILE_BY_LECTURE_SQL = `
   WHERE lecture_id = $1
 `;
 
+// Build the default query value.
 const defaultQuery: AgentProfileQueryFn = (text, params) => query<LectureAgentProfile>(text, params);
 
 // Deterministic agent selection: the lecture the student is already chatting

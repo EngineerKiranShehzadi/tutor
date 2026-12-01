@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { env } from './env';
 import { logger } from '../utils/logger';
 
+// Check whether the URL points to a local host.
 const isLocalUrl = (url: string): boolean => /localhost|127\.0\.0\.1/.test(url);
 
 const pool = new Pool(
@@ -25,12 +26,14 @@ pool.on('error', (err) => {
   logger.error('Unexpected PostgreSQL pool error', err);
 });
 
+// Run a parameterized PostgreSQL query.
 export const query = <T = Record<string, unknown>>(
   text: string,
   params?: unknown[]
   // cast through unknown to bypass pg's QueryResultRow constraint while keeping our generic T
 ) => pool.query(text, params) as unknown as Promise<{ rows: T[]; rowCount: number | null }>;
 
+// Connect to PostgreSQL and retry transient failures.
 export const connectDB = async (): Promise<void> => {
   const MAX_RETRIES = 7;
   const BASE_DELAY  = 2000;

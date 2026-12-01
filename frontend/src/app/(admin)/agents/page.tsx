@@ -1,2 +1,5 @@
 import { redirect } from 'next/navigation';
-export default function Page() { redirect('/admin/agents'); }
+// Render the agents page.
+export default function Page() {
+  redirect('/admin/agents');
+}

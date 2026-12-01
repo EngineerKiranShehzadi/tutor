@@ -23,6 +23,7 @@ const SORTS: Record<string, string> = {
   JOINED_ASC:  'created_at ASC, id',
 };
 
+// Read the all users.
 export const getAllUsers = async (
   f: { limit?: number | null; offset?: number | null; search?: string | null;
        role?: string | null; sort?: string | null } = {}
@@ -90,6 +91,7 @@ const assertNotLastAdmin = async (targetId: string, action: string) => {
   }
 };
 
+// Delete the user.
 export const deleteUser = async (id: string, requestingAdminId: string) => {
   if (id === requestingAdminId) throw new AppError('Cannot delete your own account', 400);
   const { rows } = await query<{ role: string }>(`SELECT role FROM users WHERE id = $1`, [id]);
@@ -100,6 +102,7 @@ export const deleteUser = async (id: string, requestingAdminId: string) => {
   return true;
 };
 
+// Update the user role.
 export const updateUserRole = async (id: string, role: string, requestingAdminId: string) => {
   if (!['STUDENT', 'ADMIN'].includes(role)) throw new AppError('Invalid role', 400);
   if (id === requestingAdminId && role !== 'ADMIN') throw new AppError('Cannot demote yourself', 400);
@@ -128,6 +131,7 @@ export const updateUserRole = async (id: string, role: string, requestingAdminId
   return { id: r.id, name: r.name, email: r.email, role: r.role, isVerified: r.is_verified, createdAt: r.created_at.toISOString() };
 };
 
+// Update the admin profile.
 export const updateAdminProfile = async (
   adminId: string,
   name?: string,

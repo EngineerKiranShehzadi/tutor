@@ -17,6 +17,7 @@ export function isS3Configured(): boolean {
   return Boolean(env.S3.BUCKET_NAME && env.S3.REGION);
 }
 
+// Read the s3 client.
 function getS3Client(): S3Client {
   if (!env.S3.BUCKET_NAME || !env.S3.REGION) {
     throw new AppError('S3_DATASET_BUCKET / S3_REGION is not configured. Please add them to your .env file.', 500);

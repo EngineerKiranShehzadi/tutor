@@ -25,6 +25,7 @@ Rules:
 const MAX_HISTORY_TURNS = 2;
 const CLEAN_MAX_CHARS = 400;
 
+// Generate the greeting response.
 export const generateGreetingResponse = async (
   message: string,
   lectureTitle: string,

@@ -29,7 +29,9 @@ import { notifyAllStudents } from './notification.service';
 
 export type DatasetMode = 'MERGE' | 'REPLACE';
 
+// Build the sha256 value.
 export const sha256 = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
+// Return the new QA ID.
 const newQaId = (): string => 'qa_' + randomBytes(6).toString('hex');
 
 // A version that keeps failing to finish embedding is given up on after this
@@ -92,6 +94,7 @@ export type PrepareResult =
   | { kind: 'CREATED'; versionId: number; versionNo: number; versionStatus: string; preview: UpdatePreview };
 
 export class RemovalConfirmationRequired extends AppError {
+  // Initialize this removal confirmation required.
   constructor(public preview: UpdatePreview) {
     super(
       `REPLACE would remove ${preview.removed} existing Q&A(s) that are not in the uploaded file. ` +
@@ -174,6 +177,7 @@ interface Plan {
   preview: UpdatePreview;
 }
 
+// Load the active chunks.
 // ── Planning ────────────────────────────────────────────────────────────
 
 const loadActiveChunks = async (lectureId: number): Promise<{ versionId: number | null; chunks: ActiveChunkRow[] }> => {
@@ -328,6 +332,7 @@ const planUpdates = async (
   return plans;
 };
 
+// Build the version.
 // ── Building a version ──────────────────────────────────────────────────
 
 const buildVersion = async (plan: Plan): Promise<{ versionId: number; versionNo: number; versionStatus: string }> => {
@@ -461,6 +466,7 @@ const buildVersion = async (plan: Plan): Promise<{ versionId: number; versionNo:
   }
 };
 
+// Load the prepare dataset version result.
 export async function prepareDatasetVersion(
   lectureId: number,
   buffer: Buffer,
@@ -511,6 +517,7 @@ export async function prepareDatasetVersion(
 const runningVersions = new Set<number>();
 // One pending retry timer per version — a sweep or a second pause never stacks timers.
 const retryTimers = new Set<number>();
+// Wait for the requested delay.
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 interface VersionRow {
@@ -518,6 +525,7 @@ interface VersionRow {
   stats: { chunksToEmbed?: number };
 }
 
+// Load the pending chunks result.
 const pendingChunks = async (versionId: number) => {
   const { rows } = await query<{ id: number; chunk_text: string }>(
     `SELECT c.id, c.chunk_text
@@ -588,6 +596,7 @@ const failVersion = async (v: VersionRow, message: string): Promise<FinishResult
   return { outcome: 'FAILED', error: message };
 };
 
+// Format the duration.
 const fmtDuration = (ms: number): string =>
   ms >= 3_600_000 ? `${+(ms / 3_600_000).toFixed(1)} h` : ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : ms >= 1000 ? `${Math.round(ms / 1000)} s` : `${ms} ms`;
 
@@ -770,6 +779,7 @@ const activateVersion = async (versionId: number): Promise<{ activated: boolean;
   }
 };
 
+// Finish the dataset version.
 export async function finishDatasetVersion(versionId: number, deps: FinishDeps = {}): Promise<FinishResult> {
   if (runningVersions.has(versionId)) return { outcome: 'SKIPPED' };
   runningVersions.add(versionId);
@@ -809,6 +819,7 @@ export async function finishDatasetVersion(versionId: number, deps: FinishDeps =
       let sawOtherFailure = false;
       // Quota/billing exhausted: not an outage, the build fails right away.
       let quotaError = null as string | null; // set inside callbacks; keep TS from narrowing it to null
+      // Record the failure.
       const recordFailure = (err: unknown): void => {
         if (err instanceof EmbeddingQuotaExceededError) quotaError = err.message;
         else if (err instanceof EmbeddingUnavailableError) {
@@ -819,6 +830,7 @@ export async function finishDatasetVersion(versionId: number, deps: FinishDeps =
       // Cheap periodic re-read of the version's status: stops the loop once the
       // version was cancelled (or finished by another process).
       let lastStatusCheck = Date.now();
+      // Stop the requested.
       const stopRequested = async (): Promise<boolean> => {
         if (Date.now() - lastStatusCheck < statusCheckMs) return false;
         lastStatusCheck = Date.now();
@@ -1047,6 +1059,7 @@ export async function reconcileLectureStatuses(): Promise<number[]> {
 // state failVersion leaves a lecture with no live dataset in — so the admin can
 // upload again.
 const PROCESSING_STATUSES = `('DATASET_UPLOADED','PROCESSING','EMBEDDING')`;
+// Mark stalled first uploads as failed.
 const failStuckFirstUploads = async (): Promise<number[]> => {
   const client = await pool.connect();
   try {
@@ -1085,6 +1098,7 @@ const failStuckFirstUploads = async (): Promise<number[]> => {
 // overlapping run — the same guard maintenance.scheduler.ts uses.
 let resumeRunning = false;
 
+// Resume the pending versions.
 export async function resumePendingVersions(deps: FinishDeps = {}): Promise<number[]> {
   if (resumeRunning) {
     logger.debug('[DATASET] resume already running — skipping this tick');
@@ -1098,6 +1112,7 @@ export async function resumePendingVersions(deps: FinishDeps = {}): Promise<numb
   }
 }
 
+// Resume the pending versions once.
 async function resumePendingVersionsOnce(deps: FinishDeps): Promise<number[]> {
   await reconcileLectureStatuses().catch(err => logger.warn(`[DATASET] status reconcile failed: ${(err as Error).message}`));
   const { rows } = await query<{ id: number; lecture_id: number }>(
@@ -1201,6 +1216,7 @@ export async function cleanupOldVersions(lectureId: number): Promise<{ purged: n
   return { purged: toPurge };
 }
 
+// Load the rollback dataset result.
 // ── Rollback ────────────────────────────────────────────────────────────
 
 export async function rollbackDataset(lectureId: number): Promise<{ activeVersionId: number; previousVersionId: number }> {
@@ -1257,6 +1273,7 @@ export async function rollbackDataset(lectureId: number): Promise<{ activeVersio
   }
 }
 
+// Read the active dataset version ID.
 // ── Read helpers ────────────────────────────────────────────────────────
 
 export const getActiveDatasetVersionId = async (lectureId: number): Promise<number | null> => {
@@ -1266,6 +1283,7 @@ export const getActiveDatasetVersionId = async (lectureId: number): Promise<numb
   return rows[0]?.active_version_id ?? null;
 };
 
+// List the dataset versions.
 export async function listDatasetVersions(lectureId: number) {
   const { rows } = await query(
     `SELECT v.id, v.version_no, v.status, v.mode, v.source_filename, v.embedding_model_version,
@@ -1328,6 +1346,7 @@ const READINESS_SQL = `
   WHERE ($1::int IS NULL OR l.id = $1)
   GROUP BY l.id`;
 
+// Convert the value to readiness.
 const toReadiness = (r: ReadinessRow): LectureReadiness => {
   if (r.active_version_id === null) return { ready: false, reason: 'NO_ACTIVE_VERSION: lecture has no active dataset version' };
   const total = Number(r.total);
@@ -1379,6 +1398,7 @@ export async function retryMissingEmbeddings(
   deps: { embed?: (text: string) => Promise<number[]> } = {}
 ): Promise<RetryResult> {
   const embed = deps.embed ?? generateEmbedding;
+  // Build the result value.
   const result = (exitCode: 0 | 1, message: string, extra: Partial<RetryResult> = {}): RetryResult =>
     ({ exitCode, message, embedded: 0, failed: 0, otherModel: 0, ...extra });
 

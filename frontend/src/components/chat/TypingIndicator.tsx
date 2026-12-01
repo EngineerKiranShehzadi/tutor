@@ -1,5 +1,6 @@
 import Image from 'next/image';
 
+// Render the typing indicator.
 export const TypingIndicator = () => (
   <div className="flex gap-2 items-end">
     <div className="w-[26px] h-[26px] rounded-lg overflow-hidden shrink-0">

@@ -19,10 +19,12 @@ export const SIGNAL_WINDOW_MS = 5 * 60_000;
 interface Signal { consecutiveFailures: number; lastFailureAt: number; lastErrorCode: string }
 const signals = new Map<ProviderComponent, Signal>();
 
+// Record the provider success.
 export function recordProviderSuccess(c: ProviderComponent): void {
   signals.delete(c);
 }
 
+// Record the provider failure.
 export function recordProviderFailure(c: ProviderComponent, err: unknown, now = Date.now()): void {
   const code = classifyErrorCode(err);
   if (!AVAILABILITY_CODES.has(code)) return;

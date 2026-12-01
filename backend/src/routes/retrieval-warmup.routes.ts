@@ -8,6 +8,7 @@ import { requestRetrievalWarmup, retrievalWarmupEnabled } from '../services/retr
 
 const router = Router();
 const limit = rateLimit({ windowMs: 60000, limit: 6, standardHeaders: true, legacyHeaders: false,
+  // Choose the key used by the rate limiter.
   keyGenerator: req => (req as AuthenticatedRequest).user!.id,
   message: { status: 'RATE_LIMITED' } });
 // Same authenticated access as existing lecture reads; no arbitrary SQL/index/vector input.

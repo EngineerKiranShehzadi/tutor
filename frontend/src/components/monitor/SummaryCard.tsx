@@ -27,6 +27,7 @@ interface SummaryCardProps {
   loading?: boolean;
 }
 
+// Render the change line.
 function ChangeLine({ change }: { change: Change | null }) {
   if (!change) return <span className="text-caption text-[var(--muted2)]">No previous period to compare</span>;
   if (change.direction === 'same') return <span className="text-caption text-[var(--muted)]">Same as the previous period</span>;
@@ -43,6 +44,7 @@ function ChangeLine({ change }: { change: Change | null }) {
   );
 }
 
+// Render the summary card.
 export function SummaryCard({ label, value, subValue, tooltip, icon, change, loading }: SummaryCardProps) {
   const tipId = useId();
   return (

@@ -6,6 +6,7 @@ import observabilityRoutes from './observability.routes';
 import monitorRoutes from './monitor.routes';
 import chatRoutes    from './chat.routes';
 import retrievalWarmupRoutes from './retrieval-warmup.routes';
+import ragBenchmarkRoutes from './rag-benchmark.routes';
 import { logger }    from '../utils/logger';
 import { checkLiveness, checkReadiness } from '../observability/health.service';
 
@@ -18,6 +19,7 @@ router.use('/observability/monitor', monitorRoutes);
 router.use('/observability', observabilityRoutes);
 router.use('/chat/retrieval-warmup', retrievalWarmupRoutes);
 router.use('/chat',     chatRoutes);
+router.use('/rag-benchmarks', ragBenchmarkRoutes);
 
 // Preserved unchanged for backward compatibility — existing callers
 // (uptime pings, deploy scripts) keep working exactly as before.
