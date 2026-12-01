@@ -1,17 +1,17 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../types';
-import { getLectureById, updateLectureDatasetLocation } from '../services/lecture.service';
+import { getLectureById, updateLectureDatasetLocation } from '../services/courses/lecture.service';
 import { AppError } from '../middleware/errorHandler';
 import {
   prepareDatasetVersion, finishDatasetVersion, rollbackDataset, listDatasetVersions, exportActiveDataset,
   cancelDatasetBuild, RemovalConfirmationRequired, DatasetMode,
-} from '../services/dataset-version.service';
-import { uploadRawDataset, isS3Configured } from '../services/s3-storage.service';
+} from '../services/datasets/dataset-version.service';
+import { uploadRawDataset, isS3Configured } from '../services/datasets/s3-storage.service';
 import { sendSuccess, sendError } from '../utils/response';
 import { logger } from '../utils/logger';
-import { supportedDatasetExtension, runDocumentExtractor, documentToRows, applyVisualReviewDecisions } from '../services/document-ingestion.service';
-import type { DocumentRowsResult } from '../services/document-ingestion.service';
-import { isSubtitleExtension, subtitleToRows } from '../services/subtitle-ingestion.service';
+import { supportedDatasetExtension, runDocumentExtractor, documentToRows, applyVisualReviewDecisions } from '../services/datasets/document-ingestion.service';
+import type { DocumentRowsResult } from '../services/datasets/document-ingestion.service';
+import { isSubtitleExtension, subtitleToRows } from '../services/transcripts/subtitle-ingestion.service';
 
 // Parse the lecture ID.
 const parseLectureId = (req: AuthenticatedRequest): number => parseInt(req.params['lectureId'] ?? '', 10);
@@ -59,6 +59,10 @@ export const uploadDataset = async (
   }
 
   const body = (req.body ?? {}) as Record<string, string | undefined>;
+  if (body['materialKind'] === 'TRANSCRIPT') {
+    sendError(res, 'Refresh the lecture page and upload from the Lecture Transcript panel.', 409);
+    return;
+  }
   const mode = (body['mode'] ?? 'MERGE').toUpperCase() as DatasetMode;
   const dryRun = body['dryRun'] === 'true';
   const confirmRemovals = body['confirmRemovals'] !== undefined && body['confirmRemovals'] !== ''

@@ -13,8 +13,8 @@ import fs from 'fs';
 import path from 'path';
 import * as XLSX from 'xlsx';
 import { query } from '../config/database';
-import { askLectureAgent, createChatSession, deleteChatSession } from '../services/chat.service';
-import { getLectureById } from '../services/lecture.service';
+import { askLectureAgent, createChatSession, deleteChatSession } from '../services/chat/chat.service';
+import { getLectureById } from '../services/courses/lecture.service';
 import { recordTrace } from '../observability/tracer';
 
 const LECTURE_ID = 9;

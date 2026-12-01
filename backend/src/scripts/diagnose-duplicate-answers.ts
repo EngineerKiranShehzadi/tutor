@@ -11,10 +11,10 @@
  * Usage: npm run diagnose:duplicates [lectureId]
  */
 import { query } from '../config/database';
-import { generateEmbedding } from '../services/embedding.service';
-import { searchChunks } from '../services/vector-search.service';
-import { rerankChunks } from '../services/rerank.service';
-import { getLectureById } from '../services/lecture.service';
+import { generateEmbedding } from '../services/retrieval/embedding.service';
+import { searchChunks } from '../services/retrieval/vector-search.service';
+import { rerankChunks } from '../services/retrieval/rerank.service';
+import { getLectureById } from '../services/courses/lecture.service';
 import { logger } from '../utils/logger';
 
 const NUM_EVAL_QUESTIONS = 20;

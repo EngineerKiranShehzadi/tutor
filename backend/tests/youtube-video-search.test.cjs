@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
 
-const file = path.resolve(__dirname, '../src/services/youtube-video-search.service.ts');
+const file = path.resolve(__dirname, '../src/services/video-recommendations/youtube-video-search.service.ts');
 const built = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
   fileName: file, reportDiagnostics: true,
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -13,7 +13,7 @@ const built = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
 assert.equal((built.diagnostics ?? []).filter(d => d.category === ts.DiagnosticCategory.Error).length, 0);
 const mod = { exports: {} };
 new Function('require', 'module', 'exports', built.outputText)(
-  name => name === '../config/env' ? { env: { YOUTUBE: { API_KEY: '' } } } : require(name), mod, mod.exports,
+  name => name === '../../config/env' ? { env: { YOUTUBE: { API_KEY: '' } } } : require(name), mod, mod.exports,
 );
 const { searchYouTubeVideos } = mod.exports;
 

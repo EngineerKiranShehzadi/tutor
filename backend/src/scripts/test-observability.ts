@@ -25,7 +25,7 @@ import {
   createChatSession,
   deleteChatSession,
   AskLectureAgentDeps,
-} from '../services/chat.service';
+} from '../services/chat/chat.service';
 import { checkLiveness, checkReadiness } from '../observability/health.service';
 import { withLlmDiagnostic, extractLlmUsage } from '../llm/llm-observability.service';
 import type { FinishedTrace } from '../observability/types';
@@ -359,7 +359,7 @@ cases.push({
   run: async () => {
     // Static check: the instrumentation call site only ever reads
     // vec.length, never the vector array itself, as metadata.
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'chat.service.ts'), 'utf8');
     const embedSpanBlock = src.slice(src.indexOf("'generate-query-embedding'"), src.indexOf("'generate-query-embedding'") + 400);
     const pass = embedSpanBlock.includes('vec.length') && !/questionEmbedding[,\s]/.test(embedSpanBlock.split('=>')[1] ?? '');
     return { pass, detail: pass ? 'metadata callback only reads vec.length' : 'could not confirm' };

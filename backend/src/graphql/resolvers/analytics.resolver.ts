@@ -14,7 +14,7 @@ import {
   getContentGaps,
   getMyStats,
   getMyRecentQuestions,
-} from '../../services/analytics.service';
+} from '../../services/analytics/analytics.service';
 import { logger } from '../../utils/logger';
 
 // Require the current account to have the admin role.

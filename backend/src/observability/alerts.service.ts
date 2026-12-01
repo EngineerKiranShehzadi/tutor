@@ -1,7 +1,7 @@
 import pool, { query } from '../config/database';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
-import { sendAdminAlertEmail } from '../services/email.service';
+import { sendAdminAlertEmail } from '../services/accounts/email.service';
 
 // Email alerts over the last ALERT_WINDOW_MINUTES of rag_request_log. Fired
 // state lives in observability_alert_state so cooldowns survive restarts.

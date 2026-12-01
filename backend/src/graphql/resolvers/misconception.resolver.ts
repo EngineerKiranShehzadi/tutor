@@ -9,7 +9,7 @@ import {
   getDistractorReview,
   myMisconceptionEvidence,
   myOutcomeTimeline,
-} from '../../services/misconception.service';
+} from '../../services/tutoring/misconception.service';
 // Read the authenticated account for this request.
 function actor(ctx: GraphQLContext, role: 'STUDENT' | 'ADMIN'): string {
   const u = (ctx.req as AuthenticatedRequest).user;

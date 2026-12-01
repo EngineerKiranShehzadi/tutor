@@ -18,7 +18,7 @@ async function main() {
     [lectureId]
   );
   if (inflight[0]) {
-    const { finishDatasetVersion } = await import('../services/dataset-version.service');
+    const { finishDatasetVersion } = await import('../services/datasets/dataset-version.service');
     const result = await finishDatasetVersion(inflight[0].id);
     // SKIPPED: another process (e.g. the running API) is finishing or has
     // finished this version. Report where it ended up rather than guessing.
@@ -33,7 +33,7 @@ async function main() {
   }
 
   // Legacy path (no in-flight version): repair only the ACTIVE version's missing vectors.
-  const { retryMissingEmbeddings } = await import('../services/dataset-version.service');
+  const { retryMissingEmbeddings } = await import('../services/datasets/dataset-version.service');
   const result = await retryMissingEmbeddings(lectureId);
   (result.exitCode === 0 ? logger.info : logger.error)(`[RETRY] ${result.message}`);
   process.exit(result.exitCode);

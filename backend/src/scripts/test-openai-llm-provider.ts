@@ -15,7 +15,7 @@ import { assertLlmProvidersConfigured, selectedLlmProviders } from '../config/ll
 import { classifyErrorCode } from '../observability/tracer';
 import { isRetryableLlmError } from '../llm/llm-errors';
 import { env } from '../config/env';
-import { generateAnswer } from '../services/answer-generation.service';
+import { generateAnswer } from '../services/chat/answer-generation.service';
 import { judgeLlm, JUDGE_MAX_OUTPUT_TOKENS } from './live-llm';
 import { DECOMPOSITION_RESPONSE_SCHEMA } from '../rag/query-processing/decomposition/subquery-decomposition.prompt';
 import { ADAPTIVE_RETRIEVAL_RESPONSE_SCHEMA } from '../rag/query-processing/adaptive-retrieval/adaptive-retrieval.prompt';

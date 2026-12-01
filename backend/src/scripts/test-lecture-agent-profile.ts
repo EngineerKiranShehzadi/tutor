@@ -13,7 +13,7 @@ import { LectureAgentProfile } from '../types';
 import {
   getAgentProfileByLectureId,
   AgentProfileQueryFn,
-} from '../services/lecture-agent-profile.service';
+} from '../services/courses/lecture-agent-profile.service';
 
 interface CaseResult {
   pass: boolean;
@@ -150,7 +150,7 @@ cases.push({
 cases.push({
   label: '8. Service has no LLM / agent-framework / RAG-pipeline imports and creates no second DB pool',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'lecture-agent-profile.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'courses', 'lecture-agent-profile.service.ts'), 'utf8');
     const importLines = src.split('\n').filter(l => /^\s*import\b/.test(l)).join('\n');
     const forbidden = [/answer-generation/, /llm/i, /langgraph/i, /langchain/i, /crewai/i, /chat\.service/, /rerank/i, /vector-search/i, /rag\//];
     const offenders = forbidden.filter(re => re.test(importLines)).map(String);

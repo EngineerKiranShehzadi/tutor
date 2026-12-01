@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import authRoutes    from './auth.routes';
 import datasetRoutes from './dataset.routes';
+import transcriptRoutes from './transcript.routes';
 import cloDocumentRoutes from './clo-document.routes';
 import observabilityRoutes from './observability.routes';
 import monitorRoutes from './monitor.routes';
@@ -15,6 +16,7 @@ const router = Router();
 
 router.use('/auth',     authRoutes);
 router.use('/datasets', datasetRoutes);
+router.use('/transcripts', transcriptRoutes);
 router.use('/clo-documents', cloDocumentRoutes);
 router.use('/observability/monitor', monitorRoutes);
 router.use('/observability', observabilityRoutes);

@@ -3,7 +3,7 @@ import { getAccessToken, refreshAccessToken } from './auth-token';
 export interface GoldenBenchmarkScope {
   lectureId: number;
   datasetVersionId: number;
-  fingerprint: string;
+  fingerprint?: string;
 }
 
 export interface RagBenchmarkRun {

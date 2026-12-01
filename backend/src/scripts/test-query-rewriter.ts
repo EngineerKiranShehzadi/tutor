@@ -16,13 +16,13 @@ import {
   isContextDependent,
   parseRewriteResponse,
   resolveRetrievalQuery,
-} from '../services/query-rewriter.service';
+} from '../services/retrieval/query-rewriter.service';
 import {
   askLectureAgent,
   createChatSession,
   deleteChatSession,
   AskLectureAgentDeps,
-} from '../services/chat.service';
+} from '../services/chat/chat.service';
 import { QnaChunk } from '../types';
 import { assertThrowawayDb } from './test-db-guard-lib';
 

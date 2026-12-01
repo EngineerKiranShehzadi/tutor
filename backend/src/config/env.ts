@@ -260,7 +260,7 @@ export const env = {
     API_KEY: optional('YOUTUBE_API_KEY', '').trim(),
   },
 
-  // Raw dataset archival only — see services/s3-storage.service.ts. Not
+  // Raw dataset archival only — see services/datasets/s3-storage.service.ts. Not
   // read anywhere else in the app. Left unset by default (not `required()`)
   // so the app still boots without AWS configured; the upload endpoint fails
   // fast with a clear error only if a dataset is actually uploaded before
@@ -572,7 +572,7 @@ export const env = {
     // and answer prompt as follow-up context. 0 disables history.
     HISTORY_TURNS: nonNegativeInt('CHAT_HISTORY_TURNS', 10),
     // Per-student limits on asking the tutor (both GraphQL and /chat/ask-stream).
-    // 0 disables. See services/ask-quota.service.ts.
+    // 0 disables. See services/chat/ask-quota.service.ts.
     RATE_LIMIT_PER_MINUTE: nonNegativeInt('CHAT_RATE_LIMIT_PER_MINUTE', 10),
     DAILY_QUESTION_LIMIT:  nonNegativeInt('CHAT_DAILY_QUESTION_LIMIT', 200),
   },

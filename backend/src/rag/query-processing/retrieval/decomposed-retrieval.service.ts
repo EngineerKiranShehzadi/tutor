@@ -1,6 +1,6 @@
 import type { QnaChunk } from '../../../types';
 import type { NotFoundReason } from '../../../observability/types';
-import { dedupeAndSelect, DEFAULT_MIN_RERANK_SCORE } from '../../../services/rerank.service';
+import { dedupeAndSelect, DEFAULT_MIN_RERANK_SCORE } from '../../../services/retrieval/rerank.service';
 import { getActiveTrace } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
 import { env } from '../../../config/env';

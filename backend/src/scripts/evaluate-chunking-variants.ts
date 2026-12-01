@@ -13,8 +13,8 @@ import path from 'path';
 import { spawnSync } from 'child_process';
 import * as XLSX from 'xlsx';
 import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
-import { documentToRows, ExtractionResult } from '../services/document-ingestion.service';
-import { buildChunkPiecesReport, parseExcel, RawRow } from '../services/chunk.service';
+import { documentToRows, ExtractionResult } from '../services/datasets/document-ingestion.service';
+import { buildChunkPiecesReport, parseExcel, RawRow } from '../services/datasets/chunk.service';
 
 type Candidate = { locator: string; text: string };
 type Case = { query: string; locator: string; answer: string };

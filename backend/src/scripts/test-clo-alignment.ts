@@ -1,6 +1,6 @@
 import {strict as assert} from 'assert';
-import {verifiedCloOutcomeId} from '../services/clo-alignment.service';
-import {completeCloDocumentText} from '../services/clo-document.service';
+import {verifiedCloOutcomeId} from '../services/learning-outcomes/clo-alignment.service';
+import {completeCloDocumentText} from '../services/learning-outcomes/clo-document.service';
 const approved=[10,11];
 assert.equal(verifiedCloOutcomeId({grounded:true,unambiguous:true,outcomeId:10},approved),10);
 assert.equal(verifiedCloOutcomeId({grounded:true,unambiguous:true,outcomeId:11},approved),11);

@@ -2,7 +2,8 @@ import { GraphQLError } from 'graphql';
 import type { GraphQLContext } from '../context';
 import type { AuthenticatedRequest } from '../../types';
 import { AppError } from '../../middleware/errorHandler';
-import { importRagBenchmark, listRagBenchmarks } from '../../services/rag-benchmark-report.service';
+import { listApprovedGoldenBenchmarks } from '../../services/evaluation/rag-benchmark-live.service';
+import { importRagBenchmark, listRagBenchmarks } from '../../services/evaluation/rag-benchmark-report.service';
 // Require the current user to be an admin.
 function admin(ctx: GraphQLContext) {
   const user = (ctx.req as AuthenticatedRequest).user;
@@ -24,6 +25,11 @@ async function guarded<T>(fn: () => Promise<T>): Promise<T> {
 }
 export const ragBenchmarkResolvers = {
   Query: {
+    approvedGoldenBenchmarks: (_: unknown, _args: unknown, ctx: GraphQLContext) =>
+      guarded(async () => {
+        admin(ctx);
+        return listApprovedGoldenBenchmarks();
+      }),
     // Resolve the request for RAG benchmark runs.
     ragBenchmarkRuns: (
       _: unknown,

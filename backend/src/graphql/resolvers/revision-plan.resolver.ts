@@ -7,7 +7,7 @@ import {
   myRevisionRecommendations,
   upsertRevisionPlan,
   withdrawRevisionPlan,
-} from '../../services/revision-plan.service';
+} from '../../services/learning-progress/revision-plan.service';
 // Read the authenticated account for this request.
 const actor = (ctx: GraphQLContext, role: 'ADMIN' | 'STUDENT') => {
   const user = (ctx.req as AuthenticatedRequest).user;

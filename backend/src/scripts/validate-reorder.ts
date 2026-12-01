@@ -7,9 +7,9 @@
  *
  * Usage: npm run validate:reorder [lectureId]
  */
-import { generateEmbedding } from '../services/embedding.service';
-import { searchChunks } from '../services/vector-search.service';
-import { rerankChunks, reorderForContext } from '../services/rerank.service';
+import { generateEmbedding } from '../services/retrieval/embedding.service';
+import { searchChunks } from '../services/retrieval/vector-search.service';
+import { rerankChunks, reorderForContext } from '../services/retrieval/rerank.service';
 import { query } from '../config/database';
 import { logger } from '../utils/logger';
 

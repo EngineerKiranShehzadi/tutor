@@ -14,8 +14,8 @@
 // the same decision (reproducibility — see docs for why this matters to the
 // FYP evaluation).
 import type { QnaChunk } from '../../types';
-import type { ConversationTurn } from '../../services/answer-generation.service';
-import type { LectureQueryRoute } from '../../services/query-router.service';
+import type { ConversationTurn } from '../../services/chat/answer-generation.service';
+import type { LectureQueryRoute } from '../../services/chat/query-router.service';
 
 export interface GenerateArgs {
   question: string;

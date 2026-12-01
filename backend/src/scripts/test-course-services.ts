@@ -3,8 +3,8 @@
  * PostgreSQL database with migrations 020 and 022 applied.
  */
 import assert from 'assert/strict';
-import { createCourse, getCourse, listCourses, updateCourse, defaultCourseId } from '../services/course.service';
-import { createLecture, getLectures, getLectureById } from '../services/lecture.service';
+import { createCourse, getCourse, listCourses, updateCourse, defaultCourseId } from '../services/courses/course.service';
+import { createLecture, getLectures, getLectureById } from '../services/courses/lecture.service';
 import pool from '../config/database';
 
 async function run() {

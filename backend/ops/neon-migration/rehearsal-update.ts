@@ -1,5 +1,5 @@
 // Used by rehearse.sh only: one corrected row through the real update pipeline (MERGE) on lecture 6. Local DBs only.
-import { exportActiveDataset, prepareDatasetVersion, finishDatasetVersion } from '../../src/services/dataset-version.service';
+import { exportActiveDataset, prepareDatasetVersion, finishDatasetVersion } from '../../src/services/datasets/dataset-version.service';
 import * as XLSX from 'xlsx';
 (async () => {
   const L = 6;

@@ -83,11 +83,11 @@ The test steps are written in backend/e2e/README.md. These tests only run agains
 
 ## Main files
 
-- backend/src/services/dataset-version.service.ts: building, finishing, resuming, publishing and rolling back versions
-- backend/src/services/dataset-plan.ts: the row matching rules
+- backend/src/services/datasets/dataset-version.service.ts: building, finishing, resuming, publishing and rolling back versions
+- backend/src/services/datasets/dataset-plan.ts: the row matching rules
 - backend/src/db/migrations/006 and 007: the database changes
 - backend/src/controllers/dataset.controller.ts and routes: upload, versions, rollback and export
-- backend/src/services/chat.service.ts, vector-search.service.ts, rag-answer-memory.service.ts: chat pinned to one version
+- Chat stays pinned to one version through [chat.service.ts](backend/src/services/chat/chat.service.ts), [vector-search.service.ts](backend/src/services/retrieval/vector-search.service.ts), and [rag-answer-memory.service.ts](backend/src/services/retrieval/rag-answer-memory.service.ts).
 - frontend/src/components/admin/DatasetManager.tsx: the admin screen
 - backend/e2e and backend/ops/neon-migration: tests, rehearsal and the migration plan
 

@@ -1,5 +1,5 @@
 import {strict as assert} from 'assert';
-import {observedChange} from '../services/learning-effectiveness-policy';
+import {observedChange} from '../services/learning-progress/learning-effectiveness-policy';
 const q=(quizId:number,attempted:number,correct:number,submittedAt:string)=>({quizId,attempted,correct,submittedAt});
 const inputs=[
  q(7,5,2,'2026-11-01T10:00:00Z'),

@@ -5,7 +5,7 @@ on:
     branches: [feature/student-self-assessment, feature/multi-format-ingestion]
   pull_request:
     paths:
-      - 'backend/src/services/practice-quiz.service.ts'
+      - 'backend/src/services/quizzes/practice-quiz.service.ts'
       - 'backend/src/graphql/**'
       - 'backend/src/db/migrations/023_practice_quizzes.sql'
       - 'frontend/src/app/(dashboard)/practice/**'

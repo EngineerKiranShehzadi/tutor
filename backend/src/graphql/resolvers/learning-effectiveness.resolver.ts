@@ -2,7 +2,7 @@ import {GraphQLError} from 'graphql';
 import type {GraphQLContext} from '../context';
 import type {AuthenticatedRequest} from '../../types';
 import {AppError} from '../../middleware/errorHandler';
-import {myObservedLearningProgress} from '../../services/learning-effectiveness.service';
+import {myObservedLearningProgress} from '../../services/learning-progress/learning-effectiveness.service';
 export const learningEffectivenessResolvers={
  Query:{
   // Return the signed-in user's observed learning progress.

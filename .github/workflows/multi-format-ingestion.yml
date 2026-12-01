@@ -6,14 +6,14 @@ on:
   pull_request:
     paths:
       - 'backend/scripts/**'
-      - 'backend/src/services/document-ingestion.service.ts'
-      - 'backend/src/services/dataset-version.service.ts'
+      - 'backend/src/services/datasets/document-ingestion.service.ts'
+      - 'backend/src/services/datasets/dataset-version.service.ts'
       - 'backend/src/routes/dataset.routes.ts'
       - 'backend/src/controllers/dataset.controller.ts'
       - 'frontend/src/components/admin/DatasetManager.tsx'
       - '.github/workflows/multi-format-ingestion.yml'
       - 'backend/src/db/migrations/022_courses.sql'
-      - 'backend/src/services/course.service.ts'
+      - 'backend/src/services/courses/course.service.ts'
       - 'backend/src/graphql/**'
       - 'frontend/src/app/(admin)/admin/courses/**'
       - 'frontend/src/app/(dashboard)/courses/**'

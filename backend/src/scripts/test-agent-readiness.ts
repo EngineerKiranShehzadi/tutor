@@ -29,10 +29,10 @@ import {
   getLectureStatusList,
   getLectureChunks,
   getQuestionsPerLecture,
-} from '../services/analytics.service';
-import { getAgentProfileByLectureId } from '../services/lecture-agent-profile.service';
-import { getLectureReadiness } from '../services/dataset-version.service';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
+} from '../services/analytics/analytics.service';
+import { getAgentProfileByLectureId } from '../services/courses/lecture-agent-profile.service';
+import { getLectureReadiness } from '../services/datasets/dataset-version.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
 
 interface CaseResult { pass: boolean; skip?: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -315,8 +315,8 @@ cases.push({
 cases.push({
   label: 'S. lecture.status semantics untouched: no code path writes status from agent-profile state; no schema change',
   run: async () => {
-    const analytics = fs.readFileSync(path.join(__dirname, '..', 'services', 'analytics.service.ts'), 'utf8');
-    const profileSvc = fs.readFileSync(path.join(__dirname, '..', 'services', 'lecture-agent-profile.service.ts'), 'utf8');
+    const analytics = fs.readFileSync(path.join(__dirname, '..', 'services', 'analytics', 'analytics.service.ts'), 'utf8');
+    const profileSvc = fs.readFileSync(path.join(__dirname, '..', 'services', 'courses', 'lecture-agent-profile.service.ts'), 'utf8');
     const writesStatus = /UPDATE\s+lectures\s+SET\s+status/i.test(analytics + profileSvc);
     const onlySelects = !/\b(INSERT|UPDATE|DELETE|ALTER|DROP)\b/i.test(analytics.replace(/\/\/.*$/gm, ''));
     return { pass: !writesStatus && onlySelects, detail: `writesStatus=${writesStatus}, analyticsReadOnly=${onlySelects}` };

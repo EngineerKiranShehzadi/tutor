@@ -2,7 +2,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { env } from '../../config/env';
 import { logger } from '../../utils/logger';
 import { abortableSleep, checkAborted } from '../../utils/abortable';
-import { quizSetting } from '../../services/quiz-runtime';
+import { quizSetting } from '../../services/quizzes/quiz-runtime';
 import { toJsonSchema } from '../json-schema';
 import type { LlmRequest, LlmResponse } from '../llm.types';
 import type { LlmProvider } from './llm-provider.interface';

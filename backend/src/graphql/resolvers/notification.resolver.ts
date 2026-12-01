@@ -1,7 +1,7 @@
 import { GraphQLError } from 'graphql';
 import { GraphQLContext } from '../context';
 import { AuthenticatedRequest } from '../../types';
-import { getMyNotifications, markNotificationsRead } from '../../services/notification.service';
+import { getMyNotifications, markNotificationsRead } from '../../services/notifications/notification.service';
 import { logger } from '../../utils/logger';
 
 /**

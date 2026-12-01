@@ -1,5 +1,5 @@
 import { strict as assert } from 'assert';
-import { buildTutoringModeInstruction,effectiveTutoringMode,modeAwarePromptVersion,normalizeTutoringMode,TUTORING_MODES } from '../services/tutoring-mode.service';
+import { buildTutoringModeInstruction,effectiveTutoringMode,modeAwarePromptVersion,normalizeTutoringMode,TUTORING_MODES } from '../services/tutoring/tutoring-mode.service';
 function withEnv(name:string,value:string|undefined,run:()=>void){
  const prev=process.env[name];if(value===undefined)delete process.env[name];else process.env[name]=value;
  try{run();}finally{if(prev===undefined)delete process.env[name];else process.env[name]=prev;}
@@ -35,6 +35,6 @@ assert.match(examInstruction,/clearly labelled key revision points/);
 assert.match(examInstruction,/exactly one short, optional self-check question/);
 assert.match(examInstruction,/If no answer is supported/);
 assert.notEqual(simpleInstruction,examInstruction);
-assert.equal(modeAwarePromptVersion('v4','EXAM_PREP'),'v4+mode:EXAM_PREP:2');
+assert.equal(modeAwarePromptVersion('v4','EXAM_PREP'),'v4+mode:EXAM_PREP:3');
 assert.equal(buildTutoringModeInstruction(null),'');
 console.log('Trusted tutoring-mode guard and cache-isolation checks passed.');

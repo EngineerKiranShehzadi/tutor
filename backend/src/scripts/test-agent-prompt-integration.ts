@@ -12,6 +12,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { env } from '../config/env';
 import { LectureAgentProfile, QnaChunk } from '../types';
 import {
   generateAnswer,
@@ -20,11 +21,13 @@ import {
   ANSWER_PROMPT_VERSION,
   ConversationTurn,
   AnswerStreamHandlers,
-} from '../services/answer-generation.service';
+} from '../services/chat/answer-generation.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import { LlmProviderError } from '../llm/llm-errors';
 import type { LlmRequest, LlmResponse } from '../llm/llm.types';
 import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
+import { CONCEPT_APPLICATION_RULES, planConceptApplication, renderApplicationDraft } from '../services/tutoring/concept-application.service';
+import { APPLICATION_UNVERIFIED_MESSAGE, runOutputGuardrail } from '../rag/guardrails/output/output-guardrail.service';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -52,10 +55,8 @@ const HISTORY: ConversationTurn[] = [{ question: 'Earlier question?', answer: 'E
 const QUESTION = 'What is the course about? DISTINCT-QUESTION-TOKEN';
 const TITLE = 'Introductory Lecture';
 
-// Independent copy of the prompt template as it was BEFORE agent profiles
-// existed, so "profile absent => unchanged" is checked against fixed text
-// rather than against the code under test.
-function legacyPrompt(question: string, chunks: QnaChunk[], title: string, history: ConversationTurn[], uncovered: string[]): string {
+// Record the default layout with the optional agent, teaching, and guided blocks empty.
+function defaultPrompt(question: string, chunks: QnaChunk[], title: string, history: ConversationTurn[], uncovered: string[]): string {
   const context = chunks.map(c => `[Lecture Content]\n${c.chunk_text}`).join('\n\n');
   const historyBlock = history.length === 0 ? '' :
     `Conversation history (for context only — do not repeat unless directly relevant):\n${history.flatMap(t => [`Student: ${t.question}`, `AI Tutor: ${t.answer}`]).join('\n')}\n`;
@@ -63,6 +64,8 @@ function legacyPrompt(question: string, chunks: QnaChunk[], title: string, histo
     ? `\n\nNote: the lecture content above does not cover the following part(s) of the question. If your answer would otherwise need them, explicitly say that part was not found in this lecture — do not guess or use outside knowledge for it:\n${uncovered.map(a => `- ${a}`).join('\n')}`
     : '';
   return `${SYSTEM_PROMPT}
+
+
 
 Lecture: "${title}"
 
@@ -222,7 +225,7 @@ cases.push({
 });
 
 cases.push({
-  label: '10. No profile (undefined or null): prompt is byte-identical to the pre-agent prompt',
+  label: '10. No profile (undefined or null): prompt matches the default layout',
   run: async () => {
     const variants: { history: ConversationTurn[]; uncovered: string[] }[] = [
       { history: [], uncovered: [] },
@@ -231,7 +234,7 @@ cases.push({
     ];
     const results: string[] = [];
     for (const v of variants) {
-      const golden = legacyPrompt(QUESTION, CHUNKS, TITLE, v.history, v.uncovered);
+      const golden = defaultPrompt(QUESTION, CHUNKS, TITLE, v.history, v.uncovered);
       for (const absent of [undefined, null] as const) {
         const got = await promptFor(absent, v);
         results.push(`${absent === null ? 'null' : 'undef'}:${got === golden}`);
@@ -264,7 +267,7 @@ cases.push({
     const err503 = new LlmProviderError('OpenAI service unavailable (503) after 2 retries: simulated', true);
     const { value, requests } = await withFakeProvider([err503, 'ok after retry'], () =>
       generateAnswer(QUESTION, CHUNKS, TITLE, [], [], 1));
-    const golden = legacyPrompt(QUESTION, CHUNKS, TITLE, [], []);
+    const golden = defaultPrompt(QUESTION, CHUNKS, TITLE, [], []);
     const pass = value === 'ok after retry' && requests.length === 2 && requests.every(r => r.userPrompt === golden);
     return { pass, detail: `attempts=${requests.length}` };
   },
@@ -279,8 +282,8 @@ cases.push({
     const four = await withFakeProvider(['ok'], () => legacyShape(QUESTION, CHUNKS, TITLE, []));
     const seven = await withFakeProvider(['ok'], () => legacyShape(QUESTION, CHUNKS, TITLE, HISTORY, ['x'], 1, undefined));
     const pass = four.value === 'ok' && seven.value === 'ok'
-      && four.requests[0].userPrompt === legacyPrompt(QUESTION, CHUNKS, TITLE, [], [])
-      && seven.requests[0].userPrompt === legacyPrompt(QUESTION, CHUNKS, TITLE, HISTORY, ['x']);
+      && four.requests[0].userPrompt === defaultPrompt(QUESTION, CHUNKS, TITLE, [], [])
+      && seven.requests[0].userPrompt === defaultPrompt(QUESTION, CHUNKS, TITLE, HISTORY, ['x']);
     return { pass };
   },
 });
@@ -303,11 +306,97 @@ cases.push({
 cases.push({
   label: '15. Version/scope: ANSWER_PROMPT_VERSION is v4 (bumped with the SYSTEM_PROMPT change, S12, then again for the Findings 3/4 wording fix); the service never loads profiles or touches the database',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'answer-generation.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'answer-generation.service.ts'), 'utf8');
     const importLines = src.split('\n').filter(l => /^\s*import\b/.test(l)).join('\n');
     const loadsProfiles = /lecture-agent-profile\.service|config\/database|getAgentProfileByLectureId/.test(importLines + src.replace(/\/\/.*$/gm, ''));
     const pass = ANSWER_PROMPT_VERSION === 'v4' && !loadsProfiles;
     return { pass, detail: `ANSWER_PROMPT_VERSION=${ANSWER_PROMPT_VERSION}, loadsProfiles=${loadsProfiles}` };
+  },
+});
+
+cases.push({
+  label: 'Lecture application keeps the resolved scenario through generation, revision and re-verification',
+  run: async () => {
+    const savedVerification = { ...env.ANSWER_VERIFICATION };
+    const question = 'Can you use the same method in a clinic?';
+    const application = { retrievalQuery: 'The observe and report method', scenario: 'a clinic' };
+    const revised = '**Checking supplies in a clinic**\n\nImagine working at a clinic.\n\n1. Notice a missing supply.\n2. Report that it is missing.';
+    const chunks = [chunk(1, 'The method consists of observing an issue and then reporting it.')];
+    const script = [
+      JSON.stringify({ kind: 'APPLICATION', ...application }),
+      JSON.stringify({ frameworkTitle: '', frameworkSteps: ['Observe the issue.', 'Add a new step.'], exampleTitle: '', exampleIntro: '', exampleSteps: [], evidenceGap: '', studyNote: '' }),
+      JSON.stringify({ decision: 'REVISE', unsupportedClaims: ['New step'], missingAspects: ['The original reporting step is missing.'], reason: 'Step changes' }),
+      JSON.stringify({ frameworkTitle: '', frameworkSteps: ['Observe the issue.', 'Report it.'], exampleTitle: 'Checking supplies in a clinic', exampleIntro: 'Imagine working at a clinic.', exampleSteps: ['Notice a missing supply.', 'Report that it is missing.'], evidenceGap: '', studyNote: '' }),
+      JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], reason: 'Correct mapping' }),
+    ];
+    try {
+      Object.assign(env.ANSWER_VERIFICATION, { ENABLED: false, MAX_REVISIONS: 1 });
+      const { value, requests } = await withFakeProvider(script, async () => {
+        const plan = await planConceptApplication(question, 'Earlier topic: the observe and report method');
+        if (plan.kind !== 'APPLICATION') throw new Error('Expected an application plan');
+        const draftAnswer = await generateAnswer(question, chunks, TITLE, [], [], 1, undefined, null, [], 'ACADEMIC', undefined, plan.application);
+        return runOutputGuardrail({
+          question, effectiveQuery: question, uncoveredAspects: [], evidenceTexts: [chunks[0].chunk_text],
+          draftAnswer, application: plan.application, tutoringMode: 'ACADEMIC', notFoundMessage: 'Not found',
+        });
+      });
+      return {
+        pass: requests.length === 5 && value.verified && value.revisionSucceeded && value.finalAnswer === revised
+          && requests.slice(1).every(request => request.userPrompt.includes(JSON.stringify(application))
+            && (request.systemPrompt ?? request.userPrompt).includes(CONCEPT_APPLICATION_RULES))
+          && requests[3].userPrompt.includes('The original reporting step is missing.')
+          && requests[4].userPrompt.includes(revised),
+      };
+    } finally {
+      Object.assign(env.ANSWER_VERIFICATION, savedVerification);
+    }
+  },
+});
+
+cases.push({
+  label: 'An explicit request for the original and the new scenario displays both',
+  run: async () => {
+    const question = 'Give me a new example of the observe and report method and include the original steps.';
+    const draft = {
+      frameworkTitle: 'Observe and report',
+      frameworkSteps: ['Observe the issue.', 'Report it.'],
+      exampleTitle: 'Checking supplies in a clinic',
+      exampleIntro: 'Imagine working at a clinic.',
+      exampleSteps: ['Notice a missing supply.', 'Report that it is missing.'],
+      evidenceGap: '',
+      studyNote: '',
+    };
+    const { value } = await withFakeProvider([
+      JSON.stringify({ kind: 'APPLICATION', retrievalQuery: 'Observe and report method', scenario: '', includeFramework: true }),
+    ], () => planConceptApplication(question, ''));
+    if (value.kind !== 'APPLICATION') return { pass: false };
+    const answer = renderApplicationDraft(draft, value.application);
+    return { pass: answer.startsWith('**Lecture framework**') && answer.includes('**Checking supplies in a clinic**') };
+  },
+});
+
+cases.push({
+  label: 'A failed application rewrite gets a verification message for evidence the tutor found',
+  run: async () => {
+    const maxRevisions = env.ANSWER_VERIFICATION.MAX_REVISIONS;
+    const question = 'Can you apply the observe and report method in a clinic?';
+    const verdict = JSON.stringify({ decision: 'REVISE', unsupportedClaims: ['Unfounded step.'], missingAspects: [], reason: 'Unsupported mapping' });
+    const rewrite = JSON.stringify({
+      frameworkTitle: '', frameworkSteps: ['Observe.', 'Report.'], exampleTitle: 'Checking supplies in a clinic', exampleIntro: 'Imagine a clinic.',
+      exampleSteps: ['Observe.', 'Order new inventory.'], evidenceGap: '', studyNote: '',
+    });
+    try {
+      Object.assign(env.ANSWER_VERIFICATION, { MAX_REVISIONS: 1 });
+      const { value, requests } = await withFakeProvider([verdict, rewrite, verdict], () => runOutputGuardrail({
+        question, effectiveQuery: question, uncoveredAspects: [], evidenceTexts: ['Observe the issue and report it.'],
+        draftAnswer: 'Observe and order supplies.', application: { retrievalQuery: 'Observe and report', scenario: 'clinic' },
+        notFoundMessage: 'Not found',
+      }));
+      return { pass: requests.length === 3 && value.reason === 'REVISED_BUT_UNVERIFIED'
+        && !value.verified && value.finalAnswer === APPLICATION_UNVERIFIED_MESSAGE };
+    } finally {
+      Object.assign(env.ANSWER_VERIFICATION, { MAX_REVISIONS: maxRevisions });
+    }
   },
 });
 
