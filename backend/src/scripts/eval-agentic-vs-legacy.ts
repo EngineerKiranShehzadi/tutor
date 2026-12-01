@@ -38,7 +38,7 @@ import fs from 'fs';
 import path from 'path';
 import { query } from '../config/database';
 import { env } from '../config/env';
-import { askLectureAgent, createChatSession, deleteChatSession } from '../services/chat.service';
+import { askLectureAgent, createChatSession, deleteChatSession } from '../services/chat/chat.service';
 import { recordTrace } from '../observability/tracer';
 import { resolveLlmProvider } from '../llm/llm-provider.resolver';
 

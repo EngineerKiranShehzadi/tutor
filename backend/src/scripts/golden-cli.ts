@@ -16,7 +16,7 @@
  * this is a convenience, not a replacement for review.
  */
 import pool from '../config/database';
-import { generateDraftCases, approveAllDrafts, listGoldenCases } from '../services/golden-case.service';
+import { generateDraftCases, approveAllDrafts, listGoldenCases } from '../services/evaluation/golden-case.service';
 import { logger } from '../utils/logger';
 
 const int = (v: string | undefined, name: string): number => {

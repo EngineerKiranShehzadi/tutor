@@ -12,12 +12,12 @@
  */
 import { env } from '../config/env';
 import { query } from '../config/database';
-import { generateEmbedding } from '../services/embedding.service';
-import { searchChunks } from '../services/vector-search.service';
-import { rerankChunks, dedupeAndSelect, reorderForContext } from '../services/rerank.service';
+import { generateEmbedding } from '../services/retrieval/embedding.service';
+import { searchChunks } from '../services/retrieval/vector-search.service';
+import { rerankChunks, dedupeAndSelect, reorderForContext } from '../services/retrieval/rerank.service';
 import { JUDGE_MODEL, answerLlm, judgeLlm, requireLiveLlm } from './live-llm';
 import { isRetryableLlmError } from '../llm/llm-errors';
-import { getLectureById } from '../services/lecture.service';
+import { getLectureById } from '../services/courses/lecture.service';
 import { QnaChunk } from '../types';
 import { logger } from '../utils/logger';
 

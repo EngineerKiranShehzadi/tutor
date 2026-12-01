@@ -9,7 +9,7 @@ import {
   submitPracticeQuiz,
   myPracticeQuizzes,
   myPracticeProgress,
-} from '../../services/practice-quiz.service';
+} from '../../services/quizzes/practice-quiz.service';
 // Resolve the request for student ID.
 function studentId(ctx: GraphQLContext): string {
   const user = (ctx.req as AuthenticatedRequest).user;

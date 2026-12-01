@@ -15,7 +15,7 @@ import { z } from 'zod';
 import { resolveLlmProvider } from '../../../llm/llm-provider.resolver';
 import { withLlmDiagnostic, extractLlmUsage } from '../../../llm/llm-observability.service';
 import { logger } from '../../../utils/logger';
-import type { ConversationTurn } from '../../../services/answer-generation.service';
+import type { ConversationTurn } from '../../../services/chat/answer-generation.service';
 
 export interface ClarityTaskConfig {
   PROVIDER: string;

@@ -16,9 +16,9 @@ Object.assign(process.env, {
 require('ts-node').register({ transpileOnly: true, project: path.resolve(__dirname, '../tsconfig.json') });
 const pool = require('../src/config/database').default;
 const { env } = require('../src/config/env');
-const { askLectureAgent } = require('../src/services/chat.service');
-const { getVideoRecommendations } = require('../src/services/video-recommendation.service');
-const { searchYouTubeVideos } = require('../src/services/youtube-video-search.service');
+const { askLectureAgent } = require('../src/services/chat/chat.service');
+const { getVideoRecommendations } = require('../src/services/video-recommendations/video-recommendation.service');
+const { searchYouTubeVideos } = require('../src/services/video-recommendations/youtube-video-search.service');
 
 const STUDENT = 'student-a';
 const LECTURE = 4;

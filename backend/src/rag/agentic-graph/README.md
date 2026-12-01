@@ -7,7 +7,7 @@ when an answer isn't grounded/useful) instead of running one straight pass.
 
 ## Why this exists
 
-The legacy orchestrator (`services/chat.service.ts`) already does router →
+The legacy orchestrator (`services/chat/chat.service.ts`) already does router →
 rewrite → retrieve → rerank → generate → verify as a **straight line**. The one
 thing it can't do is *go back*. This module adds the two bounded loops that make
 the system genuinely agentic, while reusing every existing service.
@@ -75,7 +75,7 @@ Q&A dataset (`npm run eval:rag`).
 
 ## Wiring it into the orchestrator (the rewrite)
 
-**Done, behind a flag.** `services/chat.service.ts` has an early branch (after
+**Done, behind a flag.** `services/chat/chat.service.ts` has an early branch (after
 input-guardrail + agent-profile + dataset-version + history) gated on
 `env.AGENTIC_GRAPH_ENABLED` (added in `config/env.ts`, default `false`). When
 off, the legacy straight-line path runs exactly as before. When on, the graph

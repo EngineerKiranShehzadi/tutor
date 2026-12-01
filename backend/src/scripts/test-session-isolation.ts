@@ -16,7 +16,7 @@
 import pool from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { LectureAgentProfile, QnaChunk } from '../types';
-import { askLectureAgent, createChatSession, AskLectureAgentDeps } from '../services/chat.service';
+import { askLectureAgent, createChatSession, AskLectureAgentDeps } from '../services/chat/chat.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
 import type { FinishedTrace } from '../observability/types';

@@ -20,20 +20,20 @@ import { QnaChunk } from '../types';
 import {
   classifyRoute,
   parseRouteResponse,
-} from '../services/query-router.service';
+} from '../services/chat/query-router.service';
 import {
   generateLectureSummary,
   buildSummaryBatches,
   LECTURE_SUMMARY_UNAVAILABLE_MESSAGE,
-} from '../services/lecture-summary.service';
-import { resolveRetrievalQuery } from '../services/query-rewriter.service';
+} from '../services/courses/lecture-summary.service';
+import { resolveRetrievalQuery } from '../services/retrieval/query-rewriter.service';
 import {
   askLectureAgent,
   createChatSession,
   deleteChatSession,
   AskLectureAgentDeps,
   LECTURE_NOT_FOUND_MESSAGE,
-} from '../services/chat.service';
+} from '../services/chat/chat.service';
 import { assertThrowawayDb } from './test-db-guard-lib';
 
 assertThrowawayDb('test-query-router');
@@ -139,7 +139,12 @@ cases.push({
   label: '13. generateAnswerFromLLM (general-knowledge fallback) is never referenced by the router/chat/summary services',
   run: async () => {
     const servicesDir = path.join(__dirname, '..', 'services');
-    const filesToCheck = ['chat.service.ts', 'query-router.service.ts', 'lecture-summary.service.ts', 'query-rewriter.service.ts'];
+    const filesToCheck = [
+      'chat/chat.service.ts',
+      'chat/query-router.service.ts',
+      'courses/lecture-summary.service.ts',
+      'retrieval/query-rewriter.service.ts',
+    ];
     const offenders = filesToCheck.filter(f =>
       fs.readFileSync(path.join(servicesDir, f), 'utf8').includes('generateAnswerFromLLM')
     );

@@ -1,15 +1,16 @@
 // Offline integration checks for document section mapping.
 // No database, model or network requests are made.
 import assert from 'assert/strict';
-import { visualTimeConflict } from '../services/document-vision.service';
+import { visualTimeConflict } from '../services/datasets/document-vision.service';
 import {
   documentToRows,
   supportedDatasetExtension,
   runDocumentExtractor,
   applyVisualReviewDecisions,
-} from '../services/document-ingestion.service';
-import { buildChunkPieces, buildChunkPiecesReport, MAX_PIECES_PER_ROW, SPLIT_THRESHOLD_CHARS, toFileRowsReport } from '../services/chunk.service';
-import { matchRows } from '../services/dataset-plan';
+} from '../services/datasets/document-ingestion.service';
+import { buildChunkPieces, buildChunkPiecesReport, MAX_PIECES_PER_ROW, SPLIT_THRESHOLD_CHARS, toFileRowsReport } from '../services/datasets/chunk.service';
+import { matchRows } from '../services/datasets/dataset-plan';
+import { subtitleToRows, timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
 
 async function run() {
   const sourceSchedule = 'Spend Time in Park (with Kids) | 16:30 to 17:315';
@@ -40,6 +41,46 @@ async function run() {
   assert.equal(supportedDatasetExtension('lesson.srt'), '.srt');
   assert.equal(supportedDatasetExtension('lesson.vtt'), '.vtt');
   assert.equal(supportedDatasetExtension('virus.exe'), null);
+
+  const transcriptRows = (source: string) => timestampedTextToRows('intro.txt', Buffer.from(source));
+  assert.equal(transcriptRows('Chapter 1: Introduction\nOrdinary lecture notes.'), null);
+  assert.equal(transcriptRows('[12:2020] Reference followed by ordinary text.'), null);
+  const transcript = transcriptRows(
+    '\uFEFFChapter 1: Welcome\r\n[00:04] [Music]\r\n[00:08] Welcome to the course.\r\n\r\n' +
+    'Chapter 2: Practice\r\n[00:12] Try the first example.\r\n[01:45] Try the second example.\r\n' +
+    '[01:02:03] Recap.'
+  );
+  assert.ok(transcript);
+  assert.equal(transcript.units, 5);
+  const { rows: timedRows, skipped: skippedTimedRows } = toFileRowsReport(transcript.rows);
+  assert.deepEqual(skippedTimedRows, []);
+  assert.deepEqual(timedRows.map(row => [row.start_time, row.end_time, row.topic, row.answer]), [
+    ['00:00:04.000', null, 'Chapter 1: Welcome', '[Music] Welcome to the course.'],
+    ['00:00:12.000', null, 'Chapter 2: Practice', 'Try the first example.'],
+    ['00:01:45.000', null, 'Chapter 2: Practice', 'Try the second example.'],
+    ['01:02:03.000', null, 'Chapter 2: Practice', 'Recap.'],
+  ]);
+  const longCue = 'x'.repeat(2400);
+  const longTranscript = transcriptRows(`[00:04] ${longCue}`);
+  assert.ok(longTranscript);
+  assert.equal(longTranscript.rows.map(row => row.answer).join(''), longCue);
+  assert.equal(new Set(longTranscript.rows.map(row => row.question)).size, longTranscript.rows.length);
+  assert.ok(longTranscript.rows.every(row => row.start_time === '00:00:04.000' && row.end_time === undefined));
+  assert.throws(() => transcriptRows('[00:61] Invalid.'), /Invalid transcript timestamp on line 1/);
+  assert.throws(() => transcriptRows('[00:08] First.\n[00:04] Second.'), /out of order on line 2/);
+  assert.throws(() => transcriptRows('[00:04] First.\n[00:12]'), /Transcript line 2/);
+  assert.throws(() => timestampedTextToRows('intro.txt', Buffer.concat([Buffer.from('[00:04] '), Buffer.from([0xff])])), /UTF-8 text/);
+
+  for (const [extension, source] of [
+    ['.srt', '1\n00:00:04,250 --> 00:00:08,000\nWelcome.\n'],
+    ['.vtt', 'WEBVTT\n\n00:04.250 --> 00:08.000\nWelcome.\n'],
+  ]) {
+    const { rows: [row], units } = subtitleToRows(`intro${extension}`, Buffer.from(source), extension);
+    assert.equal(units, 1);
+    assert.equal(row.start_time, '00:00:04.250');
+    assert.equal(row.end_time, '00:00:08.000');
+    assert.equal(row.answer, 'Welcome.');
+  }
 
   const rows = await documentToRows('chapter-one.pdf', {
     units: [{ locator: 'Page 3', text: 'Python variables store values. '.repeat(95) }],

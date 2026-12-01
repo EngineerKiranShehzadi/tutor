@@ -1,7 +1,7 @@
 import { Router, type Response } from 'express';
 import { protect, requireRole } from '../middleware/auth.middleware';
 import { AppError, describeError } from '../middleware/errorHandler';
-import { runGoldenBenchmark } from '../services/rag-benchmark-live.service';
+import { runGoldenBenchmark } from '../services/evaluation/rag-benchmark-live.service';
 import type { AuthenticatedRequest } from '../types';
 import { logger } from '../utils/logger';
 import { sendError } from '../utils/response';

@@ -227,7 +227,7 @@ async function main() {
 
   // ── resolver / config / startup / health (child processes) ──────
   const STARTUP_V = `require('../config/retrieval-providers').assertRetrievalProvidersConfigured({checkThresholds:false});console.log('STARTUP_OK')`;
-  const VERSIONS = `const e=require('../services/embedding.service');const r=require('../services/rerank.service');
+  const VERSIONS = `const e=require('../services/retrieval/embedding.service');const r=require('../services/retrieval/rerank.service');
     console.log(JSON.stringify({ev:e.EMBEDDING_MODEL_VERSION,rv:r.RERANKER_MODEL_VERSION}))`;
   cases.push({ label: 'selecting openai/voyage switches the model versions to openai:text-embedding-3-small:1024 / voyage:rerank-3', run: () => {
     const o = JSON.parse(child(VERSIONS, { EMBEDDING_PROVIDER: 'openai', RERANK_PROVIDER: 'voyage' }).out) as { ev: string; rv: string };
@@ -272,7 +272,7 @@ async function main() {
   } });
   cases.push({ label: 'rerankChunks with the voyage provider: scores mapped to chunks, only top N kept', run: () => {
     const code = `globalThis.fetch=async()=>new Response(JSON.stringify({object:'list',data:[{index:1,relevance_score:0.9},{index:2,relevance_score:0.6},{index:0,relevance_score:0.2}],model:'rerank-3',usage:{total_tokens:1}}));
-      require('../services/rerank.service').rerankChunks('q',[{id:1,chunk_text:'a'},{id:2,chunk_text:'b'},{id:3,chunk_text:'c'}],2)
+      require('../services/retrieval/rerank.service').rerankChunks('q',[{id:1,chunk_text:'a'},{id:2,chunk_text:'b'},{id:3,chunk_text:'c'}],2)
         .then(r=>console.log(JSON.stringify(r.map(c=>[c.id,c.rerankScore]))))`;
     return child(code, { RERANK_PROVIDER: 'voyage', VOYAGE_API_KEY: 'k' }).out === '[[2,0.9],[3,0.6]]';
   } });

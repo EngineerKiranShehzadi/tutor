@@ -3,6 +3,7 @@ import { resolveLlmProvider } from '../../../llm/llm-provider.resolver';
 import { withLlmDiagnostic, extractLlmUsage } from '../../../llm/llm-observability.service';
 import { classifyErrorCode } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
+import { describeConceptApplication, type ConceptApplication } from '../../../services/tutoring/concept-application.service';
 import { buildGroundednessSystemPrompt, GROUNDEDNESS_RESPONSE_SCHEMA } from './answer-groundedness.prompt';
 import type { AnswerVerificationReason, AnswerVerificationResult, VerifierOutcome } from './answer-verification.types';
 
@@ -52,12 +53,7 @@ export function parseGroundednessResponse(raw: string): AnswerVerificationResult
 }
 
 // Build the verifier user prompt.
-function buildVerifierUserPrompt(params: {
-  question: string;
-  uncoveredAspects: string[];
-  evidenceTexts: string[];
-  draftAnswer: string;
-}): string {
+function buildVerifierUserPrompt(params: VerifyAnswerParams): string {
   const evidenceBlock = params.evidenceTexts.length > 0
     ? params.evidenceTexts.map((text, i) => `[Evidence ${i + 1}]\n${text}`).join('\n\n')
     : '(no evidence was retrieved)';
@@ -65,7 +61,8 @@ function buildVerifierUserPrompt(params: {
     ? params.uncoveredAspects.map(a => `- ${a}`).join('\n')
     : '(none)';
 
-  return `Question:\n${params.question}\n\nKnown unsupported aspects (must NOT be answered from the evidence):\n${uncoveredBlock}\n\nEvidence:\n${evidenceBlock}\n\nDraft answer:\n${params.draftAnswer}`;
+  const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application)}` : '';
+  return `Question:\n${params.question}${applicationBlock}\n\nKnown unsupported aspects (must NOT be answered from the evidence):\n${uncoveredBlock}\n\nEvidence:\n${evidenceBlock}\n\nDraft answer:\n${params.draftAnswer}`;
 }
 
 export interface VerifyAnswerParams {
@@ -76,6 +73,7 @@ export interface VerifyAnswerParams {
   // internal fields reach the verifier prompt).
   evidenceTexts: string[];
   draftAnswer: string;
+  application?: ConceptApplication;
 }
 
 // Entry point used by output-guardrail.service.ts. Never throws — any
@@ -111,7 +109,7 @@ async function verifyOnce(params: VerifyAnswerParams): Promise<VerifierOutcome> 
       () => provider.generate({
         model,
         userPrompt: buildVerifierUserPrompt(params),
-        systemPrompt: buildGroundednessSystemPrompt(),
+        systemPrompt: buildGroundednessSystemPrompt(Boolean(params.application)),
         temperature: env.LLM.ANSWER_VERIFICATION.TEMPERATURE,
         maxOutputTokens: env.LLM.ANSWER_VERIFICATION.MAX_OUTPUT_TOKENS,
         // The verdict is a small JSON object; with thinking on, Gemini can

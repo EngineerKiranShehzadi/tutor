@@ -40,12 +40,12 @@
  */
 import { readFileSync, writeFileSync } from 'fs';
 import pool from '../config/database';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
-import { DEFAULT_MIN_RERANK_SCORE, RERANKER_MODEL_VERSION } from '../services/rerank.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
+import { DEFAULT_MIN_RERANK_SCORE, RERANKER_MODEL_VERSION } from '../services/retrieval/rerank.service';
 import {
   captureRagCase, DEFAULT_CANDIDATE_LIMIT, DEFAULT_FINAL_CONTEXT,
   type GoldCase, type JudgeResult, type PredictionCase,
-} from '../services/rag-benchmark-capture.service';
+} from '../services/evaluation/rag-benchmark-capture.service';
 import { judgeLlm, JUDGE_MODEL } from './live-llm';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';

@@ -139,5 +139,34 @@ export const datasetApi = {
   exportXlsx: (lectureId: number) => api.get(`/datasets/export/${lectureId}`, { responseType: 'blob' }),
 };
 
+export interface LectureTranscript {
+  filename: string;
+  cueCount: number;
+  updatedAt: string;
+  matchesVideo: boolean;
+}
+
+export interface TranscriptEntry {
+  id: number;
+  startMs: number;
+  endMs: number | null;
+  topic: string | null;
+  text: string;
+}
+
+export const transcriptApi = {
+  get: (lectureId: number, signal?: AbortSignal) =>
+    api.get<{ data: { transcript: LectureTranscript | null } }>(`/transcripts/${lectureId}`, { signal }),
+  contents: (lectureId: number, params: { limit: number; offset: number; search: string }, signal: AbortSignal) =>
+    api.get<{ data: { items: TranscriptEntry[]; total: number } }>(`/transcripts/${lectureId}/contents`, { params, signal }),
+  save: (lectureId: number, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.put<{ message: string; data: { transcript: LectureTranscript } }>(`/transcripts/${lectureId}`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+};
+
 // Observability API calls live in ./observability-api.ts (kept separate —
 // see that file — so this one doesn't grow into an unmaintainable catch-all).

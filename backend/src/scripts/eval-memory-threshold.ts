@@ -18,7 +18,7 @@
  *
  * Usage: npm run eval:memory-threshold
  */
-import { generateEmbedding, EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
+import { generateEmbedding, EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
 import { logger } from '../utils/logger';
 
 type Label = 'equivalent' | 'same-topic-different-intent' | 'unrelated';

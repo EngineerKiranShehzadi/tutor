@@ -1,6 +1,6 @@
 /**
  * Re-embeds every lecture under the CURRENT embedding model, through the
- * normal versioned pipeline (services/reembed.service.ts). Run it after
+ * normal versioned pipeline (services/datasets/reembed.service.ts). Run it after
  * switching EMBEDDING_PROVIDER / EMBEDDING_MODEL: until then every lecture is
  * "not ready" (STALE_EMBEDDING_MODEL).
  *
@@ -17,9 +17,9 @@
  * REEMBED_ALLOW_REMOTE=1, so it can't reach production by accident.
  */
 import pool from '../config/database';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
 import { assertRetrievalProvidersConfigured } from '../config/retrieval-providers';
-import { reembedLectures } from '../services/reembed.service';
+import { reembedLectures } from '../services/datasets/reembed.service';
 
 const dbTarget = (): { host: string; database: string } => {
   const url = process.env.DATABASE_URL;

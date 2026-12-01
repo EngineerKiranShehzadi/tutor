@@ -3,7 +3,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, createElement, Fragm
 import { useMutation, useLazyQuery } from '@apollo/client';
 import { ChatMessage, ChunkSource } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
-import { streamAsk, StreamUnavailableError } from '@/lib/chat-stream';
+import { streamAsk, StreamUnavailableError, type PlaybackPosition } from '@/lib/chat-stream';
 import { serverMessage, FALLBACK_REPLY } from '@/lib/chat-errors';
 import { ChatSessionGuard } from '@/lib/chat-session-guard';
 import type { TutoringMode } from '@/lib/tutoring-mode';
@@ -58,6 +58,7 @@ function entryToMessages(entry: HistoryEntry): ChatMessage[] {
 }
 
 export interface UseChatOptions {
+  getPausedPlayback?: () => PlaybackPosition | undefined;
   /**
    * Called with the server's FINAL (guardrail-checked) answer text once it is
    * known — never with a streamed draft. Return true when the caller speaks it
@@ -309,6 +310,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
       // Read once per request and cleared immediately, so a later typed
       // question is never treated as spoken.
       const spokenQuestion = cameFromVoiceRef.current;
+      const playback = optionsRef.current?.getPausedPlayback?.();
       const requestedMode = process.env.NEXT_PUBLIC_ADAPTIVE_TUTORING_MODES_ENABLED === 'true'
         ? tutoringModeRef.current : undefined;
       cameFromVoiceRef.current = false;
@@ -340,7 +342,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
       try {
         const result = await streamAsk(
-          { lectureId, sessionId, question: content, tutoringMode: requestedMode },
+          { lectureId, sessionId, question: content, tutoringMode: requestedMode, playback },
           {
             // Handle the next piece of the streamed response.
             onDelta: text => {
@@ -399,7 +401,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
           console.warn('[CHAT] ⚠️ Stream unavailable, falling back to GraphQL:', (err as Error).message);
           try {
             const { data } = await askLectureAgent({
-              variables: { input: { lectureId, question: content, sessionId, tutoringMode: requestedMode } },
+              variables: { input: { lectureId, question: content, sessionId, tutoringMode: requestedMode, playback } },
             });
             if (!sessionGuardRef.current.isCurrent(requestToken)) return;
             const response = data?.askLectureAgent;

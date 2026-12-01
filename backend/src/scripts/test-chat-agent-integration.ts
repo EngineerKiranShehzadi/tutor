@@ -22,18 +22,22 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import pool from '../config/database';
+import { env } from '../config/env';
 import { AppError } from '../middleware/errorHandler';
 import { LectureAgentProfile, QnaChunk } from '../types';
 import {
   askLectureAgent,
   AskLectureAgentDeps,
   LECTURE_NOT_FOUND_MESSAGE,
-} from '../services/chat.service';
-import { getEffectiveAnswerPromptVersion } from '../services/rag-answer-memory.service';
-import { EMBEDDING_MODEL_VERSION } from '../services/embedding.service';
-import { ANSWER_PROMPT_VERSION } from '../services/answer-generation.service';
+} from '../services/chat/chat.service';
+import { getEffectiveAnswerPromptVersion } from '../services/retrieval/rag-answer-memory.service';
+import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
+import { ANSWER_PROMPT_VERSION, generateAnswer } from '../services/chat/answer-generation.service';
+import { buildTutoringModeInstruction } from '../services/tutoring/tutoring-mode.service';
+import { CONCEPT_APPLICATION_CLARIFICATION, standaloneExampleApplication } from '../services/tutoring/concept-application.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import type { OutputGuardrailResult } from '../rag/guardrails/output/answer-verification.types';
+import { runOutputGuardrail, type OutputGuardrailParams } from '../rag/guardrails/output/output-guardrail.service';
 import type { FinishedTrace } from '../observability/types';
 import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
 
@@ -97,6 +101,7 @@ const newWorld = (over: Partial<World> = {}): World => ({
 // Installs the fake over pool.query + a LLM tripwire for the duration of fn.
 async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
   const original = pool.query;
+  const originalConnect = pool.connect;
   const tripwire = async () => { throw new Error('LLM provider reached — a pipeline dependency was not injected'); };
   const g = openAiLlmProvider.generate, gs = openAiLlmProvider.generateStream;
   openAiLlmProvider.generate = tripwire;
@@ -114,7 +119,7 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
     if (/\$1::int IS NULL OR l\.id = \$1/.test(t)) {
       return ok([{ id: params[0], active_version_id: 1, total: '1', missing_embedding: '0', wrong_model: '0' }]);
     }
-    if (/^SELECT \* FROM lectures WHERE id = \$1/.test(t)) {
+    if (t === 'SELECT l.*, ap.agent_name FROM lectures l LEFT JOIN lecture_agent_profiles ap ON ap.lecture_id = l.id WHERE l.id = $1') {
       rec('lecture-load');
       return ok(world.lectures.filter(l => l.id === params[0]));
     }
@@ -127,15 +132,18 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
       rec('session-validate');
       return ok(world.sessions.filter(x => x.id === params[0] && x.student_id === params[1] && x.lecture_id === params[2]).map(() => ({ ok: 1 })));
     }
+    if (t.startsWith('SELECT anchor_question,next_stage FROM socratic_chat_state ')) {
+      return ok();
+    }
     if (/^INSERT INTO student_questions/.test(t)) {
       rec('student-question-insert');
       world.studentQuestions.push({ student_id: params[0] as string, lecture_id: params[1] as number, question: params[2] as string });
       return ok();
     }
-    if (/FROM chat_history ch WHERE ch\.session_id = \$1 AND ch\.student_id = \$2/.test(t)) {
+    if (t.startsWith('SELECT question, answer FROM chat_history WHERE session_id = $1 AND student_id = $2')) {
       rec('history-load');
-      return ok(world.history.filter(h => h.session_id === params[0] && h.student_id === params[1])
-        .map(h => ({ ...h, created_at: new Date(), sources_detail: [] })));
+      const history = world.history.filter(h => h.session_id === params[0] && h.student_id === params[1]);
+      return ok(history.reverse().slice(0, params[2] as number).map(({ question, answer }) => ({ question, answer })));
     }
     if (/^INSERT INTO chat_history/.test(t)) {
       rec('chat-history-insert');
@@ -145,6 +153,9 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
       return ok([{ id }]);
     }
     if (/^UPDATE chat_sessions/.test(t)) { rec('session-touch'); return ok([], 1); }
+    if (t.startsWith('SELECT v.lecture_summary AS summary FROM dataset_versions v')) return ok();
+    if (t.startsWith('UPDATE dataset_versions SET lecture_summary =')) return ok([], 1);
+    if (/^SELECT pg_advisory_(?:lock|unlock)\(/.test(t)) return ok();
 
     // answer memory (real service)
     if (t.includes('SELECT active_version_id FROM lectures')) { rec('memory-active-version'); return ok([{ active_version_id: VERSION_ID }]); }
@@ -180,11 +191,14 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
     rec('UNEXPECTED');
     throw new Error(`unexpected SQL: ${t.slice(0, 100)}`);
   };
+  // Keep summary advisory locks on the same fake pool.
+  Object.assign(pool, { connect: async () => ({ query: pool.query, release() {} }) });
 
   try {
     return await fn();
   } finally {
     (pool as unknown as { query: unknown }).query = original;
+    Object.assign(pool, { connect: originalConnect });
     openAiLlmProvider.generate = g;
     openAiLlmProvider.generateStream = gs;
   }
@@ -210,7 +224,7 @@ interface Spies {
   route: string[];
   search: number[];
   generate: { args: unknown[] }[];
-  output: { evidenceTexts: string[]; draftAnswer: string }[];
+  output: OutputGuardrailParams[];
   greeting: unknown[][];
   summaryChunksFor: number[];
   summaryCalls: number;
@@ -245,7 +259,7 @@ function makeDeps(opts: {
     generateAnswer: async (...args: unknown[]) => { spies.order.push('generate'); spies.generate.push({ args }); return draft; },
     runOutputGuardrail: async p => {
       spies.order.push('output-guardrail');
-      spies.output.push({ evidenceTexts: p.evidenceTexts, draftAnswer: p.draftAnswer });
+      spies.output.push(p);
       return opts.outputVerified === false ? fallbackResult(LECTURE_NOT_FOUND_MESSAGE) : verifiedResult(`VERIFIED: ${p.draftAnswer}`);
     },
     generateGreeting: async (...args: unknown[]) => { spies.order.push('greeting'); spies.greeting.push(args); return 'Hello from the tutor'; },
@@ -395,7 +409,8 @@ cases.push({
     const { deps, spies } = makeDeps({ extra: { getAgentProfile: async id => { seam.push(`lookup:${id}`); return { status: 'FOUND', profile: novaObject }; } } });
     await inWorld(w, () => ask(4, deps));
     const a = spies.generate[0].args;
-    const pass = a[7] === novaObject && a[2] === 'Introductory Lecture' && a[0] === QUESTION && seam.join() === 'lookup:4' && a.length === 9 && JSON.stringify(a[8]) === '[]'; // 9th = unavailableAspects (none here)
+    const pass = a[7] === novaObject && a[2] === 'Introductory Lecture' && a[0] === QUESTION
+      && seam.join() === 'lookup:4' && JSON.stringify(a[8]) === '[]';
     return { pass, detail: `seam=${seam.join()}, argCount=${a.length}` };
   },
 });
@@ -528,7 +543,7 @@ cases.push({
 cases.push({
   label: 'Q. Source check: profile is selected by lectureId only via the profile service seam; no title/number/LLM-based selection',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'chat.service.ts'), 'utf8');
     const code = src.replace(/\/\/.*$/gm, '');
     const calls = [...code.matchAll(/getAgentProfile\(([^)]*)\)/g)].map(m => m[1].trim());
     const readyIdx = code.indexOf("lecture.status !== 'READY'");
@@ -666,6 +681,254 @@ cases.push({
       && JSON.stringify(g?.[4]) === '[]' && JSON.stringify(g?.[8]) === '["part two?"]'
       && w.history.length === 1 && !kinds(w).includes('memory-upsert');
     return { pass, detail: `uncovered=${JSON.stringify(g?.[4])}, unavailable=${JSON.stringify(g?.[8])}, cached=${kinds(w).includes('memory-upsert')}` };
+  },
+});
+
+cases.push({
+  label: 'Agentic generation and revision use the selected style for every repeated question',
+  run: async () => {
+    const production = await import('../rag/agentic-graph/production-deps');
+    const original = production.buildProductionDeps;
+    const previousGraph = env.AGENTIC_GRAPH_ENABLED;
+    const previousFlag = process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
+    const previousSocraticFlag = process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED;
+    const previousAnswerProvider = env.LLM.RAG_ANSWER.PROVIDER;
+    const previousVerifierProvider = env.LLM.ANSWER_VERIFICATION.PROVIDER;
+    const modes = ['SIMPLE', 'ACADEMIC', 'REAL_LIFE_EXAMPLE', 'EXAM_PREP'] as const;
+    const evidence = 'The lecture reports 11% recall when listening and 89% when taking notes.';
+    const chunks = [fakeChunk(101, 4, evidence)];
+    const question = 'What is the effect of taking notes?';
+    const world = newWorld();
+    const { deps } = makeDeps();
+    const observed: { mode: string; revision: boolean; evidence: boolean }[] = [];
+    const answers: string[] = [];
+
+    // Exercise the real graph, generator, and reviser with fixture evidence and a fake provider.
+    const buildDeps: typeof original = (context) => {
+      let checks = 0;
+      return {
+        ...original(context),
+        classifyRoute: async () => 'FACT_QUESTION',
+        assessClarity: async () => ({ clear: true, clarification: '' }),
+        transformQuery: async text => text,
+        expandQuery: async text => [text],
+        retrieve: async () => chunks,
+        gradeDocuments: async () => 'RELEVANT',
+        verifyGrounded: async () => ({
+          grounded: ++checks > 1,
+          unsupportedClaims: checks === 1 ? ['Remove the unsupported sentence.'] : [],
+        }),
+        verifyUseful: async () => true,
+      };
+    };
+
+    try {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
+      Object.assign(env.LLM.RAG_ANSWER, { PROVIDER: 'openai' });
+      Object.assign(env.LLM.ANSWER_VERIFICATION, { PROVIDER: 'openai' });
+      process.env.ADAPTIVE_TUTORING_MODES_ENABLED = 'true';
+      Object.assign(production, { buildProductionDeps: buildDeps });
+      await inWorld(world, async () => {
+        openAiLlmProvider.generate = async request => {
+          const instruction = request.systemPrompt ?? request.userPrompt;
+          const mode = modes.find(value => instruction.includes(buildTutoringModeInstruction(value)));
+          const revision = request.systemPrompt !== undefined;
+          observed.push({ mode: mode ?? 'missing', revision, evidence: request.userPrompt.includes(evidence) });
+          return {
+            raw: `${revision ? 'Revised' : 'Draft'} ${mode}. ${evidence}`,
+            provider: 'openai',
+            model: request.model,
+            finishReason: 'STOP',
+          };
+        };
+        for (const tutoringMode of modes) {
+          const result = await askLectureAgent({
+            studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode,
+          }, deps);
+          if (result.sources.map(chunk => chunk.id).join(',') !== '101') throw new Error('Source changed with style');
+          answers.push(result.answer);
+        }
+      });
+      const expected = modes.flatMap(mode => [
+        { mode, revision: false, evidence: true },
+        { mode, revision: true, evidence: true },
+      ]);
+      process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED = 'true';
+      const guided = makeDeps({ outputVerified: false });
+      await inWorld(newWorld(), () => askLectureAgent({
+        studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode: 'SOCRATIC',
+      }, guided.deps));
+      const guidedPrompt = guided.spies.generate[0]?.args;
+      return {
+        pass: JSON.stringify(observed) === JSON.stringify(expected)
+          && answers.every((answer, index) => answer === `Revised ${modes[index]}. ${evidence}`)
+          && world.history.length === modes.length
+          && guidedPrompt?.[9] === 'SOCRATIC'
+          && (guidedPrompt[10] as { stage: number } | undefined)?.stage === 0,
+        detail: observed.map(item => `${item.mode}:${item.revision ? 'revision' : 'draft'}`).join(', '),
+      };
+    } finally {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: previousGraph });
+      Object.assign(env.LLM.RAG_ANSWER, { PROVIDER: previousAnswerProvider });
+      Object.assign(env.LLM.ANSWER_VERIFICATION, { PROVIDER: previousVerifierProvider });
+      if (previousFlag === undefined) delete process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
+      else process.env.ADAPTIVE_TUTORING_MODES_ENABLED = previousFlag;
+      if (previousSocraticFlag === undefined) delete process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED;
+      else process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED = previousSocraticFlag;
+      Object.assign(production, { buildProductionDeps: original });
+    }
+  },
+});
+
+cases.push({
+  label: 'Application uses the lecture query and verifies the scenario with the graph enabled',
+  run: async () => {
+    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
+    const application = { retrievalQuery: 'Goal-setting framework and its layers', scenario: 'A data scientist' };
+    const query = 'As a data scientist, what should be my goal in life?';
+    const evidence = fakeChunk(101, 4, 'Start locally and broaden the scope of your goal step by step.');
+    const embedded: string[] = [];
+    const world = newWorld();
+    const { deps, spies } = makeDeps({
+      searchResult: () => [evidence],
+      extra: {
+        planConceptApplication: async () => ({ kind: 'APPLICATION', application }),
+        generateEmbedding: async text => { embedded.push(text); return EMB; },
+      },
+    });
+    try {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
+      const result = await inWorld(world, () => askLectureAgent({
+        studentId: STUDENT, lectureId: 4, question: query, sessionId: sessionOf(4),
+        stream: { onDelta: () => {}, onReset: () => {} },
+      }, deps));
+      const generation = spies.generate[0].args;
+      return {
+        pass: embedded.join() === application.retrievalQuery && generation[0] === query
+          && generation[6] === undefined && generation[11] === application
+          && spies.output[0]?.application === application
+          && result.sources[0]?.id === evidence.id && world.history[0]?.source_chunk_ids.join() === '101'
+          && spies.route.length === 0 && spies.traces[0]?.attributes.route === 'CONCEPT_APPLICATION'
+          && !kinds(world).some(kind => kind === 'memory-exact-lookup' || kind === 'memory-upsert'),
+      };
+    } finally {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
+    }
+  },
+});
+
+cases.push({
+  label: 'The misspelled request produces only the verified example under its own heading',
+  run: async () => {
+    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
+    const modeFlag = process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
+    const question = 'give me other exmaple for setting a big goal in life other then disccued in this lecture';
+    const embedded: string[] = [];
+    const evidence = fakeChunk(101, 4, [
+      'Q: What are the layers of setting a big goal in life?',
+      'A: Layer 1 = Become a Student',
+      '- Layer 2 = Become Best Student of Your Institute',
+      '- Layer 3 = Become Best Student of Your City',
+      '- Layer 4 = Become a BENCHMARK in Teaching and Learning in the History of Mankind.',
+    ].join('\n'));
+    const { deps, spies } = makeDeps({
+      searchResult: () => [evidence],
+      extra: {
+        planConceptApplication: async () => { throw new Error('Clear example request should skip semantic planning'); },
+        generateEmbedding: async text => { embedded.push(text); return EMB; },
+      },
+    });
+    deps.generateAnswer = async (...args) => {
+      spies.generate.push({ args });
+      return generateAnswer(...args);
+    };
+    deps.runOutputGuardrail = async params => {
+      spies.output.push(params);
+      return runOutputGuardrail(params);
+    };
+    try {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
+      process.env.ADAPTIVE_TUTORING_MODES_ENABLED = 'true';
+      const result = await inWorld(newWorld(), () => askLectureAgent({
+        studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode: 'ACADEMIC',
+      }, deps));
+      const generation = spies.generate[0]?.args;
+      const trace = spies.traces[0]?.attributes;
+      return {
+        pass: embedded.join() === 'setting a big goal in life' && generation?.[0] === question
+          && generation?.[9] === 'ACADEMIC' && generation?.[11] === spies.output[0]?.application
+          && trace?.route === 'CONCEPT_APPLICATION' && trace.routeSelectionMethod === 'DETERMINISTIC_RULE'
+          && trace.answerVerificationVerified === true && result.sources[0]?.id === evidence.id
+          && result.answer.startsWith('**A goal in photography**')
+          && !result.answer.includes('**Lecture framework**') && !result.answer.includes('**Applied example**')
+          && (result.answer.match(/^\d+\. /gm) ?? []).length === 4
+          && result.answer.includes('Become Best photography student of Your City')
+          && result.answer.includes('Become a BENCHMARK in photography in the History of Mankind'),
+      };
+    } finally {
+      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
+      if (modeFlag === undefined) delete process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
+      else process.env.ADAPTIVE_TUTORING_MODES_ENABLED = modeFlag;
+    }
+  },
+});
+
+cases.push({
+  label: 'The explicit example rule keeps lecture lookups and context-dependent requests on their usual paths',
+  run: async () => ({
+    pass: standaloneExampleApplication('Please show me a different exmple of risk assessment.')?.retrievalQuery === 'risk assessment'
+      && standaloneExampleApplication('Give me an example of active listening other than the one in the lesson.')?.retrievalQuery === 'active listening'
+      && standaloneExampleApplication('Give me a new example of goal setting other than the original example.')?.retrievalQuery === 'goal setting'
+      && standaloneExampleApplication('Give me another example of goal setting and include the original steps.') === null
+      && standaloneExampleApplication('Give me the example of goal setting the lecturer discussed.') === null
+      && standaloneExampleApplication('Give me another example of active listening shown in the lecture.') === null
+      && standaloneExampleApplication('Show me another example of this.') === null
+      && standaloneExampleApplication('Could you give me a new example of this framework for a nurse?') === null,
+  }),
+});
+
+cases.push({
+  label: 'A different-example request can be clarified and resumed with just the topic',
+  run: async () => {
+    const world = newWorld();
+    const application = { retrievalQuery: 'Shelf stock-check procedure', scenario: '' };
+    const histories: string[] = [];
+    const { deps, spies } = makeDeps({
+      extra: {
+        planConceptApplication: async (_question, history) => {
+          histories.push(history);
+          return history ? { kind: 'APPLICATION', application } : { kind: 'CLARIFY' };
+        },
+      },
+    });
+    const [clarification, result] = await inWorld(world, async () => [
+      await ask(4, deps, 'Can you give me another example?'),
+      await ask(4, deps, 'The stock-check procedure.'),
+    ]);
+    return {
+      pass: clarification.answer === CONCEPT_APPLICATION_CLARIFICATION && clarification.sources.length === 0
+        && histories[0] === '' && histories[1]?.includes(CONCEPT_APPLICATION_CLARIFICATION)
+        && spies.generate.length === 1 && spies.output[0]?.application === application && result.sources.length > 0
+        && spies.traces.map(trace => trace.attributes.responseStatus).join() === 'CLARIFICATION,ANSWERED',
+    };
+  },
+});
+
+cases.push({
+  label: 'An application with no verified framework returns the lecture fallback without citations',
+  run: async () => {
+    const world = newWorld();
+    const { deps, spies } = makeDeps({
+      outputVerified: false,
+      extra: { planConceptApplication: async () => ({
+        kind: 'APPLICATION', application: { retrievalQuery: 'Flow-chart method', scenario: 'A clinic' },
+      }) },
+    });
+    const result = await inWorld(world, () => ask(4, deps, 'Show me an example of the flow-chart method in a clinic.'));
+    return {
+      pass: result.answer === LECTURE_NOT_FOUND_MESSAGE && result.sources.length === 0
+        && world.history[0]?.source_chunk_ids.length === 0 && spies.traces[0]?.attributes.responseStatus === 'NOT_FOUND',
+    };
   },
 });
 

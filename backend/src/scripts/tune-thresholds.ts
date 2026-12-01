@@ -74,10 +74,10 @@ async function main(): Promise<void> {
   const { env } = await import('../config/env');
   const { query } = await import('../config/database');
   const { evaluateDbTarget } = await import('./test-db-guard-lib');
-  const { generateEmbedding, EMBEDDING_MODEL_VERSION } = await import('../services/embedding.service');
-  const { rerankChunks, RERANKER_MODEL_VERSION, DEFAULT_MIN_RERANK_SCORE } = await import('../services/rerank.service');
-  const { searchChunkCandidates, SIMILARITY_THRESHOLD } = await import('../services/vector-search.service');
-  const { getLectureReadiness } = await import('../services/dataset-version.service');
+  const { generateEmbedding, EMBEDDING_MODEL_VERSION } = await import('../services/retrieval/embedding.service');
+  const { rerankChunks, RERANKER_MODEL_VERSION, DEFAULT_MIN_RERANK_SCORE } = await import('../services/retrieval/rerank.service');
+  const { searchChunkCandidates, SIMILARITY_THRESHOLD } = await import('../services/retrieval/vector-search.service');
+  const { getLectureReadiness } = await import('../services/datasets/dataset-version.service');
   const { assertRetrievalProvidersConfigured } = await import('../config/retrieval-providers');
 
   const t = evaluateDbTarget(process.env);

@@ -1,5 +1,5 @@
 import {strict as assert} from 'assert';
-import {classifyFacultyGap as classify,facultyGapAction,MIN_ASSESSED_STUDENTS} from '../services/faculty-learning-gap-policy';
+import {classifyFacultyGap as classify,facultyGapAction,MIN_ASSESSED_STUDENTS} from '../services/learning-outcomes/faculty-learning-gap-policy';
 assert.equal(MIN_ASSESSED_STUDENTS,5);
 assert.equal(classify(0,0,0),'NOT_MAPPED');
 assert.equal(classify(1,1,1),'INSUFFICIENT_EVIDENCE');

@@ -5,7 +5,14 @@ export const ragBenchmarkTypeDefs = `#graphql
   id:Int! label:String! caseCount:Int! answerable:Int! unsupported:Int!
   lectureVersions:[String!]! metrics:String! createdAt:String!
  }
- extend type Query { ragBenchmarkRuns(limit:Int):[RagBenchmarkRun!]! }
+ type ApprovedGoldenBenchmark {
+  lectureId:Int! title:String! datasetVersionId:Int! versionNo:Int! status:String!
+  caseCount:Int! answerable:Int! unsupported:Int! evaluationIssue:String
+ }
+ extend type Query {
+  ragBenchmarkRuns(limit:Int):[RagBenchmarkRun!]!
+  approvedGoldenBenchmarks:[ApprovedGoldenBenchmark!]!
+ }
  extend type Mutation {
   importRagBenchmark(label:String!,goldJson:String!,predictionsJson:String!):RagBenchmarkRun!
  }

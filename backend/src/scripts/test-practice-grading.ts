@@ -1,6 +1,6 @@
 import assert from 'assert/strict';
 import pool from '../config/database';
-import {loadPracticeQuiz,submitPracticeQuiz,myPracticeProgress,myPracticeQuizzes} from '../services/practice-quiz.service';
+import {loadPracticeQuiz,submitPracticeQuiz,myPracticeProgress,myPracticeQuizzes} from '../services/quizzes/practice-quiz.service';
 
 async function main() {
   if(!['localhost','127.0.0.1'].includes(process.env.DB_HOST??'') || !/test/.test(process.env.DB_NAME??'')) {

@@ -1,11 +1,10 @@
 'use client';
-import { Suspense, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client';
 import { AdminPageHero } from '@/components/admin/AdminPageHero';
+import { ApprovedGoldenEvaluation } from '@/components/admin/ApprovedGoldenEvaluation';
 import { GET_RAG_BENCHMARK_RUNS, IMPORT_RAG_BENCHMARK } from '@/graphql/rag-benchmark.queries';
-import { evaluateGoldenBenchmark, type GoldenBenchmarkScope, type RagBenchmarkRun } from '@/lib/rag-benchmark';
+import type { RagBenchmarkRun } from '@/lib/rag-benchmark';
 type MetricSet = {
     retrieval?: Record<string, {
         recallAt5: number | null;
@@ -37,72 +36,6 @@ type MetricSet = {
 // Format the value as a percentage.
 const pct = (value: number | null | undefined) => value == null ? 'Not measured' : (value * 100).toFixed(1) + '%';
 const stages = [['vector', 'Vector'], ['hybrid', 'Hybrid'], ['reranked', 'Reranked'], ['dedupSelection', 'Dedup selection'], ['finalContext', 'Final context']];
-const primary = 'rounded-control bg-[var(--accent)] px-5 py-2.5 text-label font-semibold text-white disabled:opacity-50';
-// Render the evaluation from gold.
-function EvaluationFromGold({ onComplete }: {
-    onComplete: (run: RagBenchmarkRun) => void;
-}) {
-    const params = useSearchParams();
-    const lectureId = Number(params.get('lectureId'));
-    const datasetVersionId = Number(params.get('datasetVersionId'));
-    const fingerprint = params.get('fingerprint') ?? '';
-    if (!Number.isSafeInteger(lectureId) || lectureId < 1 || !Number.isSafeInteger(datasetVersionId) || datasetVersionId < 1 || !/^[a-f0-9]{64}$/.test(fingerprint)) {
-        return <section className="rounded-card bg-[var(--card)] border border-[var(--border)] p-5 mb-5">
-   <h2 className="text-h3 font-semibold text-[var(--text)]">Run evaluation</h2>
-   <p className="my-3 text-label text-[var(--muted)]">Generate gold.json for a dataset version in Golden Cases to begin.</p>
-   <Link href="/admin/golden-cases" className={`${primary} inline-block`}>Open Golden Cases</Link>
-  </section>;
-    }
-    return <RunEvaluation key={`${lectureId}:${datasetVersionId}:${fingerprint}`} scope={{ lectureId, datasetVersionId, fingerprint }} onComplete={onComplete}/>;
-}
-// Render the run evaluation.
-function RunEvaluation({ scope, onComplete }: {
-    scope: GoldenBenchmarkScope;
-    onComplete: (run: RagBenchmarkRun) => void;
-}) {
-    const request = useRef<AbortController | null>(null);
-    const [running, setRunning] = useState(false);
-    const [progress, setProgress] = useState<{
-        completed: number;
-        total: number;
-    } | null>(null);
-    const [error, setError] = useState('');
-    const [runId, setRunId] = useState<number | null>(null);
-    useEffect(() => () => request.current?.abort(), []);
-    // Run the RAG evaluation operation.
-    async function run() {
-        if (request.current)
-            return;
-        const controller = new AbortController();
-        request.current = controller;
-        setRunning(true);
-        setProgress(null);
-        setError('');
-        setRunId(null);
-        try {
-            const result = await evaluateGoldenBenchmark(scope, controller.signal, (completed, total) => setProgress({ completed, total }));
-            setRunId(result.id);
-            onComplete(result);
-        }
-        catch (e) {
-            if (!controller.signal.aborted)
-                setError(e instanceof Error ? e.message : 'Evaluation failed. Please retry.');
-        }
-        finally {
-            request.current = null;
-            if (!controller.signal.aborted)
-                setRunning(false);
-        }
-    }
-    return <section className="rounded-card bg-[var(--card)] border border-[var(--border)] p-5 mb-5">
-  <h2 className="text-h3 font-semibold text-[var(--text)]">Run evaluation</h2>
-  <p className="my-3 text-label text-[var(--muted)]">gold.json · Lecture ID {scope.lectureId} · Dataset version ID {scope.datasetVersionId}</p>
-  <button type="button" className={primary} disabled={running} onClick={() => void run()}>{running ? 'Running evaluation…' : 'Run evaluation'}</button>
-  {running && <p role="status" className="mt-3 text-label text-[var(--muted)]">{progress ? `Measured ${progress.completed} of ${progress.total} cases…` : 'Checking the approved cases and dataset…'}</p>}
-  {error && <p role="alert" className="mt-3 text-label text-red-700">{error} <Link href="/admin/golden-cases" className="underline">Golden Cases</Link></p>}
-  {runId !== null && <p role="status" className="mt-3 text-label text-[var(--accent)]"><a href={`#benchmark-${runId}`} className="underline">View saved metrics</a></p>}
- </section>;
-}
 // Render the RAG evaluation page.
 export default function RagEvaluationPage() {
     const list = useQuery<{
@@ -133,7 +66,7 @@ export default function RagEvaluationPage() {
     return <div className="max-w-[1180px]">
   <AdminPageHero title="RAG Evaluation" subtitle="Reviewed golden labels, measured retrieval evidence and reproducible historical results."/>
   <Suspense fallback={<p role="status" className="mb-5 text-label text-[var(--muted)]">Loading evaluation…</p>}>
-   <EvaluationFromGold onComplete={run => { setLatest(run); void list.refetch().catch(() => undefined); }}/>
+   <ApprovedGoldenEvaluation onComplete={run => { setLatest(run); void list.refetch().catch(() => undefined); }}/>
   </Suspense>
   <details className="rounded-card bg-[var(--card)] border border-[var(--border)] p-5 mb-5">
    <summary className="cursor-pointer text-h3 font-semibold text-[var(--text)]">Import a recorded benchmark</summary>

@@ -15,7 +15,7 @@
  * the full pool once and apply the similarity threshold afterwards.
  */
 import { createHash } from 'crypto';
-import { dedupeAndSelect, normalizeAnswer } from '../services/rerank.service';
+import { dedupeAndSelect, normalizeAnswer } from '../services/retrieval/rerank.service';
 import type { QnaChunk } from '../types';
 
 export const CANDIDATE_LIMIT = 15; // chat.service.ts CANDIDATE_LIMIT

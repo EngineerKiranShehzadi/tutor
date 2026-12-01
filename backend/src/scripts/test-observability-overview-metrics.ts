@@ -747,7 +747,7 @@ cases.push({
   label: 'Regression: chat.service.ts stamps observabilitySchemaVersion on every root trace (not conditionally, not derived from deploy time)',
   run: () => {
     const fs = require('fs') as typeof import('fs');
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'chat.service.ts'), 'utf8');
     const hasAttr = /observabilitySchemaVersion:\s*OBSERVABILITY_SCHEMA_VERSION/.test(src);
     const hasDateDerivedVersion = /observabilitySchemaVersion:\s*(Date\.now|new Date)/.test(src);
     return { pass: hasAttr && !hasDateDerivedVersion, detail: `attribute present=${hasAttr}, date-derived=${hasDateDerivedVersion}` };

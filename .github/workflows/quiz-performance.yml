@@ -5,8 +5,8 @@ on:
     branches: [feature/multi-format-ingestion, feature/student-self-assessment]
   pull_request:
     paths:
-      - 'backend/src/services/practice-quiz.service.ts'
-      - 'backend/src/services/quiz-*.ts'
+      - 'backend/src/services/quizzes/practice-quiz.service.ts'
+      - 'backend/src/services/quizzes/quiz-*.ts'
       - 'backend/src/graphql/**'
       - 'backend/src/llm/**'
       - 'backend/src/utils/abortable.ts'

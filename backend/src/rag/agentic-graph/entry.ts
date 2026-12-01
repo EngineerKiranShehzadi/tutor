@@ -15,7 +15,7 @@
 import { buildAgenticGraph } from './graph';
 import { runAgenticGraph } from './graph';
 import { buildProductionDeps, type ProductionDepsContext } from './production-deps';
-import type { ConversationTurn } from '../../services/answer-generation.service';
+import type { ConversationTurn } from '../../services/chat/answer-generation.service';
 import type { AgenticStateType } from './state';
 
 export interface AskViaGraphInput {
