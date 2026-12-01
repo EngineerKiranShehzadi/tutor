@@ -5,6 +5,7 @@ import { AuthenticatedRequest, UserRole } from '../types';
 import { sendError } from '../utils/response';
 import { logger } from '../utils/logger';
 
+// Authenticate the request and load the account from the database.
 export const protect = async (
   req: AuthenticatedRequest,
   res: Response,
@@ -21,8 +22,10 @@ export const protect = async (
 
   try {
     const payload = verifyAccessToken(token);
-    const { rows } = await query<Pick<import('../types').User, 'id' | 'name' | 'email' | 'role'>>(
-      'SELECT id, name, email, role FROM users WHERE id = $1',
+    const { rows } = await query<NonNullable<AuthenticatedRequest['user']>>(
+      `SELECT id, name, email, role, avatar_url, google_id, created_at,
+              CASE WHEN role = 'ADMIN' THEN admin_username END AS admin_username
+       FROM users WHERE id = $1`,
       [payload.userId]
     );
 

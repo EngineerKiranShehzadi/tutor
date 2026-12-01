@@ -3,7 +3,6 @@ import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 import { MessageBubble }   from './MessageBubble';
 import { TypingIndicator } from './TypingIndicator';
-import { SuggestionChips } from './SuggestionChips';
 import { ChatInput }       from './ChatInput';
 import { ChatMessage }     from '@/types';
 import { cn } from '@/lib/cn';
@@ -29,6 +28,7 @@ interface Props {
   isSpeechSupported?:  boolean; // false on Firefox / Safari — disables voice mode tab
 }
 
+// Render the chat drawer.
 export const ChatDrawer = ({
   isOpen, onClose, lectureTitle, agentName, messages, isTyping,
   isLoadingHistory, mode, onSetMode, onSend, onClearChat,
@@ -36,8 +36,9 @@ export const ChatDrawer = ({
   isSpeechSupported = true,
 }: Props) => {
   const bottomRef = useRef<HTMLDivElement>(null);
-  const [recSecs, setRecSecs]           = useState(0);
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [recSecs,       setRecSecs]       = useState(0);
+  const [confirmClear,  setConfirmClear]  = useState(false);
+  const [inputText,     setInputText]     = useState('');
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -49,6 +50,7 @@ export const ChatDrawer = ({
     return () => clearInterval(id);
   }, [isRecording]);
 
+  // Handle the clear chat.
   const handleClearChat = () => {
     if (!confirmClear) { setConfirmClear(true); return; }
     onClearChat?.();
@@ -174,12 +176,11 @@ export const ChatDrawer = ({
         <div ref={bottomRef} />
       </div>
 
-      {/* Suggestion chips */}
-      <SuggestionChips onSelect={onSend} />
-
       {/* Input */}
       <ChatInput
         onSend={onSend}
+        value={inputText}
+        onChange={setInputText}
         isRecording={isRecording}
         onToggleRecord={onToggleRecord}
         recSeconds={recSecs}

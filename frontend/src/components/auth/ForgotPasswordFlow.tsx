@@ -15,6 +15,7 @@ interface Props {
   onBack: () => void;
 }
 
+// Extract the message.
 const extractMessage = (err: unknown): string => {
   const ae = err as ApolloError | undefined;
   if (ae?.graphQLErrors?.length) return ae.graphQLErrors[0].message;
@@ -23,6 +24,7 @@ const extractMessage = (err: unknown): string => {
   return 'Something went wrong. Please try again.';
 };
 
+// Render the forgot password flow.
 export function ForgotPasswordFlow({ onBack }: Props) {
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -34,8 +36,8 @@ export function ForgotPasswordFlow({ onBack }: Props) {
   const [resetError, setResetError]   = useState('');
 
   // OTP: 5 individual digit inputs
-  const [digits, setDigits] = useState<string[]>(['', '', '', '', '']);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([null, null, null, null, null]);
+  const [digits, setDigits] = useState<string[]>(['', '', '', '', '', '']);
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([null, null, null, null, null, null]);
 
   // Resend countdown
   const [countdown, setCountdown] = useState(0);
@@ -52,6 +54,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
   const { mutateAsync: verifyOtp,    isLoading: otpLoading }      = useVerifyOtp();
   const { mutateAsync: resetPwd,     isLoading: resetLoading }    = useResetPassword();
 
+  // Start the countdown before another code can be requested.
   // ── Countdown ─────────────────────────────────────────
   const startCountdown = () => {
     if (intervalRef.current) clearInterval(intervalRef.current);
@@ -71,19 +74,22 @@ export function ForgotPasswordFlow({ onBack }: Props) {
 
   useEffect(() => () => { if (intervalRef.current) clearInterval(intervalRef.current); }, []);
 
+  // Update the selected digit in the verification code.
   // ── OTP digit handlers ────────────────────────────────
   const handleDigitChange = (i: number, value: string) => {
     if (!/^\d*$/.test(value)) return;
     const next = [...digits];
     next[i] = value.slice(-1);
     setDigits(next);
-    if (value && i < 4) inputRefs.current[i + 1]?.focus();
+    if (value && i < 5) inputRefs.current[i + 1]?.focus();
   };
 
+  // Move focus between the verification code fields.
   const handleDigitKeyDown = (i: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace' && !digits[i] && i > 0) inputRefs.current[i - 1]?.focus();
   };
 
+  // Handle the email submit.
   // ── Step: Email ───────────────────────────────────────
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -100,28 +106,30 @@ export function ForgotPasswordFlow({ onBack }: Props) {
     }
   };
 
+  // Submit the verification code.
   // ── Step: OTP ─────────────────────────────────────────
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setOtpError('');
     const code = digits.join('');
-    if (code.length !== 5) { setOtpError('Enter the complete 5-digit OTP'); return; }
+    if (code.length !== 6) { setOtpError('Enter the complete 6-digit OTP'); return; }
     try {
       await verifyOtp(email, code);
       setStep('reset');
     } catch (err) {
       setOtpError(extractMessage(err));
-      setDigits(['', '', '', '', '']);
+      setDigits(['', '', '', '', '', '']);
       inputRefs.current[0]?.focus();
     }
   };
 
+  // Request a new verification code.
   const handleResend = async () => {
     setResendError('');
     setOtpError('');
     try {
       await resendOtp(email);
-      setDigits(['', '', '', '', '']);
+      setDigits(['', '', '', '', '', '']);
       startCountdown();
       setTimeout(() => inputRefs.current[0]?.focus(), 50);
     } catch (err) {
@@ -129,6 +137,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
     }
   };
 
+  // Handle the reset submit.
   // ── Step: Reset ───────────────────────────────────────
   const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,11 +164,11 @@ export function ForgotPasswordFlow({ onBack }: Props) {
           onClick={onBack}
           className="flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors mb-5"
         >
-          <i className="fas fa-arrow-left" /> Back to Sign In
+          <i className="fas fa-arrow-left text-[11px]" /> Back to Sign In
         </button>
         <h2 className="text-xl font-bold mb-1 text-[var(--text)]">Forgot Password</h2>
         <p className="text-sm text-[var(--muted)] mb-6">
-          Enter your email and we'll send a 5-digit OTP.
+          Enter your email and we'll send a 6-digit OTP.
         </p>
         <form onSubmit={handleEmailSubmit} className="flex flex-col gap-4">
           <Input
@@ -172,7 +181,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
             error={emailError}
           />
           <Button type="submit" size="lg" loading={emailLoading} className="w-full rounded-lg mt-1">
-            <i className="fas fa-paper-plane" /> Send OTP
+            <i className="fas fa-paper-plane text-[12px]" /> Send OTP
           </Button>
         </form>
       </AuthCard>
@@ -187,11 +196,11 @@ export function ForgotPasswordFlow({ onBack }: Props) {
           onClick={onBack}
           className="flex items-center gap-1.5 text-xs text-[var(--muted)] hover:text-[var(--text)] transition-colors mb-5"
         >
-          <i className="fas fa-arrow-left" /> Back to Sign In
+          <i className="fas fa-arrow-left text-[11px]" /> Back to Sign In
         </button>
         <h2 className="text-xl font-bold mb-1 text-[var(--text)]">Enter OTP</h2>
         <p className="text-sm text-[var(--muted)] mb-6">
-          We sent a 5-digit code to <strong>{email}</strong>. Valid for 60 seconds.
+          We sent a 6-digit code to <strong>{email}</strong>. Valid for 5 minutes.
         </p>
         <form onSubmit={handleOtpSubmit} className="flex flex-col gap-5">
           {/* 5 digit inputs */}
@@ -301,7 +310,7 @@ export function ForgotPasswordFlow({ onBack }: Props) {
           </p>
         </div>
         <Button size="lg" onClick={onBack} className="rounded-lg w-full">
-          <i className="fas fa-sign-in-alt" /> Back to Sign In
+          <i className="fas fa-sign-in-alt text-[11px]" /> Back to Sign In
         </Button>
       </div>
     </AuthCard>

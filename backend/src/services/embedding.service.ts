@@ -1,44 +1,25 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { env } from '../config/env';
-import { AppError } from '../middleware/errorHandler';
-import { logger } from '../utils/logger';
+import { resolveEmbeddingProvider } from '../embedding/embedding-provider.resolver';
+import { tracked } from '../observability/provider-signal';
 
-let client: GoogleGenerativeAI | null = null;
+export { EmbeddingUnavailableError, EmbeddingRateLimitedError, EmbeddingQuotaExceededError } from '../embedding/embedding-errors';
 
-function getClient(): GoogleGenerativeAI {
-  if (!env.GEMINI_API_KEY) {
-    throw new AppError('GEMINI_API_KEY is not configured. Please add it to your .env file.', 500);
-  }
-  if (!client) {
-    client = new GoogleGenerativeAI(env.GEMINI_API_KEY);
-    logger.info('[EMBEDDING] ✅ Gemini client initialised');
-  }
-  return client;
-}
+const provider = resolveEmbeddingProvider(env.RETRIEVAL.EMBEDDING_PROVIDER);
 
-const sleep = (ms: number) => new Promise(res => setTimeout(res, ms));
+// Identifies which embedding model/dimensionality produced a stored vector;
+// comes from the active embedding provider. Stored vectors and rag_answer_memory
+// rows are keyed on it, so a provider/model change means re-embedding.
+export const EMBEDDING_MODEL_VERSION = provider.modelVersion;
 
-// Returns a 3072-dimensional embedding vector (gemini-embedding-001)
-// Retries up to 4 times on 429 rate-limit errors with exponential backoff
-export const generateEmbedding = async (text: string, attempt = 1): Promise<number[]> => {
-  const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: 'gemini-embedding-001' });
+// Embeds one text with the active provider. isQuery must be true for student
+// questions — retrieval models such as BGE treat queries and indexed passages
+// differently.
+export const generateEmbedding = (text: string, isQuery = false): Promise<number[]> =>
+  tracked('embeddingServer', () => provider.embed(text, isQuery));
 
-  try {
-    const result = await model.embedContent(text);
-    const embedding = result.embedding.values;
-    logger.info(`[EMBEDDING] Generated vector of length ${embedding.length} for text: "${text.slice(0, 60)}..."`);
-    return embedding;
-  } catch (err: unknown) {
-    const msg = String((err as Error).message ?? '');
-    const isRateLimit = msg.includes('429') || msg.toLowerCase().includes('quota');
-
-    if (isRateLimit && attempt <= 4) {
-      const wait = Math.pow(2, attempt) * 5000; // 10s, 20s, 40s, 80s
-      logger.warn(`[EMBEDDING] Rate limit hit (attempt ${attempt}/4) — retrying in ${wait / 1000}s...`);
-      await sleep(wait);
-      return generateEmbedding(text, attempt + 1);
-    }
-    throw err;
-  }
+// Embeds indexed passages (no query prefix) in one request. Same error
+// classes as generateEmbedding.
+export const generateEmbeddingsBatch = async (texts: string[]): Promise<number[][]> => {
+  if (texts.length === 0) return [];
+  return tracked('embeddingServer', () => provider.embedBatch(texts));
 };

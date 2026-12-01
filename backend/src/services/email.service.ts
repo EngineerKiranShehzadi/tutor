@@ -1,6 +1,7 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
+import { query } from '../config/database';
 
 const transporter = nodemailer.createTransport({
   host:   env.EMAIL.HOST,
@@ -14,6 +15,7 @@ const transporter = nodemailer.createTransport({
 
 const FROM = `"${env.EMAIL.FROM_NAME}" <${env.EMAIL.USER}>`;
 
+// Build the email HTML value.
 // ── SHARED EMAIL WRAPPER ───────────────────────────────
 const emailHtml = (userName: string, heading: string, subtext: string, otp: string, note: string) => `
 <!DOCTYPE html>
@@ -68,7 +70,7 @@ const emailHtml = (userName: string, heading: string, subtext: string, otp: stri
       <div class="otp-box">
         <div class="otp-label">Your Verification Code</div>
         <div class="otp-code">${otp.split('').join(' ')}</div>
-        <div class="expire-badge">⏱ Expires in 60 seconds</div>
+        <div class="expire-badge">⏱ Expires in 5 minutes</div>
       </div>
       <p class="note">${note}</p>
     </div>
@@ -80,6 +82,116 @@ const emailHtml = (userName: string, heading: string, subtext: string, otp: stri
 </body>
 </html>`;
 
+// ── PLAIN MESSAGE WRAPPER ─────────────────────────────
+// The same shell as the OTP mail without the code box, for messages that ask
+// the reader to do something rather than to copy six digits.
+const noticeHtml = (userName: string, heading: string, paragraphs: string[], note: string) =>
+  emailHtml(userName, heading, paragraphs.join('</p><p>'), '', note)
+    .replace(/<div class="otp-box">[\s\S]*?<\/div>\s*<\/div>/, '');
+
+// Send the admin invite email.
+// ── ADMIN INVITATION ──────────────────────────────────
+export const sendAdminInviteEmail = async (
+  to: string,
+  invitedByName: string,
+  validDays: number,
+): Promise<void> => {
+  const appUrl = env.FRONTEND_URL ?? '';
+  await transporter.sendMail({
+    from:    FROM,
+    to,
+    subject: 'You have been invited to administer AskAITutor',
+    text:    `${invitedByName} invited you to administer AskAITutor. Create an account with this email address `
+           + `(${to}) and you will have the admin role when you sign in. The invitation expires in ${validDays} days.`
+           + (appUrl ? ` Sign up: ${appUrl}/signup` : ''),
+    html: noticeHtml(
+      // An invited person has no account yet, so there is no name to greet
+      // them by. Their own address back at them reads like a mail merge that
+      // failed.
+      'there',
+      'Invitation to administer',
+      [
+        `<strong>${invitedByName}</strong> has invited you to administer AskAITutor.`,
+        `Create an account using this email address and you will have the admin role the first time you sign in. `
+        + `You will still set your own password and verify your email as normal.`,
+        appUrl ? `<a href="${appUrl}/signup" style="color:#065fd4;font-weight:600">Create your account</a>` : '',
+      ].filter(Boolean),
+      `This invitation expires in ${validDays} days. If you were not expecting it, you can ignore this email — `
+      + `nothing has been created in your name.`,
+    ),
+  });
+  logger.info(`Admin invitation email sent to ${to}`);
+};
+
+// Send the admin role granted email.
+// ── ADMIN ROLE GRANTED ────────────────────────────────
+export const sendAdminRoleGrantedEmail = async (
+  to: string,
+  userName: string,
+  byName: string,
+  username: string | null,
+): Promise<void> => {
+  const appUrl = env.FRONTEND_URL ?? '';
+  const signInUrl = appUrl ? `${appUrl}/admin/login` : '';
+  const credentials = username
+    ? `Sign in with the username ${username} and your account password.`
+    : 'Sign in with your admin username and password.';
+  const resetNote = 'If you use Google sign-in, select Forgot password on the admin sign-in page to set a password.';
+  await transporter.sendMail({
+    from:    FROM,
+    to,
+    subject: 'You are now an administrator on AskAITutor',
+    text:    `${byName} gave you the admin role on AskAITutor. You can manage courses, lectures and students. `
+           + `${credentials} ${resetNote}`
+           + (signInUrl ? ` ${signInUrl}` : ''),
+    html: noticeHtml(
+      userName,
+      'You are now an administrator',
+      [
+        `<strong>${byName}</strong> gave you the admin role on AskAITutor.`,
+        `You can now manage courses and lectures, upload teaching material, and see what students are asking.`,
+        credentials,
+        resetNote,
+        signInUrl ? `<a href="${signInUrl}" style="color:#065fd4;font-weight:600">Sign in to the admin console</a>` : '',
+      ].filter(Boolean),
+      `If you were not expecting this, contact whoever runs your course — being made an administrator `
+      + `gives access to every student's questions.`,
+    ),
+  });
+  logger.info(`Admin role notice email sent to ${to}`);
+};
+
+/**
+ * Tell someone their password changed.
+ *
+ * Every account system does this, and for one reason: it is the only warning
+ * an account holder gets when somebody else changes it. The mail carries no
+ * link to click and nothing to undo — a reset link in an unexpected message
+ * is itself a way in. It says what happened and who to talk to.
+ */
+export const sendPasswordChangedEmail = async (to: string, userName: string): Promise<void> => {
+  const when = new Date().toUTCString();
+  await transporter.sendMail({
+    from:    FROM,
+    to,
+    subject: 'Your AskAITutor password was changed',
+    text:    `The password for your AskAITutor account was changed on ${when}. `
+           + `Every other signed-in device was signed out. `
+           + `If this was not you, contact whoever runs your course straight away.`,
+    html: noticeHtml(
+      userName,
+      'Your password was changed',
+      [
+        `The password for your AskAITutor account was changed on <strong>${when}</strong>.`,
+        `Every other device that was signed in has been signed out. The device used to make the change stays signed in.`,
+      ],
+      `If this was not you, contact whoever runs your course straight away: someone else may have access to this account.`,
+    ),
+  });
+  logger.info(`Password change notice email sent to ${to}`);
+};
+
+// Send the password reset OTP.
 // ── OTP EMAIL ─────────────────────────────────────────
 export const sendPasswordResetOtp = async (
   to: string,
@@ -90,7 +202,7 @@ export const sendPasswordResetOtp = async (
     from:    FROM,
     to,
     subject: 'Password Reset OTP — AskAITutor',
-    text:    `Your AskAITutor password reset OTP is: ${otp}. It expires in 60 seconds.`,
+    text:    `Your AskAITutor password reset OTP is: ${otp}. It expires in 5 minutes.`,
     html: emailHtml(
       userName,
       'Password Reset Request',
@@ -103,6 +215,7 @@ export const sendPasswordResetOtp = async (
   logger.info(`Password reset OTP email sent to ${to}`);
 };
 
+// Send the signup verification OTP.
 // ── SIGNUP VERIFICATION OTP EMAIL ─────────────────────
 export const sendSignupVerificationOtp = async (
   to: string,
@@ -113,7 +226,7 @@ export const sendSignupVerificationOtp = async (
     from:    FROM,
     to,
     subject: 'Verify your AskAITutor account',
-    text:    `Your AskAITutor email verification code is: ${otp}. It expires in 60 seconds.`,
+    text:    `Your AskAITutor email verification code is: ${otp}. It expires in 5 minutes.`,
     html: emailHtml(
       userName,
       'Email Verification',
@@ -126,6 +239,54 @@ export const sendSignupVerificationOtp = async (
   logger.info(`Signup verification OTP email sent to ${to}`);
 };
 
+// ── "YOU ALREADY HAVE AN ACCOUNT" NOTICE ──────────────
+// Sent instead of a verification code when someone starts a signup with an
+// address that is already registered. The signup response is identical either
+// way (so it cannot be used to probe which addresses exist); this email is how
+// the real owner learns what happened.
+export const sendAccountExistsNotice = async (to: string, userName: string): Promise<void> => {
+  await transporter.sendMail({
+    from:    FROM,
+    to,
+    subject: 'You already have an AskAITutor account',
+    text:    `Hi ${userName}, someone tried to sign up for AskAITutor with this email address, but an account with it already exists. Log in to continue (if you never finished verifying, you will be sent a code), or use "Forgot password" to set a new password. If this was not you, you can ignore this email.`,
+    html:    `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1e293b">
+      <p>Hi ${userName.replace(/[<>&"]/g, '')},</p>
+      <p>Someone tried to sign up for AskAITutor with this email address, but an account with it already exists.</p>
+      <p>Log in to continue (if you never finished verifying, you will be sent a code), or use <b>Forgot password</b> to set a new password. If this was not you, you can ignore this email.</p>
+    </div>`,
+  });
+
+  logger.info(`Account-exists notice sent to ${to}`);
+};
+
+// ── ADMIN ALERT EMAIL ─────────────────────────────────
+// Recipients: ALERT_EMAILS if set, otherwise every ADMIN user. Callers must
+// keep student data out of `lines`. Throws if nobody could be notified, so the
+// caller does not record the alert as sent.
+export const sendAdminAlertEmail = async (subject: string, lines: string[]): Promise<void> => {
+  let to = env.OBSERVABILITY.ALERT_EMAILS;
+  if (to.length === 0) {
+    const { rows } = await query<{ email: string }>(`SELECT email FROM users WHERE role = 'ADMIN'`);
+    to = rows.map(r => r.email);
+  }
+  if (to.length === 0) throw new Error('No alert recipients (set ALERT_EMAILS or create an ADMIN user)');
+
+  const link = `${env.FRONTEND_URL}/admin/monitor`;
+  await transporter.sendMail({
+    from:    FROM,
+    to,
+    subject: `[AskAITutor] ${subject}`,
+    text:    [...lines, '', `Monitor: ${link}`].join('\n'),
+    html:    `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1e293b">${lines
+      .map(l => `<p style="margin:0 0 8px">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`)
+      .join('')}<p><a href="${link}">Open the monitor dashboard</a></p></div>`,
+  });
+
+  logger.info(`Admin alert email sent to ${to.length} recipient(s): ${subject}`);
+};
+
+// Verify the email transport.
 // ── TRANSPORT VERIFY ──────────────────────────────────
 export const verifyEmailTransport = async (): Promise<void> => {
   await transporter.verify();
