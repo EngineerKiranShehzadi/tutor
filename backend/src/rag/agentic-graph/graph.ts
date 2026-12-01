@@ -13,7 +13,7 @@
 //   generate → verify
 //   verify ─(grounded & useful)───────────→ finalize → END
 //          ─(fail, revises<cap)───────────→ revise → verify   (revise loop)
-//          ─(fail, exhausted)─────────────→ finalize → END   (best-effort)
+//          ─(fail, exhausted)─────────────→ insufficient → END
 import { StateGraph, START, END } from '@langchain/langgraph';
 import { AgenticState, type AgenticStateType } from './state';
 import { makeNodes } from './nodes';
@@ -44,11 +44,10 @@ function afterGrade(config: GraphConfig) {
 
 // Edge decision after verification.
 function afterVerify(config: GraphConfig) {
-  return (s: AgenticStateType): 'finalize' | 'revise' => {
+  return (s: AgenticStateType): 'finalize' | 'revise' | 'insufficient' => {
     if (s.grounded && s.useful) return 'finalize';
     if (s.reviseAttempts < config.maxReviseAttempts) return 'revise';
-    // Out of revise budget: finalize the best draft we have.
-    return 'finalize';
+    return 'insufficient';
   };
 }
 
@@ -111,6 +110,7 @@ export function buildAgenticGraph(opts: BuildOptions) {
     .addConditionalEdges('verify', afterVerify(config), {
       finalize: 'finalize',
       revise: 'revise',
+      insufficient: 'insufficient',
     })
     .addEdge('revise', 'verify')
     .addEdge('finalize', END);

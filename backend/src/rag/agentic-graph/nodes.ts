@@ -173,10 +173,9 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
     // Finalize the nodes data.
     // ── Terminal: accept the current draft as the answer ──────────────────
     async finalize(s) {
-      const exhausted = !(s.grounded && s.useful);
       return {
         answer: s.draft,
-        trace: [exhausted ? 'finalize: returning best-effort draft (verify not fully passed)' : 'finalize: verified answer'],
+        trace: ['finalize: verified answer'],
       };
     },
 
@@ -185,8 +184,9 @@ export function makeNodes(deps: GraphDeps, config: GraphConfig): AgenticNodes {
     async insufficient() {
       return {
         answer: config.insufficientAnswer,
+        documents: [],
         graphStatus: 'NOT_FOUND',
-        trace: ['insufficient: retrieval exhausted -> honest no-answer'],
+        trace: ['insufficient: no verified answer'],
       };
     },
   };

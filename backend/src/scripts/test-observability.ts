@@ -171,10 +171,10 @@ async function runTracingChecks(): Promise<Record<string, CaseResult>> {
       const { trace } = await withTrace('Summarize this lecture.', {
         classifyRoute: async () => ({ route: 'LECTURE_SUMMARY', source: 'rule' }),
         getAllLectureChunks: async () => [fakeChunk(2, lectureId)],
-        generateLectureSummary: async () => ({ summary: 'A fixture summary.', batchesAttempted: 1, batchesSucceeded: 1 }),
+        getStoredLectureSummary: async () => 'A fixture summary.',
       }, ctx);
       const names = spanNames(trace);
-      results['4'] = { pass: names.includes('fetch-all-lecture-chunks') && names.includes('summarize-lecture-content'), detail: `spans=${JSON.stringify(names)}` };
+      results['4'] = { pass: names.includes('read-stored-summary') && names.includes('fetch-all-lecture-chunks') && !names.includes('summarize-lecture-content'), detail: `spans=${JSON.stringify(names)}` };
     }
 
     // 5. CONTEXTUAL_FOLLOW_UP creates a rewrite span

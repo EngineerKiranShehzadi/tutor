@@ -24,7 +24,7 @@ grader ─(RELEVANT)──────────────→ generate
 generate → verify
 verify ─(grounded & useful)─────→ finalize → END
        ─(fail, revises<cap)─────→ revise → verify   (revise loop)
-       ─(fail, exhausted)───────→ finalize → END    (best-effort draft)
+       ─(fail, exhausted)───────→ insufficient → END
 ```
 
 - **clarifier** (Clarification agent): if the question is too ambiguous to

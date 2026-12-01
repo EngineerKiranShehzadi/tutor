@@ -3,15 +3,12 @@ import type { GraphQLContext } from '../context';
 import type { AuthenticatedRequest } from '../../types';
 import { AppError } from '../../middleware/errorHandler';
 import {
-  generateDraftCases,
   listGoldenCases,
   listGoldenCaseSummaries,
   listGoldenBenchmarkLectures,
   reviewGoldenCase,
-  exportApprovedGold,
   createGoldenCase,
 } from '../../services/evaluation/golden-case.service';
-import { prepareGoldenBenchmark } from '../../services/evaluation/rag-benchmark-live.service';
 type CasePageArgs = {
   datasetVersionId: number;
   status?: string;
@@ -61,46 +58,8 @@ export const goldenCaseResolvers = {
         admin(ctx);
         return listGoldenCaseSummaries(a.datasetVersionId, a.status, a.limit, a.afterId);
       }),
-    // Resolve the request for golden gold JSON.
-    goldenGoldJson: (
-      _: unknown,
-      a: {
-        datasetVersionId: number;
-      },
-      ctx: GraphQLContext,
-    ) =>
-      guarded(async () => {
-        admin(ctx);
-        return JSON.stringify(await exportApprovedGold(a.datasetVersionId), null, 2);
-      }),
-    // Resolve the request for prepare golden benchmark.
-    prepareGoldenBenchmark: (
-      _: unknown,
-      a: {
-        lectureId: number;
-        datasetVersionId: number;
-      },
-      ctx: GraphQLContext,
-    ) =>
-      guarded(async () => {
-        admin(ctx);
-        return prepareGoldenBenchmark(a.lectureId, a.datasetVersionId);
-      }),
   },
   Mutation: {
-    // Generate the golden draft cases.
-    generateGoldenDraftCases: (
-      _: unknown,
-      a: {
-        lectureId: number;
-        datasetVersionId: number;
-      },
-      ctx: GraphQLContext,
-    ) =>
-      guarded(async () => {
-        admin(ctx);
-        return generateDraftCases(a.lectureId, a.datasetVersionId);
-      }),
     // Review the golden case.
     reviewGoldenCase: (
       _: unknown,

@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import pool, { query } from '../../config/database';
 import { QnaChunk } from '../../types';
 import { env } from '../../config/env';
@@ -6,17 +7,7 @@ import { withLlmDiagnostic, extractLlmUsage } from '../../llm/llm-observability.
 import { logger } from '../../utils/logger';
 
 export const LECTURE_SUMMARY_UNAVAILABLE_MESSAGE =
-  'I could not generate a summary for this lecture right now.';
-
-// Chunks exist but no summary could be produced (every batch failed, or the
-// combine step failed): an outage, never "the lecture is empty".
-export const LECTURE_SUMMARY_FAILED_MESSAGE =
-  "I couldn't generate a summary of this lecture right now. Please try again in a moment.";
-
-// Appended when only some batches were summarised, so a partial summary is
-// never presented as the whole lecture.
-export const PARTIAL_SUMMARY_NOTE =
-  "\n\n_Part of this lecture couldn't be summarised right now — ask again for a complete summary._";
+  'The summary for this lecture is not available yet. Please try again later.';
 
 export interface LectureSummaryResult {
   // null when there was no content, or nothing could be summarised.
@@ -222,62 +213,46 @@ const combineSummariesWithGemini = async (
   }
 };
 
-/**
- * The stored summary for a specific immutable dataset version, if current.
- *
- * `versionId` is normally null: the lecture's active version is resolved in
- * SQL, exactly as getAllLectureChunks resolves it, so the summary that comes
- * back is always the one built from the chunks that would be summarised now.
- */
+// Load the stored summary for the requested dataset version.
 export const getStoredLectureSummary = async (
-  lectureId: number, versionId?: number | null
+  lectureId: number, versionId: number, db: Pick<PoolClient, 'query'> = pool
 ): Promise<string | null> => {
   try {
-    const { rows } = await query<{ summary: string }>(
+    const { rows } = await db.query<{ summary: string }>(
       `SELECT v.lecture_summary AS summary
          FROM dataset_versions v
         WHERE v.lecture_id = $1
-          AND v.id = COALESCE($2::int, (SELECT active_version_id FROM lectures WHERE id = $1))
+          AND v.id = $2
           AND v.lecture_summary IS NOT NULL
           AND v.summary_provider = $3 AND v.summary_model = $4
           AND v.summary_prompt_version = $5`,
-      [lectureId, versionId ?? null, env.LLM.LECTURE_SUMMARY.PROVIDER,
+      [lectureId, versionId, env.LLM.LECTURE_SUMMARY.PROVIDER,
         env.LLM.LECTURE_SUMMARY.MODEL, env.LLM.LECTURE_SUMMARY.PROMPT_VERSION]
     );
     return rows[0]?.summary ?? null;
   } catch (err) {
-    // A cache that cannot be read must never stop an answer being produced.
+    // A failed read leaves the summary unavailable to the caller.
     logger.warn(`[LECTURE-SUMMARY] ⚠️  Could not read stored summary for lecture #${lectureId}: ${(err as Error).message}`);
     return null;
   }
 };
 
-/**
- * Keep a summary for next time. Only ever called with a complete one: a
- * partial summary carries a note saying part of the lecture is missing, and
- * storing that would freeze a temporary outage into the lecture for good.
- */
-export const storeLectureSummary = async (
-  lectureId: number, versionId: number | null, summary: string, batchCount: number
+// Persist a complete summary with the generator settings used to build it.
+const storeLectureSummary = async (
+  client: PoolClient, lectureId: number, versionId: number, summary: string, batchCount: number
 ): Promise<void> => {
-  try {
-    await query(
-      `UPDATE dataset_versions
-          SET lecture_summary = $3,
-              summary_batch_count = $4,
-              summary_provider = $5,
-              summary_model = $6,
-              summary_prompt_version = $7,
-              summary_generated_at = NOW()
-        WHERE lecture_id = $1
-          AND id = COALESCE($2::int, (SELECT active_version_id FROM lectures WHERE id = $1))`,
-      [lectureId, versionId ?? null, summary, batchCount, env.LLM.LECTURE_SUMMARY.PROVIDER,
-        env.LLM.LECTURE_SUMMARY.MODEL, env.LLM.LECTURE_SUMMARY.PROMPT_VERSION]
-    );
-  } catch (err) {
-    // Same again: failing to keep it costs the next student time, nothing more.
-    logger.warn(`[LECTURE-SUMMARY] ⚠️  Could not store summary for lecture #${lectureId}: ${(err as Error).message}`);
-  }
+  await client.query(
+    `UPDATE dataset_versions
+        SET lecture_summary = $3,
+            summary_batch_count = $4,
+            summary_provider = $5,
+            summary_model = $6,
+            summary_prompt_version = $7,
+            summary_generated_at = NOW()
+      WHERE lecture_id = $1 AND id = $2`,
+    [lectureId, versionId, summary, batchCount, env.LLM.LECTURE_SUMMARY.PROVIDER,
+      env.LLM.LECTURE_SUMMARY.MODEL, env.LLM.LECTURE_SUMMARY.PROMPT_VERSION]
+  );
 };
 
 export interface SummarizeDeps {
@@ -322,37 +297,17 @@ export const generateLectureSummary = async (
   return { summary: await combineSummaries(partials, lectureTitle, timeoutMs), ...counts };
 };
 
-type SummaryGenerator = typeof generateLectureSummary;
-export interface PreparedLectureSummary {
-  result: LectureSummaryResult;
-  stored: boolean;
-}
+// Share work when publication and startup recovery warm the same version.
+const summaryInFlight = new Map<string, Promise<LectureSummaryResult | null>>();
 
-// If a student asks while upload-time generation is still running, both paths
-// share this promise rather than paying for a second generation on this API
-// process. The durable database row is scoped to lecture + dataset version +
-// provider + model + prompt version.
-const summaryInFlight = new Map<string, Promise<PreparedLectureSummary>>();
-
-// Prepare the lecture summary and its source references.
-export const prepareLectureSummary = async (
+// Generate only when this version has no current summary.
+const prepareLectureSummary = async (
   lectureId: number,
-  versionId: number | null | undefined,
+  versionId: number,
   lectureTitle: string,
-  chunks: QnaChunk[],
-  generator: SummaryGenerator = generateLectureSummary
-): Promise<PreparedLectureSummary> => {
-  const cached = await getStoredLectureSummary(lectureId, versionId);
-  if (cached) {
-    return { result: { summary: cached, batchesAttempted: 0, batchesSucceeded: 0 }, stored: true };
-  }
-
-  const resolvedVersionId = versionId ?? await getActiveLectureVersionId(lectureId);
-  if (resolvedVersionId === null) {
-    return { result: await generator(chunks, lectureTitle), stored: false };
-  }
-
-  const key = `${lectureId}:${resolvedVersionId}:${env.LLM.LECTURE_SUMMARY.PROVIDER}:${env.LLM.LECTURE_SUMMARY.MODEL}:${env.LLM.LECTURE_SUMMARY.PROMPT_VERSION}`;
+  chunks: QnaChunk[]
+): Promise<LectureSummaryResult | null> => {
+  const key = `lecture-summary:${lectureId}:${versionId}`;
   let job = summaryInFlight.get(key);
   if (!job) {
     job = (async () => {
@@ -361,32 +316,21 @@ export const prepareLectureSummary = async (
       // completed the same version/configuration.
       const client = await pool.connect();
       try {
-        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [`lecture-summary:${lectureId}:${resolvedVersionId}`]);
-        const afterLock = await getStoredLectureSummary(lectureId, resolvedVersionId);
-        if (afterLock) {
-          return { result: { summary: afterLock, batchesAttempted: 0, batchesSucceeded: 0 }, stored: true };
-        }
-        const result = await generator(chunks, lectureTitle);
+        await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key]);
+        if (await getStoredLectureSummary(lectureId, versionId, client)) return null;
+        const result = await generateLectureSummary(chunks, lectureTitle);
         if (result.summary && result.batchesSucceeded === result.batchesAttempted) {
-          await storeLectureSummary(lectureId, resolvedVersionId, result.summary, result.batchesAttempted);
+          await storeLectureSummary(client, lectureId, versionId, result.summary, result.batchesAttempted);
         }
-        return { result, stored: false };
+        return result;
       } finally {
-        await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [`lecture-summary:${lectureId}:${resolvedVersionId}`]).catch(() => undefined);
+        await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key]).catch(() => undefined);
         client.release();
       }
     })().finally(() => summaryInFlight.delete(key));
     summaryInFlight.set(key, job);
   }
   return job;
-};
-
-// Read the active lecture version ID.
-const getActiveLectureVersionId = async (lectureId: number): Promise<number | null> => {
-  const { rows } = await query<{ active_version_id: number | null }>(
-    'SELECT active_version_id FROM lectures WHERE id = $1', [lectureId]
-  );
-  return rows[0]?.active_version_id ?? null;
 };
 
 /** Build and persist the active version's summary outside the upload request. */
@@ -401,7 +345,8 @@ export const warmLectureSummary = async (lectureId: number, versionId: number): 
     logger.warn(`[LECTURE-SUMMARY] No title/content for lecture #${lectureId} version #${versionId}`);
     return;
   }
-  const { result } = await prepareLectureSummary(lectureId, versionId, lectureRows[0].title, chunks);
+  const result = await prepareLectureSummary(lectureId, versionId, lectureRows[0].title, chunks);
+  if (!result) return;
   const complete = !!result.summary && result.batchesSucceeded === result.batchesAttempted;
   logger.info(`[LECTURE-SUMMARY] Background warm-up ${complete ? 'completed' : 'incomplete'} for lecture #${lectureId} version #${versionId}`);
 };

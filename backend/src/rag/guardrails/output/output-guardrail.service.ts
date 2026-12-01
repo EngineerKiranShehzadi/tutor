@@ -37,6 +37,8 @@ export interface OutputGuardrailParams {
   // candidate pool, not raw QnaChunk rows.
   evidenceTexts: string[];
   draftAnswer: string;
+  // Student-facing answers require a grounding verdict even in permissive test configurations.
+  requireGrounding?: boolean;
   tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
   application?: ConceptApplication;
   recentApplicationAnswers?: readonly string[];
@@ -242,7 +244,8 @@ async function applyFormatAndPiiGuards(
 async function runGroundednessVerification(params: OutputGuardrailParams): Promise<OutputGuardrailResult> {
   if (params.application && aspectsNotToAnswer(params).length === 0) {
     // Rebuild the source-mapped answer to check the draft against the evidence.
-    const sourceAnswer = applySourceFramework(params.application, params.evidenceTexts, params.recentApplicationAnswers);
+    const priorExamples = [params.question, ...(params.recentApplicationAnswers ?? [])];
+    const sourceAnswer = applySourceFramework(params.application, params.evidenceTexts, priorExamples);
     if (sourceAnswer === params.draftAnswer) {
       return buildResult({
         finalAnswer: params.draftAnswer, verified: true, decision: 'VERIFIED',
@@ -250,7 +253,8 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
       });
     }
   }
-  if (!env.ANSWER_VERIFICATION.ENABLED && !params.application) {
+  const groundingRequired = params.requireGrounding || Boolean(params.application);
+  if (!env.ANSWER_VERIFICATION.ENABLED && !groundingRequired) {
     return buildResult({
       finalAnswer: params.draftAnswer, verified: false, decision: null,
       reason: 'VERIFICATION_DISABLED', revisionAttempted: false, revisionSucceeded: false,
@@ -262,13 +266,14 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     uncoveredAspects: aspectsNotToAnswer(params),
     evidenceTexts: params.evidenceTexts,
     application: params.application,
+    recentApplicationAnswers: params.recentApplicationAnswers,
     requestedAspects: params.requestedAspects,
     unavailableAspects: params.unavailableAspects,
   };
   const firstPass = await verifyAnswerGroundedness({ ...verificationEvidence, draftAnswer: params.draftAnswer });
 
   if (!firstPass.ok) {
-    if (env.ANSWER_VERIFICATION.FAIL_OPEN_ON_VERIFIER_ERROR && !params.application) {
+    if (env.ANSWER_VERIFICATION.FAIL_OPEN_ON_VERIFIER_ERROR && !groundingRequired) {
       // Opt-in only (ANSWER_VERIFICATION_FAIL_OPEN=true; default is fail
       // closed, below). No verdict was reached — the verifier couldn't run.
       // verified stays false so the draft is never written to answer
@@ -334,6 +339,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     unavailableAspects: params.unavailableAspects,
     tutoringMode: params.tutoringMode,
     application: params.application,
+    recentApplicationAnswers: params.recentApplicationAnswers,
   });
 
   if (!revision.ok) {
@@ -395,7 +401,7 @@ export async function runOutputGuardrail(params: OutputGuardrailParams): Promise
     'output-guardrail',
     run,
     (r: OutputGuardrailResult) => ({
-      'answer_verification.enabled': env.ANSWER_VERIFICATION.ENABLED || Boolean(params.application),
+      'answer_verification.enabled': env.ANSWER_VERIFICATION.ENABLED || !!params.requireGrounding || Boolean(params.application),
       'answer_verification.decision': r.decision,
       'answer_verification.reason': r.reason,
       'answer_verification.unsupported_claim_count': r.unsupportedClaimCount,

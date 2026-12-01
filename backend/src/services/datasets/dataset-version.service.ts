@@ -695,6 +695,16 @@ export async function autoDraftGoldenCases(lectureId: number, versionId: number,
   }
 }
 
+// Queue summary and benchmark work after publication.
+function preparePublishedDataset(lectureId: number, versionId: number): void {
+  setImmediate(() => {
+    void import('../courses/lecture-summary.service')
+      .then(m => m.warmLectureSummary(lectureId, versionId))
+      .catch(err => logger.warn(`[LECTURE-SUMMARY] Warm-up failed for lecture #${lectureId} version #${versionId}: ${(err as Error).message}`));
+    void autoDraftGoldenCases(lectureId, versionId);
+  });
+}
+
 // Switches the lecture to this version. Returns false (and changes nothing)
 // when the version is no longer READY_TO_ACTIVATE — e.g. another process got
 // there first — so the caller does not treat it as a failure.
@@ -747,6 +757,7 @@ const activateVersion = async (versionId: number): Promise<{ activated: boolean;
       [versionId, v[0].lecture_id]
     );
     await client.query('COMMIT');
+    preparePublishedDataset(v[0].lecture_id, versionId);
 
     // The lecture can now be asked about, which is the notification a student
     // acts on. Sent after COMMIT so a notification problem can never roll back
@@ -762,13 +773,6 @@ const activateVersion = async (versionId: number): Promise<{ activated: boolean;
       titleRows[0]?.title ?? `Lecture #${v[0].lecture_id}`,
       v[0].lecture_id
     );
-
-    // The tutor-ready notification follows publication; summary generation is
-    // also started only after COMMIT and never delays version activation.
-    void import('../courses/lecture-summary.service')
-      .then(m => m.warmLectureSummary(v[0].lecture_id, versionId))
-      .catch(err => logger.warn(`[LECTURE-SUMMARY] Could not start warm-up for lecture #${v[0].lecture_id} version #${versionId}: ${(err as Error).message}`));
-    void autoDraftGoldenCases(v[0].lecture_id, versionId);
 
     return { activated: true, status: 'ACTIVE' };
   } catch (err) {
@@ -1261,9 +1265,7 @@ export async function rollbackDataset(lectureId: number): Promise<{ activeVersio
     await client.query(`UPDATE lectures SET active_version_id = $1, status = 'READY', updated_at = NOW() WHERE id = $2`, [target, lectureId]);
     await client.query('COMMIT');
     logger.info(`[DATASET] ⏪ Lecture #${lectureId}: rolled back from version id=${current} to id=${target}`);
-    // The restored version is live again; make sure it has drafts too (no-op
-    // for cases that already exist).
-    void autoDraftGoldenCases(lectureId, target);
+    preparePublishedDataset(lectureId, target);
     return { activeVersionId: target, previousVersionId: current };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => undefined);

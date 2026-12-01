@@ -167,7 +167,7 @@ async function run(): Promise<void> {
     eq('verified twice', calls.verifyGrounded, 2);
   }
 
-  // ── Scenario 6: revise exhausted → best-effort finalize ─────────────────
+  // ── Scenario 6: revise exhausted → decline the unverified draft ─────────
   console.log('\n[6] Revise exhausted: verify never passes, bounded by cap');
   {
     const { deps, calls } = makeMockDeps({
@@ -178,8 +178,9 @@ async function run(): Promise<void> {
     const s = await runAgenticGraph(g, INPUT);
     eq('reviseAttempts capped at 2', s.reviseAttempts, 2);
     eq('revise called twice', calls.revise, 2);
-    check('best-effort trace note present', s.trace.some(t => t.includes('best-effort')), s.trace.join(' | '));
-    eq('answer is last revised draft', s.answer, 'DRAFT_REVISED');
+    eq('returned a refusal', s.graphStatus, 'NOT_FOUND');
+    eq('sources cleared', s.documents.length, 0);
+    check('unverified draft is withheld', s.answer !== 'DRAFT_REVISED', s.answer);
   }
 
   // ── Scenario 7: empty retrieval skips the grader LLM call ───────────────

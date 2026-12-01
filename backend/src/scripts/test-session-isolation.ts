@@ -85,7 +85,10 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
     if (t.includes('SELECT active_version_id FROM lectures')) { rec('active-version'); return ok([{ active_version_id: 1 }]); }
     // Dataset readiness gate (getLectureReadiness): not under test here; the fake lecture is fully ready.
     if (/\$1::int IS NULL OR l\.id = \$1/.test(t)) return ok([{ id: params[0], active_version_id: 1, total: '1', missing_embedding: '0', wrong_model: '0' }]);
-    if (/^SELECT \* FROM lectures WHERE id = \$1/.test(t)) { rec('lecture-load'); return ok(world.lectures.filter(l => l.id === params[0])); }
+    if (t.startsWith('SELECT l.*, ap.agent_name FROM lectures l')) {
+      rec('lecture-load');
+      return ok(world.lectures.filter(l => l.id === params[0]));
+    }
     if (/FROM lecture_agent_profiles WHERE lecture_id = \$1/.test(t)) { rec('profile-load'); return ok(world.profiles.filter(p => p.lecture_id === params[0])); }
     if (/^SELECT 1 AS ok FROM chat_sessions WHERE id = \$1 AND student_id = \$2 AND lecture_id = \$3$/.test(t)) {
       rec('session-validate');
@@ -99,6 +102,11 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
       return ok([{ id: row.id, title: 'New Chat', created_at: new Date(), updated_at: new Date() }]);
     }
     if (/^INSERT INTO student_questions/.test(t)) { rec('student-question-insert'); world.studentQuestions.push(params); return ok(); }
+    if (t.startsWith('SELECT question, answer FROM chat_history WHERE session_id = $1 AND student_id = $2')) {
+      rec('history-load');
+      const history = world.history.filter(h => h.session_id === params[0] && h.student_id === params[1]);
+      return ok(history.reverse().slice(0, params[2] as number).map(({ question, answer }) => ({ question, answer })));
+    }
     if (/FROM chat_history ch WHERE ch\.session_id = \$1 AND ch\.student_id = \$2/.test(t)) {
       rec('history-load');
       return ok(world.history.filter(h => h.session_id === params[0] && h.student_id === params[1]).map(h => ({ ...h, created_at: new Date(), sources_detail: [] })));
@@ -128,11 +136,11 @@ const chunk = (id: number, lectureId: number): QnaChunk => ({
 
 interface Spies {
   input: number; route: number; embed: number; search: number; generate: { history: { question: string; answer: string }[] }[];
-  output: number; greeting: number; summaryChunks: number; summaryGen: number; rewrite: number; memLookup: number; memWrite: number;
+  output: number; greeting: number; summaryChunks: number; summaryReads: number; rewrite: number; memLookup: number; memWrite: number;
   traces: FinishedTrace[];
 }
 function makeDeps(route: 'FACT_QUESTION' | 'GREETING' | 'LECTURE_SUMMARY' | 'CONTEXTUAL_FOLLOW_UP' = 'FACT_QUESTION'): { deps: AskLectureAgentDeps; spies: Spies } {
-  const spies: Spies = { input: 0, route: 0, embed: 0, search: 0, generate: [], output: 0, greeting: 0, summaryChunks: 0, summaryGen: 0, rewrite: 0, memLookup: 0, memWrite: 0, traces: [] };
+  const spies: Spies = { input: 0, route: 0, embed: 0, search: 0, generate: [], output: 0, greeting: 0, summaryChunks: 0, summaryReads: 0, rewrite: 0, memLookup: 0, memWrite: 0, traces: [] };
   const deps: AskLectureAgentDeps = {
     runInputGuardrails: async q => { spies.input++; return { action: 'ALLOW', sanitizedInput: q }; },
     classifyRoute: async () => { spies.route++; return { route, source: 'rule' }; },
@@ -150,7 +158,7 @@ function makeDeps(route: 'FACT_QUESTION' | 'GREETING' | 'LECTURE_SUMMARY' | 'CON
     writeAnswerMemory: async () => { spies.memWrite++; },
     generateGreeting: async () => { spies.greeting++; return 'hello'; },
     getAllLectureChunks: async l => { spies.summaryChunks++; return [chunk(1, l)]; },
-    generateLectureSummary: async () => { spies.summaryGen++; return { summary: 'SUMMARY', batchesAttempted: 1, batchesSucceeded: 1 }; },
+    getStoredLectureSummary: async () => { spies.summaryReads++; return 'SUMMARY'; },
     onTraceComplete: t => { spies.traces.push(t); },
   };
   return { deps, spies };
@@ -164,7 +172,7 @@ const rejects = async (p: Promise<unknown>): Promise<unknown> => { try { await p
 const untouched = (w: World, s: Spies): { ok: boolean; why: string } => {
   const forbidden = ['history-load', 'student-question-insert', 'chat-history-insert', 'session-touch', 'session-create'];
   const hitStmt = w.stmts.filter(x => forbidden.includes(x.kind)).map(x => x.kind);
-  const spyTotal = s.input + s.route + s.rewrite + s.embed + s.search + s.generate.length + s.output + s.greeting + s.summaryChunks + s.summaryGen + s.memLookup + s.memWrite;
+  const spyTotal = s.input + s.route + s.rewrite + s.embed + s.search + s.generate.length + s.output + s.greeting + s.summaryChunks + s.summaryReads + s.memLookup + s.memWrite;
   const ok = hitStmt.length === 0 && spyTotal === 0 && w.studentQuestions.length === 0 && !w.history.some(h => h.id >= 9000);
   return { ok, why: `forbiddenStatements=[${hitStmt}] pipelineCalls=${spyTotal}` };
 };

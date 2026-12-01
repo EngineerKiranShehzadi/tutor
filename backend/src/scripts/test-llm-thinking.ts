@@ -59,6 +59,7 @@ async function main() {
     'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
   const KEYS = ['RAG_ANSWER', 'ANSWER_VERIFICATION', 'QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION',
     'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
+  const providerTasks = [...TASKS, 'RELEVANCE_GRADER', 'ANSWER_USEFULNESS', 'CLARITY_ASSESSOR', 'HYDE', 'MULTI_QUERY'];
   const readEnv = (overrides: Record<string, string>) => {
     const childEnv: Record<string, string> = { ...(process.env as Record<string, string>), CHAT_HISTORY_TURNS: '' };
     for (const t of TASKS) childEnv[`${t}_THINKING`] = '';
@@ -82,7 +83,7 @@ async function main() {
   // The child gets only what env.ts requires to load, and dotenv is stubbed so
   // backend/.env cannot fill anything in: every *_LLM_PROVIDER, *_LLM_MODEL,
   // RAG_LLM_PROVIDER, RAG_ANSWER_MODEL and RAG_ANSWER_FALLBACK_MODEL is unset.
-  cases.push({ label: 'every *_LLM_PROVIDER / *_LLM_MODEL unset (no .env): all ten tasks resolve to provider openai, model gpt-6-luna; answer fallback gpt-6-luna', run: () => {
+  cases.push({ label: 'every *_LLM_PROVIDER / *_LLM_MODEL unset (no .env): all tasks resolve to provider openai, model gpt-6-luna; answer fallback gpt-6-luna', run: () => {
     const bin = path.join(__dirname, '..', '..', 'node_modules', '.bin', 'ts-node');
     const code = `require('dotenv').config = () => ({ parsed: {} });
       const { env } = require('../config/env');
@@ -95,7 +96,7 @@ async function main() {
     const r = spawnSync(bin, ['--transpile-only', '-e', code], { cwd: __dirname, env: childEnv, encoding: 'utf8' });
     const o = JSON.parse(r.stdout.trim().split('\n').pop() || '{}') as { tasks?: Record<string, { provider: string; resolved: string; model: string }>; fallback?: string; selected?: string[]; dotenvRead?: boolean };
     const tasks = Object.entries(o.tasks ?? {});
-    const ok = tasks.length === TASKS.length && TASKS.every(t => o.tasks?.[t] !== undefined)
+    const ok = tasks.length === providerTasks.length && providerTasks.every(t => o.tasks?.[t] !== undefined)
       && tasks.every(([, t]) => t.provider === 'openai' && t.resolved === 'openai' && t.model === 'gpt-6-luna')
       && o.fallback === 'gpt-6-luna' && JSON.stringify(o.selected) === '["openai"]' && o.dotenvRead === false;
     if (!ok) console.log(`      child: status=${r.status} ${r.stdout.trim().slice(-400)} ${r.stderr.trim().slice(-300)}`);

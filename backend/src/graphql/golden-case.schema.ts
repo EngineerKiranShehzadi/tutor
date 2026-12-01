@@ -29,19 +29,6 @@ type GoldenCaseSummary {
   reviewStatus: String!
   generationMethod: String!
 }
-type GoldenDraftSummary {
-  datasetVersionId: Int!
-  lectureId: Int!
-  candidateChunks: Int!
-  created: Int!
-  skipped: Int!
-}
-type PreparedGoldenBenchmark {
-  goldJson: String!
-  fingerprint: String!
-  caseCount: Int!
-  evaluationIssue: String
-}
 type GoldenBenchmarkLecture {
   id: Int!
   title: String!
@@ -63,12 +50,8 @@ extend type Query {
     limit: Int
     afterId: Int
   ): [GoldenCaseSummary!]!
-  # gold.json (evaluator shape) built from APPROVED cases of a dataset version.
-  goldenGoldJson(datasetVersionId: Int!): String!
-  prepareGoldenBenchmark(lectureId: Int!, datasetVersionId: Int!): PreparedGoldenBenchmark!
 }
 extend type Mutation {
-  generateGoldenDraftCases(lectureId: Int!, datasetVersionId: Int!): GoldenDraftSummary!
   reviewGoldenCase(
     id: Int!
     status: String!

@@ -41,10 +41,8 @@ import type { ConversationTurn, AnswerStreamHandlers } from './answer-generation
 import type { DedupeResult } from '../retrieval/rerank.service';
 import type { RetrievalQueryResult } from '../retrieval/query-rewriter.service';
 import { classifyRoute as classifyLectureQueryRoute, isLectureSummaryRequest, type RouteClassification } from './query-router.service';
-import type { SummarizeDeps, LectureSummaryResult } from '../courses/lecture-summary.service';
 import type { MemoryLookupResult, WriteMemoryParams, LookupParams as MemoryLookupParams } from '../retrieval/rag-answer-memory.service';
 import type { AgentProfileLookup } from '../courses/lecture-agent-profile.service';
-import { isVideoSearchCandidate, type VideoRecommendationReply } from '../video-recommendations/video-recommendation.service';
 
 // Exact-match fallback used by both "not found" paths below (zero vector
 // candidates, and candidates that all fail the reranker relevance floor) so
@@ -75,7 +73,6 @@ export function selectHistoryTurns(
 }
 
 export interface AskLectureAgentDeps {
-  recommendVideos?:       (question: string, history: ConversationTurn[]) => Promise<VideoRecommendationReply | null>;
   runInputGuardrails?:     (question: string) => Promise<InputGuardrailResult>;
   generateEmbedding?:      (text: string, isQuery?: boolean) => Promise<number[]>;
   searchChunks?:           (embedding: number[], lectureId: number, limit: number, datasetVersionId?: number) => Promise<QnaChunk[]>;
@@ -99,7 +96,7 @@ export interface AskLectureAgentDeps {
   getAllLectureChunks?:    (lectureId: number, datasetVersionId?: number) => Promise<QnaChunk[]>;
   // Test-only: pin the request to this dataset version instead of resolving the active one.
   datasetVersionId?:       number | null;
-  generateLectureSummary?: (chunks: QnaChunk[], lectureTitle: string, deps?: SummarizeDeps) => Promise<LectureSummaryResult>;
+  getStoredLectureSummary?: typeof import('../courses/lecture-summary.service').getStoredLectureSummary;
   lookupAnswerMemory?:     (params: MemoryLookupParams) => Promise<MemoryLookupResult>;
   writeAnswerMemory?:      (params: WriteMemoryParams) => Promise<void>;
   recordMemoryHit?:        (memoryId: number) => Promise<void>;
@@ -535,38 +532,6 @@ export const askLectureAgent = async (
       [studentId, lectureId, question]
     );
 
-    // Explicit requests for external learning videos are handled only after
-    // lecture/session ownership and the existing input guardrails. They never
-    // enter lecture retrieval, grounded-answer verification, answer memory or
-    // Socratic progression. Both GraphQL and SSE use this same entry point.
-    if (isVideoSearchCandidate(question)) {
-      currentStage = 'load-video-request-history';
-      const videoHistory = await trace.span('load-video-request-history', () =>
-        getRecentSessionHistoryForPrompt(studentId, sessionId, env.CHAT.HISTORY_TURNS));
-      currentStage = 'recommend-youtube-videos';
-      const recommendVideos = deps.recommendVideos
-        ?? (await import('../video-recommendations/video-recommendation.service')).getVideoRecommendations;
-      const recommendation = await trace.span('recommend-youtube-videos', () => recommendVideos(question, videoHistory),
-        result => ({ videoCount: result?.videoCount ?? 0, videoSearchStatus: result?.status ?? 'NOT_REQUESTED' }));
-      if (recommendation) {
-        const { answer } = recommendation;
-        trace.setAttributes({ route: 'VIDEO_REQUEST', routeSelectionMethod: 'DETERMINISTIC_RULE', routeFallbackUsed: false });
-        currentStage = 'save-chat-entry';
-        await trace.span('save-chat-entry', async () => {
-          await saveChatEntry({ studentId, lectureId, question, answer, sourceChunkIds: [], sessionId, traceId: trace.traceId });
-          await touchSession(studentId, sessionId, question);
-        }, () => ({ sourceChunkCount: 0 }));
-        finishTrace('SUCCESS', {
-          responseStatus: recommendation.status === 'OK' ? 'VIDEO_LINKS_RETURNED' : 'VIDEO_LINKS_UNAVAILABLE',
-          videoSearchStatus: recommendation.status,
-          videoCount: recommendation.videoCount,
-          memoryResult: 'NOT_ATTEMPTED',
-          ...(isContentCaptureEnabled() ? { [ATTR.OUTPUT_VALUE]: truncateContent(answer, 2000).value } : {}),
-        });
-        return { answer, sources: [] };
-      }
-    }
-
     // 3. Lazy imports — skipped for any dependency the caller already
     // injected (tests only; production always falls through to these).
     currentStage = 'resolve-dataset-version';
@@ -610,8 +575,10 @@ export const askLectureAgent = async (
     currentStage = 'plan-concept-application';
     const summaryRequested = isLectureSummaryRequest(question);
     const standaloneApplication = standaloneExampleApplication(question);
+    const previousTurn = summaryRequested ? undefined : historyTurns.at(-1);
+    const exampleRequested = !!standaloneApplication || isConceptApplicationCandidate(question, previousTurn);
     const playback = params.playback;
-    const playbackTopic = !standaloneApplication && playback?.videoId === lecture.youtube_video_id &&
+    const playbackTopic = exampleRequested && !standaloneApplication && playback?.videoId === lecture.youtube_video_id &&
       playback && isPlaybackExampleRequest(question)
       ? await trace.span('resolve-playback-topic', async () => {
         try {
@@ -624,7 +591,7 @@ export const askLectureAgent = async (
       : null;
     const applicationPlan = standaloneApplication
       ? { kind: 'APPLICATION' as const, application: standaloneApplication }
-      : isConceptApplicationCandidate(question, summaryRequested ? undefined : historyTurns.at(-1)?.answer)
+      : exampleRequested
         ? await trace.span('plan-concept-application',
           () => (deps.planConceptApplication ?? planConceptApplication)(question, buildHistoryBlock(historyTurns), playbackTopic ?? undefined),
           plan => ({ kind: plan.kind }))
@@ -768,88 +735,47 @@ export const askLectureAgent = async (
       return { answer, sources: [] };
     }
 
-    // ── LECTURE_SUMMARY — reuse the pinned version's stored summary or
-    // prepare it from the whole lecture when it is missing.
+    // Read the summary prepared for the dataset version pinned to this turn.
     if (route === 'LECTURE_SUMMARY') {
       const summaryModule = await import('../courses/lecture-summary.service');
-      const getAllLectureChunksBase  = deps.getAllLectureChunks    ?? summaryModule.getAllLectureChunks;
-      // Read the all lecture chunks fn.
-      const getAllLectureChunksFn    = (lecId: number) => getAllLectureChunksBase(lecId, pinnedVersionId ?? undefined);
-      const generateLectureSummaryFn = deps.generateLectureSummary ?? summaryModule.generateLectureSummary;
-      const summaryUnavailable       = summaryModule.LECTURE_SUMMARY_UNAVAILABLE_MESSAGE;
+      const getStoredSummary = deps.getStoredLectureSummary ?? summaryModule.getStoredLectureSummary;
+      const getSummarySources = deps.getAllLectureChunks ?? summaryModule.getAllLectureChunks;
 
       currentStage = 'read-stored-summary';
-      const stored = await trace.span(
+      const summary = await trace.span(
         'read-stored-summary',
-        () => summaryModule.getStoredLectureSummary(lectureId, pinnedVersionId ?? undefined),
-        v => ({ storedSummaryHit: !!v })
+        () => pinnedVersionId === null ? Promise.resolve(null) : getStoredSummary(lectureId, pinnedVersionId),
+        value => ({ storedSummaryHit: !!value })
       );
-      currentStage = 'fetch-all-lecture-chunks';
-      const allChunks = await trace.span(
-        'fetch-all-lecture-chunks',
-        () => getAllLectureChunksFn(lectureId),
-        c => ({ chunkCount: c.length })
-      );
-
-      if (!stored && allChunks.length === 0) {
-        logger.warn(`[CHAT] ⚠️  No summary available for lecture #${lectureId} (0 chunks found)`);
-        currentStage = 'save-chat-entry';
-        await trace.span('save-chat-entry', async () => {
-          await saveChatEntry({ studentId, lectureId, question, answer: summaryUnavailable, sourceChunkIds: [], sessionId, traceId: trace.traceId });
-          await touchSession(studentId, sessionId, question);
-        }, () => ({ sourceChunkCount: 0 }));
-        finishTrace('SUCCESS', { responseStatus: 'NOT_FOUND', notFoundReason: 'EMPTY_LECTURE', memoryResult: 'NOT_ATTEMPTED' });
-        return { answer: summaryUnavailable, sources: [] };
-      }
-
-      currentStage = 'summarize-lecture-content';
-      const prepared = stored
-        ? { result: { summary: stored, batchesAttempted: 0, batchesSucceeded: 0 }, stored: true }
-        : await trace.span(
-            'summarize-lecture-content', // covers batching + per-batch summarize + combine as one stage
-            () => summaryModule.prepareLectureSummary(
-              lectureId, pinnedVersionId, lecture.title, allChunks, generateLectureSummaryFn
-            ),
-            p => ({ summaryProduced: !!p.result.summary, summaryBatchesAttempted: p.result.batchesAttempted, summaryBatchesSucceeded: p.result.batchesSucceeded }),
-            p => (!p.result.summary ? 'ERROR' : p.result.batchesSucceeded < p.result.batchesAttempted ? 'FALLBACK' : 'SUCCESS')
-          );
-      const result = prepared.result;
-      trace.setAttributes({ summaryBatchesAttempted: result.batchesAttempted, summaryBatchesSucceeded: result.batchesSucceeded });
-
-      // Content exists but nothing could be summarised — an LLM outage, not
-      // an empty lecture. Not saved to chat history, so the failure text is
-      // never replayed as context on later turns.
-      if (!result.summary) {
-        logger.error(`[CHAT] ❌ Summary failed for lecture #${lectureId}: ${result.batchesSucceeded}/${result.batchesAttempted} batch(es) succeeded — returning 503, nothing saved`);
+      if (!summary || pinnedVersionId === null) {
         finishTrace('ERROR', {
           responseStatus: 'ERROR',
-          failedStage: 'summarize-lecture-content',
+          failedStage: currentStage,
           memoryResult: 'NOT_ATTEMPTED',
-          summaryBatchesAttempted: result.batchesAttempted,
-          summaryBatchesSucceeded: result.batchesSucceeded,
         });
-        throw new AppError(summaryModule.LECTURE_SUMMARY_FAILED_MESSAGE, 503);
+        throw new AppError(summaryModule.LECTURE_SUMMARY_UNAVAILABLE_MESSAGE, 503);
       }
 
-      // Some batches failed: say so, so a partial summary is never presented
-      // as the whole lecture. (Summaries are never written to answer memory.)
-      const partial = result.batchesSucceeded < result.batchesAttempted;
-      const summary = partial ? `${result.summary}${summaryModule.PARTIAL_SUMMARY_NOTE}` : result.summary;
-
-      const chunkIds = allChunks.map(c => c.id);
+      currentStage = 'fetch-all-lecture-chunks';
+      const sources = await trace.span(
+        'fetch-all-lecture-chunks',
+        () => getSummarySources(lectureId, pinnedVersionId),
+        chunks => ({ chunkCount: chunks.length })
+      );
+      const chunkIds = sources.map(chunk => chunk.id);
       currentStage = 'save-chat-entry';
       await trace.span('save-chat-entry', async () => {
         await saveChatEntry({ studentId, lectureId, question, answer: summary, sourceChunkIds: chunkIds, sessionId, traceId: trace.traceId });
         await touchSession(studentId, sessionId, question);
       }, () => ({ sourceChunkCount: chunkIds.length }));
-      logger.info(`[CHAT] ✅ Summary answered for session #${sessionId} (${allChunks.length} chunk(s)${partial ? `, partial ${result.batchesSucceeded}/${result.batchesAttempted}` : ''})`);
+      logger.info(`[CHAT] ✅ Summary answered for session #${sessionId} (${chunkIds.length} chunk(s))`);
       finishTrace('SUCCESS', {
         responseStatus: 'SUMMARY_ANSWERED',
         selectedChunkCount: chunkIds.length,
         memoryResult: 'NOT_ATTEMPTED',
         ...(isContentCaptureEnabled() ? { [ATTR.OUTPUT_VALUE]: truncateContent(summary, 2000).value } : {}),
       });
-      return { answer: summary, sources: allChunks };
+      return { answer: summary, sources };
     }
 
     // Search for the framework in the lecture before adapting it to the new situation.
@@ -1238,13 +1164,14 @@ export const askLectureAgent = async (
       requestedAspects,
       evidenceTexts: contextChunks.map(c => c.chunk_text),
       draftAnswer,
+      requireGrounding: true,
       notFoundMessage: LECTURE_NOT_FOUND_MESSAGE,
       tutoringMode: tutoringMode === 'SOCRATIC' ? null : tutoringMode,
       application,
       recentApplicationAnswers: application ? historyTurns.map(turn => turn.answer) : undefined,
     });
     trace.setAttributes({
-      answerVerificationEnabled: env.ANSWER_VERIFICATION.ENABLED || Boolean(application),
+      answerVerificationEnabled: true,
       answerVerificationDecision: guardrailOutcome.decision,
       answerVerificationReason: guardrailOutcome.reason,
       answerVerificationVerified: guardrailOutcome.verified,
@@ -1281,7 +1208,7 @@ export const askLectureAgent = async (
     const answer = guardrailOutcome.finalAnswer;
     const isNotFoundAnswer = answer.trim() === LECTURE_NOT_FOUND_MESSAGE;
     const applicationUnverified = application && answer === APPLICATION_UNVERIFIED_MESSAGE;
-    const sources = application && (isNotFoundAnswer || applicationUnverified) ? [] : chunks;
+    const sources = isNotFoundAnswer || applicationUnverified ? [] : chunks;
 
     // 8. Save and touch session
     const chunkIds = sources.map((c: QnaChunk) => c.id);
@@ -1356,7 +1283,7 @@ export const askLectureAgent = async (
 
     logger.info(`[CHAT] ✅ Answer saved for session #${sessionId}`);
     finishTrace('SUCCESS', {
-      responseStatus: applicationUnverified ? 'APPLICATION_UNVERIFIED' : application && isNotFoundAnswer ? 'NOT_FOUND' : 'ANSWERED',
+      responseStatus: applicationUnverified ? 'APPLICATION_UNVERIFIED' : isNotFoundAnswer ? 'NOT_FOUND' : 'ANSWERED',
       memoryResult: memoryResultAttr,
       candidateCount: finalCandidateCount,
       selectedChunkCount: chunks.length,

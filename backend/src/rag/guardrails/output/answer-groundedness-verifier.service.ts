@@ -44,12 +44,16 @@ export function parseGroundednessResponse(raw: string): AnswerVerificationResult
   const obj = parsed as Record<string, unknown>;
   const decision = obj.decision;
   if (decision !== 'VERIFIED' && decision !== 'REVISE' && decision !== 'INSUFFICIENT_EVIDENCE') return null;
+  if (!Array.isArray(obj.unsupportedClaims) || !obj.unsupportedClaims.every(item => typeof item === 'string')
+    || !Array.isArray(obj.missingAspects) || !obj.missingAspects.every(item => typeof item === 'string')) return null;
 
   const unsupportedClaims = clampList(obj.unsupportedClaims);
   const missingAspects = clampList(obj.missingAspects);
+  const verdict = decision === 'VERIFIED' && (unsupportedClaims.length > 0 || missingAspects.length > 0)
+    ? 'REVISE' : decision;
   const detail = typeof obj.reason === 'string' ? obj.reason.trim().slice(0, MAX_DETAIL_LENGTH) : '';
 
-  return { decision, unsupportedClaims, missingAspects, reason: deriveReason(decision, missingAspects), detail };
+  return { decision: verdict, unsupportedClaims, missingAspects, reason: deriveReason(verdict, missingAspects), detail };
 }
 
 // Build the verifier user prompt.
@@ -61,7 +65,7 @@ function buildVerifierUserPrompt(params: VerifyAnswerParams): string {
     ? params.uncoveredAspects.map(a => `- ${a}`).join('\n')
     : '(none)';
 
-  const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application)}` : '';
+  const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application, params.recentApplicationAnswers)}` : '';
   const coverageBlock = params.requestedAspects?.length
     ? `\n\nRequested parts: ${JSON.stringify(params.requestedAspects)}\nTemporarily unavailable parts: ${JSON.stringify(params.unavailableAspects ?? [])}`
     : '';
@@ -79,6 +83,7 @@ export interface VerifyAnswerParams {
   evidenceTexts: string[];
   draftAnswer: string;
   application?: ConceptApplication;
+  recentApplicationAnswers?: readonly string[];
 }
 
 // Entry point used by output-guardrail.service.ts. Never throws — any

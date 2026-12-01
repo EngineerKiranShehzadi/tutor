@@ -7,10 +7,8 @@ import {
   GET_GOLDEN_BENCHMARK_LECTURES,
   GET_GOLDEN_CASES,
   GOLDEN_CASE_SUMMARY,
-  GENERATE_GOLDEN_DRAFTS,
   REVIEW_GOLDEN_CASE,
   CREATE_GOLDEN_CASE,
-  PREPARE_GOLDEN_BENCHMARK,
 } from '@/graphql/golden-case.queries';
 type Lecture = {
   id: number;
@@ -22,11 +20,6 @@ type Lecture = {
     status: string;
     isActive: boolean;
   }[];
-};
-type PreparedGold = {
-  goldJson: string;
-  caseCount: number;
-  evaluationIssue: string | null;
 };
 type GoldenCase = {
   id: number;
@@ -85,17 +78,6 @@ const secondary =
 const labelStyle = 'block text-label font-semibold text-[var(--text)]';
 const card = 'rounded-card bg-[var(--card)] border border-[var(--border)] p-5 mb-5';
 const CASES_PER_PAGE = 40;
-// Download the approved cases as a JSON file.
-function downloadGold(goldJson: string) {
-  const url = URL.createObjectURL(new Blob([goldJson], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'gold.json';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 // Choose a dataset version for the current lecture.
 function VersionPicker({ lecture }: { lecture: Lecture }) {
   const [versionId, setVersionId] = useState('');
@@ -143,7 +125,7 @@ export default function GoldenCasesPage() {
     <div className="max-w-[1180px]">
       <AdminPageHero
         title="Golden Cases"
-        subtitle="Review benchmark cases, then generate gold.json for a dataset version."
+        subtitle="Select a lecture and dataset version to review its benchmark cases."
       />
       <div className={card}>
         <label className={labelStyle}>
@@ -248,15 +230,10 @@ function CaseFields({ value, onChange }: { value: Draft; onChange: (d: Draft) =>
     </div>
   );
 }
-// Review, draft, and export cases for one dataset version.
+// Load and review the cases saved for the selected dataset version.
 function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; datasetVersionId: number }) {
   const [status, setStatus] = useState('');
   const [pageStarts, setPageStarts] = useState<(number | null)[]>([null]);
-  const [exportError, setExportError] = useState('');
-  const [generationNotice, setGenerationNotice] = useState<{
-    error: boolean;
-    message: string;
-  } | null>(null);
   const [createNotice, setCreateNotice] = useState<{
     error: boolean;
     message: string;
@@ -272,11 +249,8 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
   const activeReviews = useRef(new Set<number>());
   const refreshFilteredCases = useRef(false);
   const listRevision = useRef(0);
-  const reviewRevision = useRef(0);
   const caseSection = useRef<HTMLElement>(null);
   const client = useApolloClient();
-  const [gold, setGold] = useState<PreparedGold | null>(null);
-  const [preparing, setPreparing] = useState(false);
   const list = useQuery<GoldenCasePage>(GET_GOLDEN_CASES, {
     variables: {
       datasetVersionId,
@@ -287,7 +261,6 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
     fetchPolicy: 'cache-and-network',
     notifyOnNetworkStatusChange: true,
   });
-  const [generate, gen] = useMutation(GENERATE_GOLDEN_DRAFTS);
   const [create, createState] = useMutation(CREATE_GOLDEN_CASE);
   const page = list.data?.goldenBenchmarkCasePage ?? [];
   const rows = page.slice(0, CASES_PER_PAGE).filter((item) => !status || item.reviewStatus === status);
@@ -325,49 +298,6 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
   // Refresh the current page after a change to its contents.
   function refreshCases() {
     void list.refetch().catch(() => undefined);
-  }
-  // Build the approved case file and its evaluation fingerprint.
-  async function onPrepare() {
-    const revision = reviewRevision.current;
-    setExportError('');
-    setPreparing(true);
-    try {
-      const { data } = await client.query<{
-        prepareGoldenBenchmark: PreparedGold;
-      }>({
-        query: PREPARE_GOLDEN_BENCHMARK,
-        variables: { lectureId, datasetVersionId },
-        fetchPolicy: 'no-cache',
-      });
-      if (revision === reviewRevision.current) setGold(data.prepareGoldenBenchmark);
-      else setExportError('A case was reviewed during export. Generate gold.json again.');
-    } catch (e) {
-      setExportError(e instanceof Error ? e.message : 'Could not generate gold.json.');
-    } finally {
-      setPreparing(false);
-    }
-  }
-  // Draft cases from the selected version's source material.
-  async function onGenerate() {
-    setGenerationNotice(null);
-    try {
-      const { data } = await generate({ variables: { lectureId, datasetVersionId } });
-      const s = data?.generateGoldenDraftCases;
-      setGenerationNotice({
-        error: false,
-        message: `Drafted ${s?.created ?? 0} new case(s). ${s?.skipped ?? 0} already existed.`,
-      });
-      const filter = list.observable.variables?.status;
-      if (s?.created) {
-        listRevision.current++;
-        if (!filter || filter === 'DRAFT') refreshCases();
-      }
-    } catch (e) {
-      setGenerationNotice({
-        error: true,
-        message: e instanceof Error ? e.message : 'Draft generation failed.',
-      });
-    }
   }
   // Save a manually written case as a draft.
   async function onCreate() {
@@ -445,10 +375,6 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
           setApprovalNotice(`Case ${updated.caseKey} approved.`);
         }
       }
-      if (next === 'APPROVED' || c.reviewStatus === 'APPROVED') {
-        reviewRevision.current++;
-        setGold(null);
-      }
       if (edit) setEditing((current) => (current?.id === id && current.value === edit ? null : current));
       if (next !== c.reviewStatus) refreshFilteredCases.current = true;
     } catch (e) {
@@ -470,49 +396,11 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
       <section className={card}>
         <h2 className="text-h3 font-semibold text-[var(--text)]">Gold benchmark</h2>
         <p className="text-caption text-[var(--muted)] mt-2 mb-4">
-          Only approved cases are included in gold.json.
+          RAG Evaluation uses the approved cases for this version.
         </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            disabled={gen.loading}
-            onClick={() => void onGenerate()}
-            className={secondary}
-          >
-            {gen.loading ? 'Generating drafts…' : 'Generate drafts'}
-          </button>
-          <button type="button" disabled={preparing} onClick={() => void onPrepare()} className={primary}>
-            {preparing ? 'Generating gold.json…' : 'Generate gold.json'}
-          </button>
-          {gold && gold.caseCount > 0 && (
-            <button type="button" className={secondary} onClick={() => downloadGold(gold.goldJson)}>
-              Download gold.json
-            </button>
-          )}
-          <Link className={secondary} href={{ pathname: '/admin/rag-evaluation', query: { lectureId, datasetVersionId } }}>
-            Open RAG Evaluation
-          </Link>
-        </div>
-        {generationNotice && (
-          <p
-            role={generationNotice.error ? 'alert' : 'status'}
-            className={`mt-3 text-label ${generationNotice.error ? 'text-red-700' : 'text-[var(--accent)]'}`}
-          >
-            {generationNotice.message}
-          </p>
-        )}
-        {exportError && (
-          <p role="alert" className="mt-3 text-label text-red-700">
-            {exportError}
-          </p>
-        )}
-        {gold && (
-          <p role="status" className="mt-3 text-label text-[var(--muted)]">
-            {gold.caseCount === 0
-              ? 'No approved cases for this version. Approve cases to generate gold.json.'
-              : `gold.json is ready with ${gold.caseCount} approved cases. ${gold.evaluationIssue ?? ''}`}
-          </p>
-        )}
+        <Link className={`inline-block ${secondary}`} href={{ pathname: '/admin/rag-evaluation', query: { lectureId, datasetVersionId } }}>
+          Open RAG Evaluation
+        </Link>
       </section>
 
       <details className={card}>
@@ -585,8 +473,11 @@ function GoldenCaseBank({ lectureId, datasetVersionId }: { lectureId: number; da
         {!list.loading && !list.error && !rows.length && (
           <div className="rounded-card bg-[var(--card)] border border-[var(--border)] p-6">
             <p className="text-label text-[var(--muted)]">
-              No cases{status ? ` with status ${status}` : ''}. Generate drafts or add a case to begin.
+              {status ? `No cases with status ${status}.` : 'No benchmark cases are available for this dataset version yet.'}
             </p>
+            <button type="button" className="mt-2 text-label underline" onClick={refreshCases}>
+              Refresh cases
+            </button>
           </div>
         )}
         {rows.map((c) => (

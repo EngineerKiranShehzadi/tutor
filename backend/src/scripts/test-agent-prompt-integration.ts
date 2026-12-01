@@ -27,7 +27,8 @@ import { LlmProviderError } from '../llm/llm-errors';
 import type { LlmRequest, LlmResponse } from '../llm/llm.types';
 import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
 import { CONCEPT_APPLICATION_RULES, planConceptApplication, renderApplicationDraft } from '../services/tutoring/concept-application.service';
-import { APPLICATION_UNVERIFIED_MESSAGE, runOutputGuardrail } from '../rag/guardrails/output/output-guardrail.service';
+import { APPLICATION_UNVERIFIED_MESSAGE, runOutputGuardrail, VERIFICATION_UNAVAILABLE_MESSAGE } from '../rag/guardrails/output/output-guardrail.service';
+import { parseGroundednessResponse } from '../rag/guardrails/output/answer-groundedness-verifier.service';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -149,7 +150,7 @@ cases.push({
     const p = await promptFor(NOVA);
     const ruleCount = (SYSTEM_PROMPT.match(/^\d+\./gm) ?? []).length;
     const pass = p.startsWith(SYSTEM_PROMPT) && p.includes('Use ONLY the provided context. Do NOT use outside knowledge.')
-      && p.includes('I could not find this information in this lecture.') && ruleCount === 9;
+      && p.includes('I could not find this information in this lecture.') && ruleCount === 10;
     return { pass, detail: `startsWithSystemPrompt=${p.startsWith(SYSTEM_PROMPT)}, numberedRules=${ruleCount}` };
   },
 });
@@ -304,12 +305,12 @@ cases.push({
 });
 
 cases.push({
-  label: '15. Version/scope: ANSWER_PROMPT_VERSION is v4 (bumped with the SYSTEM_PROMPT change, S12, then again for the Findings 3/4 wording fix); the service never loads profiles or touches the database',
+  label: '15. Version/scope: ANSWER_PROMPT_VERSION is v5 for the stricter lecture scope; the service never loads profiles or touches the database',
   run: async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'answer-generation.service.ts'), 'utf8');
     const importLines = src.split('\n').filter(l => /^\s*import\b/.test(l)).join('\n');
     const loadsProfiles = /lecture-agent-profile\.service|config\/database|getAgentProfileByLectureId/.test(importLines + src.replace(/\/\/.*$/gm, ''));
-    const pass = ANSWER_PROMPT_VERSION === 'v4' && !loadsProfiles;
+    const pass = ANSWER_PROMPT_VERSION === 'v5' && !loadsProfiles;
     return { pass, detail: `ANSWER_PROMPT_VERSION=${ANSWER_PROMPT_VERSION}, loadsProfiles=${loadsProfiles}` };
   },
 });
@@ -318,7 +319,7 @@ cases.push({
   label: 'Lecture application keeps the resolved scenario through generation, revision and re-verification',
   run: async () => {
     const savedVerification = { ...env.ANSWER_VERIFICATION };
-    const question = 'Can you use the same method in a clinic?';
+    const question = 'Can you give me a different example of the same method in a clinic?';
     const application = { retrievalQuery: 'The observe and report method', scenario: 'a clinic' };
     const revised = '**Checking supplies in a clinic**\n\nImagine working at a clinic.\n\n1. Notice a missing supply.\n2. Report that it is missing.';
     const chunks = [chunk(1, 'The method consists of observing an issue and then reporting it.')];
@@ -396,6 +397,56 @@ cases.push({
         && !value.verified && value.finalAnswer === APPLICATION_UNVERIFIED_MESSAGE };
     } finally {
       Object.assign(env.ANSWER_VERIFICATION, { MAX_REVISIONS: maxRevisions });
+    }
+  },
+});
+
+cases.push({
+  label: 'A partial or misaligned mapping cannot show an invented scenario',
+  run: async () => {
+    const application = { retrievalQuery: 'Observe and report method', scenario: '', includeFramework: true };
+    const draft = {
+      frameworkTitle: 'Observe and report',
+      frameworkSteps: ['Observe the issue.', 'Report it.'],
+      exampleTitle: 'Unsupported example',
+      exampleIntro: 'Imagine a clinic.',
+      exampleSteps: ['Notice a missing item.'],
+      evidenceGap: '',
+      studyNote: 'A study note',
+    };
+    const mismatched = renderApplicationDraft(draft, application);
+    const incomplete = renderApplicationDraft({
+      ...draft, exampleSteps: [...draft.exampleSteps, 'Report it.'], evidenceGap: 'The last part is missing from the lecture evidence.',
+    }, application);
+    return {
+      pass: !mismatched.includes(draft.exampleTitle) && !incomplete.includes(draft.exampleIntro)
+        && !incomplete.includes(draft.studyNote) && incomplete.includes('The last part is missing'),
+    };
+  },
+});
+
+cases.push({
+  label: 'Student answers require verification even when the verifier flags are permissive',
+  run: async () => {
+    const flags = { ...env.ANSWER_VERIFICATION };
+    try {
+      Object.assign(env.ANSWER_VERIFICATION, { ENABLED: false, FAIL_OPEN_ON_VERIFIER_ERROR: true });
+      const { value, requests } = await withFakeProvider([new Error('Verifier offline'), new Error('Verifier offline')], () =>
+        runOutputGuardrail({
+          question: 'What should my goal be as a designer?', effectiveQuery: 'career advice',
+          uncoveredAspects: [], evidenceTexts: ['The lecture describes the general goal-setting method.'],
+          draftAnswer: 'Your goal should be to design a specific product.', requireGrounding: true,
+          notFoundMessage: 'Not found',
+        }));
+      const contradiction = parseGroundednessResponse(JSON.stringify({
+        decision: 'VERIFIED', unsupportedClaims: ['Invented advice'], missingAspects: [], reason: 'Unclear',
+      }));
+      return {
+        pass: requests.length === 2 && value.verificationUnavailable
+          && value.finalAnswer === VERIFICATION_UNAVAILABLE_MESSAGE && contradiction?.decision === 'REVISE',
+      };
+    } finally {
+      Object.assign(env.ANSWER_VERIFICATION, flags);
     }
   },
 });

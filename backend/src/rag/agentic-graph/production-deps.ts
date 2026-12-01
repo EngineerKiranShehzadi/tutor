@@ -12,6 +12,7 @@
 // generate/retrieve close over that request's context. This is how the
 // lecture persona and dataset-version pinning stay intact under the rewrite.
 import { env } from '../../config/env';
+import { AppError } from '../../middleware/errorHandler';
 import { logger } from '../../utils/logger';
 import { classifyRoute } from '../../services/chat/query-router.service';
 import { resolveRetrievalQuery } from '../../services/retrieval/query-rewriter.service';
@@ -22,6 +23,7 @@ import { generateAnswer } from '../../services/chat/answer-generation.service';
 import { generateGreetingResponse } from '../../services/chat/greeting-response.service';
 import type { TutoringMode } from '../../services/tutoring/tutoring-mode.service';
 import { verifyAnswerGroundedness } from '../guardrails/output/answer-groundedness-verifier.service';
+import { VERIFICATION_UNAVAILABLE_MESSAGE } from '../guardrails/output/output-guardrail.service';
 import { reviseAnswer } from '../guardrails/output/answer-revision.service';
 import { gradeRelevance } from './agents/relevance-grader.service';
 import { judgeUsefulness } from './agents/answer-usefulness.service';
@@ -152,9 +154,7 @@ export function buildProductionDeps(ctx: ProductionDepsContext): GraphDeps {
         draftAnswer: draft,
       });
       if (!outcome.ok) {
-        // Infra failure: fail-open so a verifier outage can't trap the answer
-        // in the revise loop. (The legacy guardrail decides this policy too.)
-        return { grounded: true, unsupportedClaims: [] };
+        throw new AppError(VERIFICATION_UNAVAILABLE_MESSAGE, 503);
       }
       return {
         grounded: outcome.result.decision === 'VERIFIED',

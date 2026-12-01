@@ -746,6 +746,10 @@ const run = async () => {
     await query(`INSERT INTO dataset_version_chunks (version_id, chunk_id, qa_id, chunk_index) VALUES ($1, $2, 'ad4-1', 0)`, [ver, ch]);
     await query('UPDATE lectures SET active_version_id = $2 WHERE id = $1', [lec, ver]);
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('AD4', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`ad4-${Date.now()}@example.test`])).rows[0].id;
+    const { rows: [session] } = await query<{ id: number }>(
+      'INSERT INTO chat_sessions (student_id, lecture_id, title) VALUES ($1, $2, $3) RETURNING id',
+      [stu, lec, 'Content gaps fixture'],
+    );
     await query(`INSERT INTO student_questions (student_id, lecture_id, question)
                  SELECT $1, $2, 'what is tokenization number ' || g FROM generate_series(1, 25000) g`, [stu, lec]);
     // Outside the 90-day window: never counted or analysed.
@@ -764,8 +768,8 @@ const run = async () => {
         [traceId, stu, lec, reason, ago]);
       await query(
         `INSERT INTO chat_history (student_id, lecture_id, question, answer, session_id, trace_id, created_at)
-         VALUES ($1, $2, $3, 'I could not find this information in this lecture.', 1, $4, NOW() - $5::interval)`,
-        [stu, lec, question, traceId, ago]);
+         VALUES ($1, $2, $3, 'I could not find this information in this lecture.', $6, $4, NOW() - $5::interval)`,
+        [stu, lec, question, traceId, ago, session.id]);
     };
     // The same real gap asked three times, with different punctuation and case.
     await logged(trace('ad4gapa', 1), 'ALL_CANDIDATES_BELOW_RERANK_FLOOR', 'How does BPE merge pairs?', '1 day');

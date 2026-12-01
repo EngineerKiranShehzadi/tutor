@@ -277,8 +277,14 @@ test('import still rejects absurdly large JSON', async () => {
 
 const live = require('../services/evaluation/rag-benchmark-live.service') as typeof import('../services/evaluation/rag-benchmark-live.service');
 const capture = require('../services/evaluation/rag-benchmark-capture.service') as typeof import('../services/evaluation/rag-benchmark-capture.service');
-const startLiveRun = (fingerprint: string, onProgress = (_completed: number, _total: number) => {}) =>
+const startLiveRun = (fingerprint?: string, onProgress = (_completed: number, _total: number) => {}) =>
   live.runGoldenBenchmark('admin-1', 2, 8, fingerprint, new AbortController().signal, onProgress);
+
+// Reproduce the fingerprint from the approved offline export.
+async function approvedFingerprint(versionId: number): Promise<string> {
+  const gold = await golden.exportApprovedGold(versionId);
+  return createHash('sha256').update(JSON.stringify(gold, null, 2)).digest('hex');
+}
 
 function datasetForLiveEvaluation() {
   for (let i = 0; i < 10; i++) {
@@ -292,12 +298,9 @@ function datasetForLiveEvaluation() {
 }
 
 test('empty versions cannot run and a version from another lecture is rejected', async () => {
-  assert.equal(await status(live.prepareGoldenBenchmark(2, 16)), 404);
-  const prepared = await live.prepareGoldenBenchmark(4, 16);
-  assert.equal(prepared.caseCount, 0);
-  assert.match(prepared.evaluationIssue ?? '', /Approve at least one/);
-  const result = live.runGoldenBenchmark('admin-1', 4, 16, prepared.fingerprint, new AbortController().signal, () => {});
-  assert.equal(await status(result), 400);
+  const signal = new AbortController().signal;
+  assert.equal(await status(live.runGoldenBenchmark('admin-1', 2, 16, undefined, signal, () => {})), 404);
+  await assert.rejects(live.runGoldenBenchmark('admin-1', 4, 16, undefined, signal, () => {}), /Approve at least one/);
 });
 
 test('a direct evaluation scores the selected approved cases without a gold file or unsupported cases', async () => {
@@ -361,12 +364,8 @@ test('live run scores the exported snapshot on its pinned version and saves meas
     };
   };
   try {
-    const prepared = await live.prepareGoldenBenchmark(2, 8);
-    assert.equal(prepared.evaluationIssue, null);
-    assert.equal(prepared.fingerprint, createHash('sha256').update(prepared.goldJson).digest('hex'));
-    assert.equal(JSON.parse(prepared.goldJson).cases.length, 11);
     const progress: number[] = [];
-    const run = await startLiveRun(prepared.fingerprint, (n, total) => {
+    const run = await startLiveRun(await approvedFingerprint(8), (n, total) => {
       assert.equal(total, 11);
       progress.push(n);
     });
@@ -384,12 +383,12 @@ test('live run scores the exported snapshot on its pinned version and saves meas
 });
 
 test('editing an approved case invalidates its earlier gold.json fingerprint', async () => {
-  const prepared = await live.prepareGoldenBenchmark(2, 8);
+  const fingerprint = await approvedFingerprint(8);
   const before = calls.length;
   const approved = cases.get(1)!;
   cases.set(1, { ...approved, question: 'What is the role of prompt engineering?' });
   try {
-    await assert.rejects(startLiveRun(prepared.fingerprint), /Generate a fresh gold.json/);
+    await assert.rejects(startLiveRun(fingerprint), /The approved cases have changed/);
     assert.equal(calls.slice(before).some(c => c.sql.includes('INSERT INTO rag_benchmark_runs')), false);
   } finally {
     cases.set(1, approved);
@@ -397,7 +396,6 @@ test('editing an approved case invalidates its earlier gold.json fingerprint', a
 });
 
 test('a retrieval failure never saves partial scores', async () => {
-  const prepared = await live.prepareGoldenBenchmark(2, 8);
   const original = capture.captureRagCase;
   capture.captureRagCase = async c => ({
     id: c.id, lectureId: c.lectureId, datasetVersionId: c.datasetVersionId,
@@ -407,7 +405,7 @@ test('a retrieval failure never saves partial scores', async () => {
   });
   const before = calls.length;
   try {
-    assert.equal(await status(startLiveRun(prepared.fingerprint)), 503);
+    assert.equal(await status(startLiveRun()), 503);
     assert.equal(calls.slice(before).some(c => c.sql.includes('INSERT INTO rag_benchmark_runs')), false);
   } finally {
     capture.captureRagCase = original;

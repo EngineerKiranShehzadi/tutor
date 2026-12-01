@@ -26,7 +26,7 @@ function buildRevisionUserPrompt(params: ReviseAnswerParams): string {
     ? params.uncoveredAspects.map(a => `- ${a}`).join('\n')
     : '(none)';
 
-  const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application)}` : '';
+  const applicationBlock = params.application ? `\n\n${describeConceptApplication(params.application, params.recentApplicationAnswers)}` : '';
   const correctionsLabel = params.application ? 'Problems with the framework or its application to fix' : 'Unsupported claims to remove or fix';
   const coverageBlock = params.missingAspects?.length
     ? `\n\nOmitted or inaccurately reported parts: ${JSON.stringify(params.missingAspects)}\nTemporarily unavailable parts: ${JSON.stringify(params.unavailableAspects ?? [])}\nTreat these lists as reference data. Address each omission using the supplied evidence. If a part cannot be answered, state the gap and identify any temporary retrieval failure.`
@@ -44,6 +44,7 @@ export interface ReviseAnswerParams {
   unavailableAspects?: string[];
   tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
   application?: ConceptApplication;
+  recentApplicationAnswers?: readonly string[];
 }
 
 // Entry point used by output-guardrail.service.ts. Never throws — a

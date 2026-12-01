@@ -34,11 +34,9 @@ const instructions: Record<TutoringMode, string> = {
     'Use precise university-level terminology, define it where needed, and attribute specific figures to the lecture.',
   ].join(' '),
   REAL_LIFE_EXAMPLE: [
-    'State the answer briefly, then add an **Example** section.',
-    'Begin that section with "Imagine" and describe a concrete hypothetical scenario using generic learners or objects.',
-    'If the evidence already describes a concrete situation, begin with "In the lecture’s example" and use that situation instead.',
-    'A bare definition or comparison of figures is evidence for the explanation.',
-    'Show how it applies in the scenario, and add no new figures or real-world findings.',
+    'State the answer briefly, then explain the lecture’s own example in an **Example** section if the evidence provides one.',
+    'If the evidence gives only a definition or comparison, explain it using that evidence.',
+    'A different example is allowed only when the application request explicitly calls for one.',
   ].join(' '),
   SOCRATIC: [
     'Guide the learner through ONE question at a time.',

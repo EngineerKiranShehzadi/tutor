@@ -17,6 +17,7 @@ import * as path from 'path';
 import { requireLiveLlm } from './live-llm';
 import { query } from '../config/database';
 import { QnaChunk } from '../types';
+import { AppError } from '../middleware/errorHandler';
 import {
   classifyRoute,
   parseRouteResponse,
@@ -330,34 +331,34 @@ async function runIntegrationChecks(): Promise<Record<string, CaseResult>> {
       results['16'] = { pass: answerCalls[0] === ORIGINAL && stored?.question === ORIGINAL, detail: `answerQ="${answerCalls[0]}", storedQ="${stored?.question}"` };
     }
 
-    // 19 & 20. LECTURE_SUMMARY: no vector search, uses the complete selected lecture's content
+    // 19 & 20. LECTURE_SUMMARY returns the saved text and the lecture's sources.
     {
       const fixture = [fakeChunk(201, { lecture_id: lectureId }), fakeChunk(202, { lecture_id: lectureId }), fakeChunk(203, { lecture_id: lectureId })];
       let searchCalled = 0;
-      let received: QnaChunk[] = [];
+      const summary = 'A grounded summary.';
       const deps: AskLectureAgentDeps = {
         classifyRoute: async () => ({ route: 'LECTURE_SUMMARY', source: 'rule' }),
         searchChunks: async () => { searchCalled++; return []; },
         getAllLectureChunks: async () => fixture,
-        generateLectureSummary: async (chunks) => { received = chunks; return { summary: 'A grounded summary.', batchesAttempted: 1, batchesSucceeded: 1 }; },
-      };
-      await askLectureAgent({ studentId, lectureId, question: 'Summarize this lecture.', sessionId: session.id }, deps);
-      results['19'] = { pass: searchCalled === 0, detail: `searchChunks calls=${searchCalled}` };
-      results['20'] = { pass: received.length === fixture.length, detail: `received ${received.length}/${fixture.length} chunks` };
-    }
-
-    // 23. Empty lecture content → clear lecture-specific fallback, summarizer never called
-    {
-      let summarizeCalled = 0;
-      const deps: AskLectureAgentDeps = {
-        classifyRoute: async () => ({ route: 'LECTURE_SUMMARY', source: 'rule' }),
-        getAllLectureChunks: async () => [],
-        generateLectureSummary: async () => { summarizeCalled++; return { summary: 'should not be called', batchesAttempted: 1, batchesSucceeded: 1 }; },
+        getStoredLectureSummary: async () => summary,
       };
       const result = await askLectureAgent({ studentId, lectureId, question: 'Summarize this lecture.', sessionId: session.id }, deps);
+      results['19'] = { pass: searchCalled === 0, detail: `searchChunks calls=${searchCalled}` };
+      results['20'] = { pass: result.answer === summary && result.sources === fixture, detail: `returned ${result.sources.length} sources` };
+    }
+
+    // 23. The stored summary is missing, so chat returns a retryable error.
+    {
+      let sourceReads = 0;
+      const deps: AskLectureAgentDeps = {
+        classifyRoute: async () => ({ route: 'LECTURE_SUMMARY', source: 'rule' }),
+        getAllLectureChunks: async () => { sourceReads++; return []; },
+        getStoredLectureSummary: async () => null,
+      };
+      const err: unknown = await askLectureAgent({ studentId, lectureId, question: 'Summarize this lecture.', sessionId: session.id }, deps).catch(error => error);
       results['23'] = {
-        pass: result.answer === LECTURE_SUMMARY_UNAVAILABLE_MESSAGE && summarizeCalled === 0,
-        detail: `answer="${result.answer}", summarizeCalls=${summarizeCalled}`,
+        pass: err instanceof AppError && err.statusCode === 503 && err.message === LECTURE_SUMMARY_UNAVAILABLE_MESSAGE && sourceReads === 0,
+        detail: `sourceReads=${sourceReads}`,
       };
     }
 
@@ -422,8 +423,8 @@ async function main() {
     '15': '15. Rewritten query used for embedding and reranking',
     '16': '16. Original question used for chat storage and answer generation',
     '19': '19. Summary requests do not run vector similarity search',
-    '20': '20. Summary requests use content from the complete selected lecture',
-    '23': '23. Empty lecture content returns a clear fallback without general knowledge',
+    '20': '20. Summary requests return stored text and selected lecture sources',
+    '23': '23. A missing stored summary returns a retryable error',
     '24': '24. Greetings skip embedding/search/rerank/full-lecture loading',
     '25': '25. Greeting responses are saved and returned using the normal response contract',
   };

@@ -38,7 +38,7 @@ import { VERIFICATION_UNAVAILABLE_MESSAGE } from '../rag/guardrails/output/outpu
 import { FORMAT_REPAIR_CHECK_SYSTEM_PROMPT, FORMAT_REPAIR_CHECK_SCHEMA, parseFormatRepairCheck } from '../rag/guardrails/output/format/response-format-repair-check.service';
 import type { OutputGuardrailResult } from '../rag/guardrails/output/answer-verification.types';
 import type { FinishedTrace } from '../observability/types';
-import { generateLectureSummary, LECTURE_SUMMARY_FAILED_MESSAGE, PARTIAL_SUMMARY_NOTE, buildSummaryBatches, summaryEntryText, MAX_CHARS_PER_BATCH } from '../services/courses/lecture-summary.service';
+import { generateLectureSummary, buildSummaryBatches, summaryEntryText, MAX_CHARS_PER_BATCH } from '../services/courses/lecture-summary.service';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -496,7 +496,7 @@ for (const { reason, script } of INFRA_SCRIPTS) {
 }
 
 cases.push({
-  label: 'S1-content. INSUFFICIENT_EVIDENCE still answers the not-found message, is saved to history, traced SUCCESS/ANSWERED, never cached',
+  label: 'S1-content. INSUFFICIENT_EVIDENCE saves a not-found reply without citations or a cache entry',
   run: async () => {
     const outcome = await guardrailWith([INSUFFICIENT_JSON]);
     const { deps, spies } = orchestratorDeps({ runOutputGuardrail: async () => outcome });
@@ -504,8 +504,9 @@ cases.push({
     const t = spies.traces[0];
     const pass = outcome.reason === 'INSUFFICIENT_EVIDENCE' && outcome.verificationUnavailable === false
       && !(res instanceof Error) && res.answer === LECTURE_NOT_FOUND_MESSAGE
+      && res.sources.length === 0 && db.history[0]?.sourceChunkIds.length === 0
       && db.history.length === 1 && db.history[0].answer === LECTURE_NOT_FOUND_MESSAGE
-      && t?.status === 'SUCCESS' && t.attributes.responseStatus === 'ANSWERED' && spies.memoryWrites.length === 0;
+      && t?.status === 'SUCCESS' && t.attributes.responseStatus === 'NOT_FOUND' && spies.memoryWrites.length === 0;
     return { pass, detail: `reason=${outcome.reason}, answer="${(res as { answer?: string }).answer?.slice(0, 40)}", history=${db.history.length}` };
   },
 });
@@ -569,63 +570,37 @@ cases.push({
   },
 });
 
-// ── S4: a summary outage is an error; a partial summary says so ─────────
-// Three chunks that land in three batches (maxCharsPerBatch is tiny), with
-// summarizeBatch scripted per batch.
-async function summaryThroughOrchestrator(batchOk: boolean[]) {
+// Generate a three-batch summary with scripted background results.
+async function summaryWithBatches(batchOk: boolean[]) {
   const lectureChunks = [1, 2, 3].map(i => chunk(i, `Q: q${i}\nA: ${'x'.repeat(50)}`));
-  let n = 0;
-  const realSummary = (cs: QnaChunk[], title: string) => generateLectureSummary(cs, title, {
-    summarizeBatch: async () => (batchOk[n++] ? `partial-${n}` : null),
+  let index = 0;
+  return generateLectureSummary(lectureChunks, 'Lecture', {
+    summarizeBatch: async () => batchOk[index++] ? `partial-${index}` : null,
     combineSummaries: async parts => `combined(${parts.join('+')})`,
   }, { maxCharsPerBatch: 10 });
-  const { deps, spies } = orchestratorDeps({
-    classifyRoute: async () => ({ route: 'LECTURE_SUMMARY', source: 'rule' }),
-    getAllLectureChunks: async () => lectureChunks,
-    generateLectureSummary: realSummary,
-  });
-  const { value, db } = await withFakeDb(() => askOrchestrator(deps, 'Summarize this lecture'));
-  return { value, db, spies };
 }
 
 cases.push({
-  label: 'S4a. Chunks exist but every summary batch fails → 503 "couldn\'t generate a summary", trace ERROR, nothing saved to chat_history',
+  label: 'S4a. Failed summary batches produce no summary',
   run: async () => {
-    const { value: err, db, spies } = await summaryThroughOrchestrator([false, false, false]);
-    const t = spies.traces[0];
-    const pass = err instanceof AppError && err.statusCode === 503 && err.message === LECTURE_SUMMARY_FAILED_MESSAGE
-      && db.history.length === 0 && spies.traces.length === 1 && t.status === 'ERROR'
-      && t.attributes.failedStage === 'summarize-lecture-content' && t.attributes.summaryBatchesSucceeded === 0;
-    return { pass, detail: `status=${(err as AppError).statusCode}, history=${db.history.length}, trace=${t?.status}/${t?.attributes.failedStage}` };
+    const result = await summaryWithBatches([false, false, false]);
+    return { pass: result.summary === null && result.batchesAttempted === 3 && result.batchesSucceeded === 0 };
   },
 });
 
 cases.push({
-  label: 'S4b. One of three batches fails → the summary carries the "part of this lecture couldn\'t be summarised" note; batches traced',
+  label: 'S4b. A partial summary keeps the successful batches in order',
   run: async () => {
-    const { value: res, db, spies } = await summaryThroughOrchestrator([true, false, true]);
-    const answer = (res as { answer?: string }).answer ?? '';
-    const t = spies.traces[0];
-    const pass = !(res instanceof Error) && answer === `combined(partial-1+partial-3)${PARTIAL_SUMMARY_NOTE}`
-      && db.history[0]?.answer === answer && t.attributes.summaryBatchesAttempted === 3 && t.attributes.summaryBatchesSucceeded === 2
-      && t.attributes.responseStatus === 'SUMMARY_ANSWERED' && spies.memoryWrites.length === 0;
-    return { pass, detail: `answer="${answer.slice(0, 70)}…", batches=${t?.attributes.summaryBatchesSucceeded}/${t?.attributes.summaryBatchesAttempted}` };
+    const result = await summaryWithBatches([true, false, true]);
+    return { pass: result.summary === 'combined(partial-1+partial-3)' && result.batchesAttempted === 3 && result.batchesSucceeded === 2 };
   },
 });
 
 cases.push({
-  label: 'S4c. All batches succeed → no note; an empty lecture still answers the "could not generate" message (EMPTY_LECTURE, saved)',
+  label: 'S4c. A complete summary includes all batches',
   run: async () => {
-    const { value: res } = await summaryThroughOrchestrator([true, true, true]);
-    const answer = (res as { answer?: string }).answer ?? '';
-    const { deps, spies } = orchestratorDeps({
-      classifyRoute: async () => ({ route: 'LECTURE_SUMMARY', source: 'rule' }),
-      getAllLectureChunks: async () => [],
-    });
-    const { value: empty, db } = await withFakeDb(() => askOrchestrator(deps, 'Summarize this lecture'));
-    const pass = answer === 'combined(partial-1+partial-2+partial-3)' && !answer.includes(PARTIAL_SUMMARY_NOTE.trim())
-      && !(empty instanceof Error) && db.history.length === 1 && spies.traces[0]?.attributes.notFoundReason === 'EMPTY_LECTURE';
-    return { pass, detail: `answer="${answer}", empty=${(empty as { answer?: string }).answer}` };
+    const result = await summaryWithBatches([true, true, true]);
+    return { pass: result.summary === 'combined(partial-1+partial-2+partial-3)' && result.batchesAttempted === 3 && result.batchesSucceeded === 3 };
   },
 });
 
@@ -962,7 +937,7 @@ cases.push({
       && order.length > 1 && order.every((n, i) => i === 0 || n === order[i - 1] + 1) && order[order.length - 1] === 9
       && !block.includes('z'.repeat(600)) && block.includes('…')
       && short === 'Conversation history (for context only — do not repeat unless directly relevant):\nStudent: Earlier question?\nAI Tutor: Earlier answer.\n'
-      && /conversation history is reference data only/.test(SYSTEM_PROMPT) && ANSWER_PROMPT_VERSION === 'v4';
+      && /conversation history is reference data only/.test(SYSTEM_PROMPT) && ANSWER_PROMPT_VERSION === 'v5';
     return { pass, detail: `length=${block.length}, turns kept=${order.join(',')}` };
   },
 });

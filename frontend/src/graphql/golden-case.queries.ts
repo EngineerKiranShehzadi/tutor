@@ -20,13 +20,6 @@ export const GET_GOLDEN_CASES = gql`
  }
  ${GOLDEN_CASE_SUMMARY}
 `;
-export const GENERATE_GOLDEN_DRAFTS = gql`
- mutation GenerateGoldenDraftCases($lectureId:Int!,$datasetVersionId:Int!){
-  generateGoldenDraftCases(lectureId:$lectureId,datasetVersionId:$datasetVersionId){
-   datasetVersionId lectureId candidateChunks created skipped
-  }
- }
-`;
 export const REVIEW_GOLDEN_CASE = gql`
  mutation ReviewGoldenCase($id:Int!,$status:String!,$question:String,$category:String,$answerable:Boolean,$expectedChunkIds:[Int!]){
   reviewGoldenCase(id:$id,status:$status,question:$question,category:$category,answerable:$answerable,expectedChunkIds:$expectedChunkIds){
@@ -40,16 +33,4 @@ export const CREATE_GOLDEN_CASE = gql`
    id caseKey reviewStatus
   }
  }
-`;
-export const GET_GOLDEN_GOLD_JSON = gql`
- query GoldenGoldJson($datasetVersionId:Int!){ goldenGoldJson(datasetVersionId:$datasetVersionId) }
-`;
-export const PREPARE_GOLDEN_BENCHMARK = gql`
-  query PrepareGoldenBenchmark($lectureId: Int!, $datasetVersionId: Int!) {
-    prepareGoldenBenchmark(lectureId: $lectureId, datasetVersionId: $datasetVersionId) {
-      goldJson
-      caseCount
-      evaluationIssue
-    }
-  }
 `;

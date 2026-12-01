@@ -63,16 +63,9 @@ async function readSnapshot(lectureId: number, datasetVersionId: number) {
   if (gold.cases.some(c => c.lectureId !== lectureId)) {
     throw new AppError('Approved cases contain a lecture outside the selected dataset scope', 409);
   }
-  const goldJson = JSON.stringify(gold, null, 2);
-  const fingerprint = createHash('sha256').update(goldJson).digest('hex');
+  const fingerprint = createHash('sha256').update(JSON.stringify(gold, null, 2)).digest('hex');
   const caseCount = gold.cases.length;
-  return { scope, gold, goldJson, fingerprint, caseCount, evaluationIssue: evaluationIssue(caseCount, scope.status) };
-}
-
-// Load the prepare golden benchmark result.
-export async function prepareGoldenBenchmark(lectureId: number, datasetVersionId: number) {
-  const { goldJson, fingerprint, caseCount, evaluationIssue } = await readSnapshot(lectureId, datasetVersionId);
-  return { goldJson, fingerprint, caseCount, evaluationIssue };
+  return { scope, gold, fingerprint, caseCount, evaluationIssue: evaluationIssue(caseCount, scope.status) };
 }
 
 // Run the golden benchmark.
@@ -90,7 +83,7 @@ export async function runGoldenBenchmark(
   signal.throwIfAborted();
   const snapshot = await readSnapshot(lectureId, datasetVersionId);
   if (fingerprint !== undefined && snapshot.fingerprint !== fingerprint) {
-    throw new AppError('The approved cases have changed. Generate a fresh gold.json in Golden Cases.', 409);
+    throw new AppError('The approved cases have changed. Start the evaluation again.', 409);
   }
   if (snapshot.evaluationIssue) throw new AppError(snapshot.evaluationIssue, 400);
   signal.throwIfAborted();

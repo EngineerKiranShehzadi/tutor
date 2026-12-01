@@ -16,6 +16,7 @@ Available first-release modes: SIMPLE, ACADEMIC, REAL_LIFE_EXAMPLE, EXAM_PREP. S
 - Client sends a bounded enum value through SSE and GraphQL fallback; any other value is rejected with 400.
 - Backend mode policy is trusted/static; no free-text prompt accepted.
 - The selected mode shapes drafts and revisions in both answer pipelines. Legacy answer memory uses `+mode:<MODE>:<VERSION>` on the existing answer-prompt version, which includes the lecture-agent fingerprint.
+- Example mode explains examples found in the lecture. A student can explicitly ask for a different example that follows the lecture's method.
 - If no mode is requested, old prompting/cache behavior is preserved.
 - Selector sits above the lecture chat composer and uses existing CSS theme variables.
 - Selected mode is client-side within the active lecture/session. Switching sessions or lectures resets it to Academic. The current first release does not persist mode across a hard reload.

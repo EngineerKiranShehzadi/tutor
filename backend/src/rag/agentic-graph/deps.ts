@@ -107,8 +107,7 @@ export interface GraphConfig {
   // Max retrieve→rewrite→retrieve cycles before the graph gives up and
   // returns the honest "not found in this lecture" answer.
   maxRetrieveAttempts: number;
-  // Max generate→verify→revise cycles before the graph returns the best draft
-  // it has (with a trace note) rather than looping further.
+  // Max generate→verify→revise cycles before declining an unverified answer.
   maxReviseAttempts: number;
   // The answer returned when retrieval is exhausted without relevant context.
   // Kept configurable so the wording can match the tutor's voice.

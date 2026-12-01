@@ -47,7 +47,7 @@ const TS_NODE_BIN = path.join(BACKEND_ROOT, 'node_modules', '.bin', 'ts-node');
 
 interface Suite { name: string; script: string }
 
-// Same suites, same order, as the shell chain this replaces.
+// Run the suites in order because some share database fixtures.
 const SUITES: Suite[] = [
   { name: 'observability-sanitize', script: 'src/scripts/test-observability-sanitize.ts' },
   { name: 'observability-hierarchy', script: 'src/scripts/test-observability-hierarchy.ts' },
@@ -73,6 +73,10 @@ const SUITES: Suite[] = [
   { name: 'record-trace', script: 'src/scripts/test-record-trace.ts' },
   { name: 'auth-hardening', script: 'src/scripts/test-auth-hardening.ts' },
   { name: 'rag-defects', script: 'src/scripts/test-rag-defects.ts' },
+  { name: 'agent-prompt-integration', script: 'src/scripts/test-agent-prompt-integration.ts' },
+  { name: 'chat-agent-integration', script: 'src/scripts/test-chat-agent-integration.ts' },
+  { name: 'agentic-graph', script: 'src/scripts/test-agentic-graph.ts' },
+  { name: 'tutoring-modes', script: 'src/scripts/test-tutoring-modes.ts' },
   { name: 'admin-hardening', script: 'src/scripts/test-admin-hardening.ts' },
   { name: 'document-ingestion', script: 'src/scripts/test-document-ingestion.ts' },
   { name: 'context-family', script: 'src/scripts/test-context-family.ts' },
