@@ -32,7 +32,7 @@ import {
 } from '../guardrails/output/output-guardrail.service';
 import type { OutputGuardrailParams } from '../guardrails/output/output-guardrail.service';
 import type { OutputGuardrailResult } from '../guardrails/output/answer-verification.types';
-import type { ConversationTurn, AnswerStreamHandlers } from '../../services/chat/answer-generation.service';
+import type { ConversationTurn } from '../../services/chat/answer-generation.service';
 import type { DedupeResult } from '../../services/retrieval/rerank.service';
 import type { RetrievalQueryResult } from '../../services/retrieval/query-rewriter.service';
 import { classifyRoute as classifyLectureQueryRoute, isLectureSummaryRequest, type RouteClassification } from '../../services/chat/query-router.service';
@@ -40,7 +40,6 @@ import type { MemoryLookupResult, WriteMemoryParams, LookupParams as MemoryLooku
 import type { AgentProfileLookup } from '../../services/courses/lecture-agent-profile.service';
 
 import { detectAndSanitizePii } from '../guardrails/input/guards/pii-detection.guard';
-import { createPiiSafeStream } from '../guardrails/output/pii/streaming-pii-redactor';
 import { getSocraticState, saveVerifiedSocraticTurn } from '../../services/tutoring/socratic-state.service';
 import { getRecentSessionHistoryForPrompt, saveChatEntry, touchSession } from '../../services/chat/chat-turn.service';
 import { generateEmbedding as embedQuestion } from '../../services/retrieval/embedding.service';
@@ -128,18 +127,19 @@ export const askLectureAgent = async (
     question:  string;
     sessionId: number;
     tutoringMode?: unknown;
-    // Optional live streaming of the grounded-answer draft (SSE endpoint).
-    // Only the main generation step streams; greetings, summaries, memory
-    // hits and guardrail fallbacks return their text via the final result.
-    // The returned answer stays authoritative — the output guardrail may
-    // revise or replace the streamed draft, so consumers must reconcile.
-    stream?: AnswerStreamHandlers;
+    onStage?: (stage: 'processing' | 'searching' | 'verifying') => void;
   },
   deps: AskLectureAgentDeps = {}
 ): Promise<{ answer: string; sources: QnaChunk[] }> => {
   const { studentId, lectureId, sessionId } = params;
   // Only server-approved enum values may affect the teaching prompt.
   let tutoringMode = effectiveTutoringMode(params.tutoringMode);
+  const emitted = new Set<string>();
+  const progress = (stage: 'processing' | 'searching' | 'verifying') => {
+    if (emitted.has(stage)) return;
+    emitted.add(stage);
+    params.onStage?.(stage);
+  };
   const trace = new RequestTrace('ask-lecture-agent');
   const onTraceComplete = deps.onTraceComplete ?? recordTrace;
   trace.setAttributes({
@@ -354,6 +354,7 @@ export const askLectureAgent = async (
   const queryAnalysis: RagNodes['queryAnalysis'] = async ({
     maskedQuestion: question, agentProfile, lectureTitle, clarificationRound, socraticTurn: preparedSocraticTurn,
   }) => {
+    progress('processing');
     // 2. Persist question for admin analytics before AI call
     currentStage = 'record-student-question';
     await query(
@@ -567,6 +568,7 @@ export const askLectureAgent = async (
   };
 
   const retrieve: RagNodes['retrieve'] = async state => {
+    progress('searching');
     const retrievalQuery = state.retryQuery || state.standaloneQuery;
     const attempt = (state.retrievalAttempt ?? 0) + 1;
     const expansions = state.retryExpansions ?? [];
@@ -669,6 +671,7 @@ export const askLectureAgent = async (
   };
 
   const retrievePart: RagNodes['retrievePart'] = async ({ partIndex, standaloneQuery, pinnedDatasetVersionId }) => {
+    progress('searching');
     const result = await retrieveForSubquery(partIndex, standaloneQuery, lectureId, {
       generateEmbedding, searchChunks: pinnedSearch(pinnedDatasetVersionId), rerankChunks: rerankChunksFn,
     });
@@ -792,9 +795,6 @@ export const askLectureAgent = async (
     const requestedAspects = subQueries.length && !application && !socraticTurn ? subQueries : undefined;
     const answerMode = application && tutoringMode === 'SOCRATIC' ? null : tutoringMode;
     currentStage = 'generate-grounded-answer';
-    const stream = application ? undefined : params.stream;
-    const safeStream = stream && env.OUTPUT_PII_GUARD.ENABLED
-      ? createPiiSafeStream(stream, contextChunks.map(chunk => chunk.chunk_text)) : undefined;
     const draftAnswer = await trace.span(
       'generate-grounded-answer',
       // uncoveredAspects is only ever non-empty for a decomposed query with
@@ -802,9 +802,8 @@ export const askLectureAgent = async (
       // answer-generation.service.ts for how it's used (a note, never merged into
       // the grounded context itself).
       async () => {
-        const draft = await generateAnswer(question, contextChunks, lectureTitle, historyTurns, uncoveredAspects, 1, safeStream ?? stream, agentProfile, unavailableAspects, answerMode, socraticTurn, application, requestedAspects,
+        const draft = await generateAnswer(question, contextChunks, lectureTitle, historyTurns, uncoveredAspects, 1, undefined, agentProfile, unavailableAspects, answerMode, socraticTurn, application, requestedAspects,
           category === 'fact' || category === 'explanation' ? category : undefined);
-        safeStream?.flush();
         return draft;
       },
       a => ({
@@ -822,6 +821,8 @@ export const askLectureAgent = async (
   };
 
   const outputGuardrail: RagNodes['outputGuardrail'] = async state => {
+    progress('processing');
+    progress('verifying');
     const { maskedQuestion: question, standaloneQuery: retrievalQuery, responseStatus,
       candidateCount: finalCandidateCount, history: historyTurns, memoryResult: memoryResultAttr,
       subQueries, application, socraticTurn } = state;
@@ -1040,6 +1041,7 @@ export const askLectureAgent = async (
         const state = await graph.getState(config);
         const paused = state.tasks.some(task => task.interrupts?.length);
         if (paused) {
+          progress('verifying');
           const verified = await finalizeFixedReply(result.clarifyingQuestion);
           const answer = verified.finalAnswer;
           await persist({ ...result, answer, sources: [], responseStatus: 'CLARIFICATION', verification: verified });

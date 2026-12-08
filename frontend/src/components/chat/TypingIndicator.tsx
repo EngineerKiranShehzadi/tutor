@@ -1,8 +1,12 @@
 import Image from 'next/image';
+import type { AskStage } from '@/lib/chat-stream';
+
+const labels = { processing: 'Processing question', searching: 'Searching lecture material', verifying: 'Verifying answer' };
 
 // Render the typing indicator.
-export const TypingIndicator = () => (
-  <div className="flex gap-2 items-end">
+export const TypingIndicator = ({ stage = 'processing' }: { stage?: AskStage }) => (
+  <div className="flex gap-2 items-end" role="status">
+    <span className="sr-only">{labels[stage]}</span>
     <div className="w-[26px] h-[26px] rounded-lg overflow-hidden shrink-0">
       <Image src="/agent-avatar.png" alt="AI Tutor" width={26} height={26} className="object-cover" />
     </div>

@@ -391,7 +391,7 @@ export default function LecturePage({ params }: Props) {
                   ))
                 )}
 
-                {chat.isTyping && <TypingIndicator />}
+                {chat.isTyping && <TypingIndicator stage={chat.progressStage} />}
                 <div ref={bottomRef} />
               </div>
 

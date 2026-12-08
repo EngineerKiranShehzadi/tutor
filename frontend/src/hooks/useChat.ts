@@ -3,7 +3,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, createElement, Fragm
 import { useMutation, useLazyQuery } from '@apollo/client';
 import { ChatMessage, ChunkSource } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
-import { streamAsk, StreamUnavailableError } from '@/lib/chat-stream';
+import { streamAsk, StreamUnavailableError, type AskStage } from '@/lib/chat-stream';
 import { serverMessage, FALLBACK_REPLY } from '@/lib/chat-errors';
 import { ChatSessionGuard } from '@/lib/chat-session-guard';
 import type { TutoringMode } from '@/lib/tutoring-mode';
@@ -71,6 +71,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   const [currentSessionId,  setCurrentSessionId]  = useState<number | null>(null);
   const [sessionMessages,   setSessionMessages]   = useState<ChatMessage[]>([]);
   const [localMessages,     setLocalMessages]     = useState<ChatMessage[]>([]);
+  const [progressStage, setProgressStage] = useState<AskStage>('processing');
   const [isTyping,          setTyping]            = useState(false);
   const [isLoadingSession,  setIsLoadingSession]  = useState(true);
   // true from the moment a question is sent until its final answer (or failure) is known
@@ -287,10 +288,6 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   }, []);
 
   // ── Send a message in the current session ─────────────────
-  // Primary path: live SSE stream — the draft answer appears as the model
-  // writes it, then the server's final (guardrail-checked) answer replaces
-  // it. If the stream endpoint is unreachable before any response, falls
-  // back to the regular GraphQL mutation (with the typewriter animation).
   const sendMessage = useCallback(
     async (content: string) => {
       // Only a session activated for THIS lecture is ever returned (null while
@@ -321,62 +318,21 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
       setLocalMessages(prev => [...prev, userMsg]);
       setTyping(true);
       setAnswerPending(true);
-      console.log(`[CHAT] 📤 Session #${sessionId}: "${content.slice(0, 60)}..."`);
-
-      let liveMsgId: string | null = null;
-      let liveText = '';
-      // Update the live.
-      const updateLive = (patch: Partial<ChatMessage>) => {
-        if (!liveMsgId) return;
-        const id = liveMsgId;
-        setLocalMessages(prev => prev.map(m => m.id === id ? { ...m, ...patch } : m));
-      };
+      setProgressStage('processing');
 
       try {
         const result = await streamAsk(
           { lectureId, sessionId, question: content, tutoringMode: requestedMode },
-          {
-            // Handle the next piece of the streamed response.
-            onDelta: text => {
-              liveText += text;
-              if (!liveMsgId) {
-                const id = uuidv4();
-                liveMsgId = id;
-                setTyping(false);
-                setLocalMessages(prev => [...prev, {
-                  id, role: 'ai', type: 'text', content: liveText,
-                  timestamp: new Date(), isStreaming: true,
-                }]);
-              } else {
-                updateLive({ content: liveText });
-              }
-            },
-            // Clear the state for a new run.
-            onReset: () => { liveText = ''; updateLive({ content: '' }); },
-          },
-          controller.signal
+          { onStage: stage => {
+            if (sessionGuardRef.current.isCurrent(requestToken) && !controller.signal.aborted) setProgressStage(stage);
+          } },
+          controller.signal,
         );
         if (controller.signal.aborted) return;
         if (!sessionGuardRef.current.isCurrent(requestToken)) return;
 
-        const sources = result.sources;
-        // Final, guardrail-checked answer: offer it to the avatar (if any).
         const speakHandled = optionsRef.current?.onFinalAnswer?.(result.answer, { spokenQuestion }) === true;
-        if (liveMsgId) {
-          // Server's final answer is authoritative — it may differ from the
-          // streamed draft if the output guardrail revised or replaced it.
-          updateLive({
-            content: result.answer,
-            sources,
-            isStreaming: false,
-          });
-          if (spokenQuestion && !speakHandled) voiceSpeakRef.current(result.answer);
-          setSessionsRefreshKey(k => k + 1);
-          console.log(`[CHAT] ✅ Live stream complete (${result.answer.length} chars)`);
-        } else {
-          // Nothing streamed (greeting, summary, cached answer, not-found…)
-          animateAnswer(result.answer, sources, speakHandled, spokenQuestion);
-        }
+        animateAnswer(result.answer, result.sources, speakHandled, spokenQuestion);
         return;
       } catch (err) {
         if (controller.signal.aborted || (err as Error).name === 'AbortError') return;
@@ -386,7 +342,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
         // Stream never started → the server did not answer, so the GraphQL
         // path is a safe fallback (it also handles access-token refresh).
-        if (err instanceof StreamUnavailableError && !liveMsgId) {
+        if (err instanceof StreamUnavailableError) {
           console.warn('[CHAT] ⚠️ Stream unavailable, falling back to GraphQL:', (err as Error).message);
           try {
             const { data } = await askLectureAgent({
@@ -411,13 +367,9 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
         }
 
         optionsRef.current?.onAnswerError?.();
-        if (liveMsgId) {
-          updateLive({ content: errorReply, isStreaming: false });
-        } else {
-          setLocalMessages(prev => [...prev, {
-            id: uuidv4(), role: 'ai', type: 'text', content: errorReply, timestamp: new Date(),
-          }]);
-        }
+        setLocalMessages(prev => [...prev, {
+          id: uuidv4(), role: 'ai', type: 'text', content: errorReply, timestamp: new Date(),
+        }]);
         setTyping(false);
       } finally {
         // Only the request that belongs to the current lecture selection may clear the flag.
@@ -467,7 +419,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     tutoringMode,
     setTutoringMode: chooseTutoringMode,
     messages,
-    isTyping,
+    isTyping, progressStage,
     isLoadingSession,
     isAnswerPending,
     currentSessionId,

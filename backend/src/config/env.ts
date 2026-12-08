@@ -531,6 +531,7 @@ export const env = {
   },
 
   CHAT: {
+    SSE_HEARTBEAT_MS: positiveInt('CHAT_SSE_HEARTBEAT_MS', 15000),
     TURN_LEASE_MS: positiveInt('CHAT_TURN_LEASE_MS', 300000),
     CLARIFICATION_EXPIRY_HOURS: positiveInt('CHAT_CLARIFICATION_EXPIRY_HOURS', 24),
     // How many prior turns of the session are passed to the router, rewriter

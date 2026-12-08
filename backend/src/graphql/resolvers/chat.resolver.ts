@@ -34,7 +34,7 @@ function wrap(fn: () => Promise<unknown>) {
       throw new GraphQLError(err.message, { extensions: { code: 'RATE_LIMITED', status: 429, retryAfterSec: err.retryAfterSec } });
     }
     if (err instanceof AppError) {
-      throw new GraphQLError(err.message, { extensions: { code: 'BAD_REQUEST', status: err.statusCode } });
+      throw new GraphQLError(err.message, { extensions: { code: err.statusCode >= 500 ? 'SERVICE_UNAVAILABLE' : 'BAD_REQUEST', status: err.statusCode } });
     }
     if (err instanceof GraphQLError) throw err;
     logger.error('[CHAT RESOLVER] Unexpected error', err);

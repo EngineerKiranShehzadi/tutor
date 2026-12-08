@@ -1,4 +1,5 @@
-import { Router, Response } from 'express';
+import { env } from '../config/env';
+import { Router, type Response } from 'express';
 import { protect } from '../middleware/auth.middleware';
 import { AuthenticatedRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
@@ -9,19 +10,7 @@ import { toChatSource } from '../services/chat/chat-source';
 
 const router = Router();
 
-const MAX_QUESTION_CHARS = 2000;
-const HEARTBEAT_MS = 15000;
-
-// POST /api/v1/chat/ask-stream — Server-Sent Events version of the
-// askLectureAgent mutation. Same pipeline, same persistence, same guardrails;
-// Keep a live SSE connection, but NEVER expose the unverified generation
-// draft: the output guardrail may revise or replace it (including a temporary
-// "not found" with a supported answer). Students only see authoritative text.
-//
-// Events:
-//   processing {}      — request accepted; show a loading state, not draft text
-//   final  {answer, sources} — authoritative guardrail-settled result
-//   error  {message}   — request failed
+// A single SSE response carries graph progress and the final verified answer.
 router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Response) => {
   const student = req.user;
   const { lectureId, question, sessionId, tutoringMode } = (req.body ?? {}) as {
@@ -31,7 +20,7 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
   if (!student) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
   if (
     !Number.isInteger(lectureId) || !Number.isInteger(sessionId) ||
-    typeof question !== 'string' || !question.trim() || question.length > MAX_QUESTION_CHARS
+    typeof question !== 'string' || !question.trim() || question.length > env.INPUT_GUARDRAIL.MAX_CHARS
   ) {
     res.status(400).json({ success: false, message: 'Invalid lectureId, sessionId or question' });
     return;
@@ -50,41 +39,31 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
     return;
   }
 
-  res.status(200).set({
-    'Content-Type':      'text/event-stream; charset=utf-8',
-    'Cache-Control':     'no-cache, no-transform',
-    Connection:          'keep-alive',
-    'X-Accel-Buffering': 'no', // stop nginx-style proxies from buffering the stream
-  });
-  res.flushHeaders();
-  req.socket.setNoDelay(true);
-
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
   let clientGone = false;
-
-  // Comment lines keep idle connections (slow retrieval / rate-limit
-  // backoff) from being dropped by intermediaries.
-  const heartbeat = setInterval(() => {
-    if (!clientGone && !res.writableEnded) res.write(': keep-alive\n\n');
-  }, HEARTBEAT_MS);
-  // A client that disconnects stops the heartbeat right away, instead of it
-  // ticking until the pipeline finishes. (The finally below clears it too;
-  // clearInterval is idempotent.)
   res.on('close', () => {
     clientGone = true;
     clearInterval(heartbeat);
-    if (!res.writableEnded) logger.info(`[CHAT-STREAM] client disconnected before the answer — heartbeat stopped (session #${String(sessionId)})`);
   });
 
-  // Send the prepared payload to the receiver.
-  const send = (event: string, data: unknown): void => {
+  const send = (event: string, data: unknown) => {
     if (clientGone || res.writableEnded) return;
+    if (!res.headersSent) {
+      res.status(200).set({
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.flushHeaders();
+      req.socket.setNoDelay(true);
+      heartbeat = setInterval(() => {
+        if (!clientGone && !res.writableEnded) res.write(': keep-alive\n\n');
+      }, env.CHAT.SSE_HEARTBEAT_MS);
+    }
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
-
-  // Make the request visible to the client immediately; a disconnect after
-  // acceptance must not trigger a duplicate GraphQL question/charge.
-  send('processing', {});
   try {
     const { answer, sources } = await askLectureAgent({
       studentId: student.id,
@@ -92,20 +71,15 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
       question:  question.trim(),
       sessionId: sessionId as number,
       tutoringMode,
-      // Preserve the internal streaming generation path and its PII checks,
-      // but never send provisional tokens before verification settles.
-      stream: {
-        // Handle the next piece of the streamed response.
-        onDelta: () => {},
-        // Clear the state for a new run.
-        onReset: () => {},
-      },
+      onStage: stage => send(stage, {}),
     });
     send('final', { answer, sources: sources.map(toChatSource) });
   } catch (err) {
     const message = err instanceof AppError ? err.message : 'Something went wrong. Please try again.';
     if (!(err instanceof AppError)) logger.error('[CHAT-STREAM] Unexpected error', err);
-    send('error', { message });
+    const status = err instanceof AppError ? err.statusCode : 500;
+    if (!clientGone && !res.headersSent) res.status(status).json({ success: false, message });
+    else send('error', { message, status });
   } finally {
     clearInterval(heartbeat);
     if (!res.writableEnded) res.end();

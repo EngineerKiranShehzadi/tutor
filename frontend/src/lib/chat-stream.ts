@@ -13,11 +13,10 @@ export interface AskStreamParams {
   tutoringMode?: TutoringMode;
 }
 
+export type AskStage = 'processing' | 'searching' | 'verifying';
+
 export interface AskStreamHandlers {
-  // Next piece of the draft answer.
-  onDelta: (text: string) => void;
-  // The server retried generation — discard the draft shown so far.
-  onReset: () => void;
+  onStage: (stage: AskStage) => void;
 }
 
 export interface AskStreamResult {
@@ -85,7 +84,7 @@ export async function streamAsk(
     }
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err;
-    throw new StreamUnavailableError('Could not reach the streaming endpoint');
+    throw new StreamServerError('The connection was interrupted. Please try again.');
   }
 
   // Per-student question limit: show the server's message. Falling back to the
@@ -95,14 +94,17 @@ export async function streamAsk(
     throw new StreamRateLimitedError(body?.message ?? 'Too many questions. Please wait a moment and try again.');
   }
 
+  if ([404, 405, 501].includes(res.status) && !res.headers.get('content-type')?.includes('application/json')) {
+    throw new StreamUnavailableError('The streaming endpoint is unavailable');
+  }
   if (!res.ok || !res.body) {
-    throw new StreamUnavailableError(`Streaming endpoint returned ${res.status}`);
+    const body = await res.json().catch(() => null) as { message?: string } | null;
+    throw new StreamServerError(body?.message ?? 'The tutor could not answer right now. Please try again.');
   }
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let received = false;
 
   try {
     for (;;) {
@@ -114,10 +116,8 @@ export async function streamAsk(
       buffer = rest;
 
       for (const { event, data } of events) {
-        received = true;
         const payload = JSON.parse(data);
-        if (event === 'delta') handlers.onDelta(payload.text as string);
-        else if (event === 'reset') handlers.onReset();
+        if (event === 'processing' || event === 'searching' || event === 'verifying') handlers.onStage(event);
         else if (event === 'final') {
           return { answer: payload.answer as string, sources: (payload.sources ?? []) as ChunkSource[] };
         } else if (event === 'error') {
@@ -127,13 +127,11 @@ export async function streamAsk(
     }
   } catch (err) {
     if (err instanceof StreamServerError || (err as Error).name === 'AbortError') throw err;
-    // Connection dropped mid-stream. Before any event this is safe to retry
-    // via GraphQL; after events it is a real failure.
-    if (!received) throw new StreamUnavailableError('Stream interrupted');
     throw new StreamServerError('The connection was interrupted. Please try again.');
+  } finally {
+    void reader.cancel().catch(() => undefined);
+    reader.releaseLock();
   }
 
-  throw received
-    ? new StreamServerError('The response ended unexpectedly. Please try again.')
-    : new StreamUnavailableError('Empty stream');
+  throw new StreamServerError('The response ended unexpectedly. Please try again.');
 }

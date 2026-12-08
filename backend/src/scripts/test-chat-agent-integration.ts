@@ -654,23 +654,17 @@ cases.push({
 // ── D4 / D6 / D9 ────────────────────────────────────────────────────────
 
 cases.push({
-  label: 'D4. Streamed draft pieces are PII-redacted before they are sent (no raw email/phone ever streamed)',
+  label: 'D4. Streaming exposes only graph stages and returns the verified final answer',
   run: async () => {
-    const pieces = ['Write to jo', 'hn.doe@exam', 'ple.com or call 0300 12', '34567 today.'];
-    const sent: string[] = [];
-    const w = newWorld();
-    const { deps } = makeDeps({ extra: {
-      generateAnswer: async (...args: unknown[]) => {
-        const stream = args[6] as { onDelta: (t: string) => void } | undefined;
-        for (const p of pieces) stream?.onDelta(p);
-        return pieces.join('');
-      },
-    } });
-    await inWorld(w, () => askLectureAgent(
-      { studentId: STUDENT, lectureId: 4, question: QUESTION, sessionId: sessionOf(4), stream: { onDelta: t => sent.push(t) } }, deps));
-    const shown = sent.join('');
-    const pass = shown === 'Write to [EMAIL] or call [PHONE] today.' && !/john|doe@|0300|1234567/.test(sent.join('|'));
-    return { pass, detail: `shown="${shown}"` };
+    const world = newWorld();
+    const { deps } = makeDeps({ draft: 'Provisional text' });
+    const stages: string[] = [];
+    const answer = await inWorld(world, () => askLectureAgent({
+      studentId: STUDENT, lectureId: 4, question: QUESTION, sessionId: sessionOf(4),
+      onStage: stage => stages.push(stage),
+    }, deps));
+    return { pass: stages.join(',') === 'processing,searching,verifying'
+      && answer.answer === 'VERIFIED: Provisional text' };
   },
 });
 
@@ -751,7 +745,6 @@ cases.push({
     });
     const result = await inWorld(world, () => askLectureAgent({
       studentId: STUDENT, lectureId: 4, question: query, sessionId: sessionOf(4),
-      stream: { onDelta: () => {}, onReset: () => {} },
     }, deps));
     const generation = spies.generate[0].args;
     return {
