@@ -452,6 +452,31 @@ cases.push({
 });
 
 cases.push({
+  label: 'The second revision is verified against the same evidence',
+  run: async () => {
+    const saved = env.ANSWER_VERIFICATION.MAX_REVISIONS;
+    const revise = (claim: string) => JSON.stringify({
+      decision: 'REVISE', unsupportedClaims: [claim], missingAspects: [], reason: 'UNSUPPORTED_CLAIMS',
+    });
+    const verified = JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], reason: 'VERIFIED' });
+    const evidenceTexts = ['The valid limit is 12 units.'];
+    try {
+      Object.assign(env.ANSWER_VERIFICATION, { MAX_REVISIONS: 2 });
+      const { value, requests } = await withFakeProvider(
+        [revise('20 units'), 'The limit is 15 units.', revise('15 units'), 'The limit is 12 units.', verified],
+        () => runOutputGuardrail({ question: 'What is the limit?', effectiveQuery: 'What is the limit?',
+          evidenceTexts, uncoveredAspects: [], draftAnswer: 'The limit is 20 units.',
+          requireGrounding: true, notFoundMessage: 'Not found' }),
+      );
+      return { pass: requests.length === 5 && requests.every(request => request.userPrompt.includes(evidenceTexts[0]))
+        && value.revisionCount === 2 && value.verified && value.finalAnswer === 'The limit is 12 units.' };
+    } finally {
+      Object.assign(env.ANSWER_VERIFICATION, { MAX_REVISIONS: saved });
+    }
+  },
+});
+
+cases.push({
   label: 'The verifier sends an omitted requested part to revision and checks the revised coverage',
   run: async () => {
     const question = 'Tell me about the lecturer’s publications and supervision.';

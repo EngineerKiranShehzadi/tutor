@@ -84,6 +84,7 @@ export interface OutputGuardrailResult {
   decision: AnswerVerificationDecision | null;
   reason: OutputGuardrailReason;
   revisionAttempted: boolean;
+  revisionCount?: number;
   revisionSucceeded: boolean;
   // True only when the verifier could not run (timeout, provider error,
   // invalid output, failed revision, failed final verification) and the

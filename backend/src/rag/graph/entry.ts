@@ -28,7 +28,7 @@ import type { AdaptiveRetrievalParams } from '../query-processing/adaptive-retri
 import type { AdaptiveRetrievalResult } from '../query-processing/adaptive-retrieval/adaptive-retrieval.types';
 import type { SubqueryRetrievalDeps } from '../query-processing/retrieval/decomposed-retrieval.service';
 import {
-  APPLICATION_UNVERIFIED_MESSAGE, runOutputGuardrail, VERIFICATION_UNAVAILABLE_MESSAGE,
+  APPLICATION_UNVERIFIED_MESSAGE, finalizeFixedReply, runOutputGuardrail, VERIFICATION_UNAVAILABLE_MESSAGE,
 } from '../guardrails/output/output-guardrail.service';
 import type { OutputGuardrailParams } from '../guardrails/output/output-guardrail.service';
 import type { OutputGuardrailResult } from '../guardrails/output/answer-verification.types';
@@ -510,7 +510,7 @@ export const askLectureAgent = async (
 
   const greeting: RagNodes['greeting'] = async ({ maskedQuestion, lectureTitle, history }) => {
     currentStage = 'generate-greeting-response';
-    const generateGreeting = deps.generateGreeting ?? (await import('../../services/chat/greeting-response.service')).generateGreetingResponse;
+    const generateGreeting = deps.generateGreeting ?? (async () => 'Hello! What would you like to know about this lecture?');
     const answer = await trace.span('generate-greeting-response', () => generateGreeting(maskedQuestion, lectureTitle, history),
       value => ({ answerLength: value.length }));
     return { answer, sources: [], responseStatus: 'GREETING_ANSWERED' };
@@ -827,12 +827,21 @@ export const askLectureAgent = async (
     return { draft: draftAnswer, contextChunks };
   };
 
-  const outputGuardrail: RagNodes['outputGuardrail'] = async ({
-    maskedQuestion: question, standaloneQuery: retrievalQuery, documents: chunks, candidateCount: finalCandidateCount,
-    contextChunks, draft: draftAnswer, history: historyTurns, memoryResult: memoryResultAttr,
-    uncoveredAspects, unavailableAspects, subQueries, application, socraticTurn,
-  }) => {
-    const requestedAspects = subQueries.length && !application && !socraticTurn ? subQueries : undefined;
+  const outputGuardrail: RagNodes['outputGuardrail'] = async state => {
+    const { maskedQuestion: question, standaloneQuery: retrievalQuery, responseStatus,
+      candidateCount: finalCandidateCount, history: historyTurns, memoryResult: memoryResultAttr,
+      subQueries, application, socraticTurn } = state;
+    if (responseStatus && responseStatus !== 'SUMMARY_ANSWERED' && responseStatus !== 'MEMORY_HIT_ANSWERED') {
+      const verdict = await finalizeFixedReply(state.answer);
+      if (responseStatus === 'LANGUAGE_UNSUPPORTED') finishTrace('SUCCESS', { responseStatus });
+      return { answer: verdict.finalAnswer, verification: verdict, revisionCount: 0 };
+    }
+    const chunks = responseStatus ? state.sources : state.documents;
+    const contextChunks = responseStatus ? state.sources : state.contextChunks;
+    const draftAnswer = responseStatus ? state.answer : state.draft;
+    const uncoveredAspects = state.uncoveredAspects ?? [];
+    const unavailableAspects = state.unavailableAspects ?? [];
+    const requestedAspects = subQueries?.length && !application && !socraticTurn ? subQueries : undefined;
     currentStage = 'output-guardrail';
     const runGuardrail = deps.runOutputGuardrail ?? runOutputGuardrail;
     const guardrailOutcome = await runGuardrail({
@@ -840,7 +849,7 @@ export const askLectureAgent = async (
       // Selective Output Format Validation reads its LIST/TABLE signals
       // from the same effective, self-contained query already used for
       // retrieval — see OutputGuardrailParams.effectiveQuery's doc comment.
-      effectiveQuery: application ? question : retrievalQuery,
+      effectiveQuery: retrievalQuery && retrievalQuery !== question ? question + '\n' + retrievalQuery : question,
       uncoveredAspects,
       unavailableAspects,
       requestedAspects,
@@ -893,8 +902,8 @@ export const askLectureAgent = async (
     const sources = isNotFoundAnswer || applicationUnverified ? [] : chunks;
 
     return {
-      answer, sources, verification: guardrailOutcome, revisionCount: guardrailOutcome.revisionAttempted ? 1 : 0,
-      responseStatus: applicationUnverified ? 'APPLICATION_UNVERIFIED' : isNotFoundAnswer ? 'NOT_FOUND' : 'ANSWERED',
+      answer, sources, verification: guardrailOutcome, revisionCount: guardrailOutcome.revisionCount ?? 0,
+      responseStatus: applicationUnverified ? 'APPLICATION_UNVERIFIED' : isNotFoundAnswer ? 'NOT_FOUND' : responseStatus || 'ANSWERED',
     };
   };
 
@@ -939,7 +948,7 @@ export const askLectureAgent = async (
     // answer, and a later retrieval fix (e.g. hybrid search) that would have
     // found the real answer never gets the chance — the cached refusal keeps
     // being served instead (2026-11-03 RAG test, Finding 2 follow-up).
-    if (state.memoryEligible && guardrailOutcome?.verified && sources.length > 0) {
+    if (state.memoryEligible && responseStatus === 'ANSWERED' && guardrailOutcome?.verified && sources.length > 0) {
       currentStage = 'write-answer-memory';
       try {
         const memoryService = await import('../../services/retrieval/rag-answer-memory.service');
@@ -990,10 +999,7 @@ export const askLectureAgent = async (
 
   const createGraph = (checkpointer?: PostgresCheckpointer) => buildRagGraph({
     preflight, inputGuardrail, reject, queryAnalysis, greeting, summary, memory, retrieve, retrievePart,
-    languageReply: () => {
-      finishTrace('SUCCESS', { responseStatus: 'LANGUAGE_UNSUPPORTED' });
-      return { answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [] };
-    },
+    languageReply: () => ({ answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [], responseStatus: 'LANGUAGE_UNSUPPORTED' }),
     merge, grade, planRetry, generate, outputGuardrail, persist,
     clarify: state => {
       if (!checkpointer) return { answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' };
@@ -1021,7 +1027,8 @@ export const askLectureAgent = async (
         const guard = await inputGuardrail(previous.values);
         if (guard.guardrailResult?.reason === 'NOT_ENGLISH') {
           finishTrace('SUCCESS', { responseStatus: 'LANGUAGE_UNSUPPORTED' });
-          return { answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [] };
+          const reply = await finalizeFixedReply(REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH);
+          return { answer: reply.finalAnswer, sources: [] };
         }
         if (guard.guardrailResult?.action === 'REJECT') await reject({ ...previous.values, ...guard });
         input = new Command({ resume: guard.maskedQuestion });
@@ -1031,8 +1038,9 @@ export const askLectureAgent = async (
         const state = await graph.getState(config);
         const paused = state.tasks.some(task => task.interrupts?.length);
         if (paused) {
-          const answer = result.clarifyingQuestion;
-          await persist({ ...result, answer, sources: [], responseStatus: 'CLARIFICATION' });
+          const verified = await finalizeFixedReply(result.clarifyingQuestion);
+          const answer = verified.finalAnswer;
+          await persist({ ...result, answer, sources: [], responseStatus: 'CLARIFICATION', verification: verified });
           await checkpoint.close('paused');
           checkpoint = undefined;
           return { answer, sources: [] };

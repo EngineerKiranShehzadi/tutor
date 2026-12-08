@@ -97,7 +97,7 @@ export async function verifyAnswerGroundedness(params: VerifyAnswerParams): Prom
   const first = await verifyOnce(params);
   if (first.ok) return first;
   logger.warn(`[ANSWER-VERIFICATION] ⚠️  ${first.failureReason} — retrying once`);
-  await new Promise(res => setTimeout(res, 400));
+  await new Promise(res => setTimeout(res, env.ANSWER_VERIFICATION.RETRY_DELAY_MS));
   return verifyOnce(params);
 }
 

@@ -111,7 +111,6 @@ export const STAGE_SPAN_KIND: Record<string, OpenInferenceSpanKind> = {
   // Provider-neutral LLM call spans (src/llm/llm-observability.service.ts) —
   // named after the operation rather than a provider, since the underlying
   // provider is now a runtime config choice, not a fixed identity.
-  greeting_response_call: OpenInferenceSpanKind.LLM,
   prompt_injection_classifier_call: OpenInferenceSpanKind.LLM,
   subquery_decomposition_call: OpenInferenceSpanKind.LLM,
   adaptive_retrieval_planner_call: OpenInferenceSpanKind.LLM,

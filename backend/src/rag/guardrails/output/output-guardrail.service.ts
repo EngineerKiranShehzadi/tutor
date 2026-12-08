@@ -88,6 +88,7 @@ function buildResult(args: {
   decision: AnswerVerificationDecision | null;
   reason: OutputGuardrailReason;
   revisionAttempted: boolean;
+  revisionCount?: number;
   revisionSucceeded: boolean;
   unsupportedClaimCount?: number;
   missingAspectCount?: number;
@@ -99,6 +100,7 @@ function buildResult(args: {
     decision: args.decision,
     reason: args.reason,
     revisionAttempted: args.revisionAttempted,
+    revisionCount: args.revisionCount ?? (args.revisionAttempted ? 1 : 0),
     revisionSucceeded: args.revisionSucceeded,
     // Only ever true for an infra reason, whatever a caller passes.
     verificationUnavailable: args.verificationUnavailable === true && VERIFIER_INFRA_FAILURES.has(args.reason),
@@ -130,7 +132,9 @@ async function applyFormatAndPiiGuards(
   groundedness: OutputGuardrailResult,
   draftAnswer: string,
   notFoundMessage: string,
-  evidenceTexts: string[]
+  evidenceTexts: string[],
+  required: boolean,
+  fixedReply = false,
 ): Promise<OutputGuardrailResult> {
   // Format validation only ever applies to real generated content. When the
   // groundedness stage fell back to its deterministic conservative message
@@ -144,7 +148,7 @@ async function applyFormatAndPiiGuards(
   // evidence is missing, so that refusal often IS the draft (even a verified
   // one): it is never sent for a LIST/TABLE "repair" either, which would invite
   // invented bullets.
-  const isFallbackAnswer = groundedness.verificationUnavailable
+  const isFallbackAnswer = fixedReply || groundedness.verificationUnavailable
     || groundedness.finalAnswer.trim() === notFoundMessage.trim()
     || (!groundedness.verified
       && groundedness.reason !== 'VERIFICATION_DISABLED'
@@ -158,7 +162,7 @@ async function applyFormatAndPiiGuards(
   let formatRepairSucceeded = false;
   let formatRepairRejected: OutputGuardrailResult['formatRepairRejected'] = null;
 
-  if (env.OUTPUT_FORMAT_VALIDATION.ENABLED && !isFallbackAnswer) {
+  if ((required || env.OUTPUT_FORMAT_VALIDATION.ENABLED) && !isFallbackAnswer) {
     expectedFormat = detectExpectedResponseFormat(effectiveQuery);
 
     if (expectedFormat !== 'NATURAL_TEXT') {
@@ -166,7 +170,7 @@ async function applyFormatAndPiiGuards(
       const validation = validateResponseFormat(expectedFormat, finalAnswer);
       formatValid = validation.valid;
 
-      if (!validation.valid && env.OUTPUT_FORMAT_VALIDATION.REPAIR_ENABLED) {
+      if (!validation.valid && (required || env.OUTPUT_FORMAT_VALIDATION.REPAIR_ENABLED)) {
         formatRepairAttempted = true;
         logger.info(`[OUTPUT-GUARDRAIL] 🔧 ${validation.reason} — attempting one bounded format repair (${expectedFormat})`);
         const repair = await repairResponseFormat(expectedFormat, finalAnswer);
@@ -209,7 +213,7 @@ async function applyFormatAndPiiGuards(
 
   let piiDetected = false;
   let piiCategories: OutputGuardrailResult['piiCategories'] = [];
-  if (env.OUTPUT_PII_GUARD.ENABLED) {
+  if (required || env.OUTPUT_PII_GUARD.ENABLED) {
     const piiScan = detectOutputPiiLeakage(finalAnswer, evidenceTexts);
     piiDetected = piiScan.piiDetected;
     piiCategories = piiScan.detectedCategories;
@@ -292,94 +296,51 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     });
   }
 
-  const verdict = firstPass.result;
-  const counts = { unsupportedClaimCount: verdict.unsupportedClaims.length, missingAspectCount: verdict.missingAspects.length };
+  let verdict = firstPass.result;
+  let draft = params.draftAnswer;
+  let revisionCount = 0;
+  const maxRevisions = env.ANSWER_VERIFICATION.MAX_REVISIONS;
 
-  if (verdict.decision === 'VERIFIED') {
-    return buildResult({
-      finalAnswer: params.draftAnswer, verified: true, decision: 'VERIFIED',
-      reason: 'VERIFIED', revisionAttempted: false, revisionSucceeded: false, ...counts,
+  while (verdict.decision === 'REVISE' && revisionCount < maxRevisions) {
+    revisionCount++;
+    const revision = await reviseAnswer({
+      question: params.question, evidenceTexts: params.evidenceTexts, draftAnswer: draft,
+      unsupportedClaims: params.application ? [...verdict.unsupportedClaims, ...verdict.missingAspects] : verdict.unsupportedClaims,
+      uncoveredAspects: aspectsNotToAnswer(params), missingAspects: params.requestedAspects?.length ? verdict.missingAspects : undefined,
+      unavailableAspects: params.unavailableAspects, tutoringMode: params.tutoringMode,
+      application: params.application, recentApplicationAnswers: params.recentApplicationAnswers,
     });
+    const verification = revision.ok
+      ? await verifyAnswerGroundedness({ ...verificationEvidence, draftAnswer: revision.revisedAnswer })
+      : undefined;
+    if (!revision.ok || !verification?.ok) {
+      return buildResult({
+        finalAnswer: VERIFICATION_UNAVAILABLE_MESSAGE, verified: false, decision: verdict.decision,
+        reason: revision.ok ? 'FINAL_VERIFICATION_FAILED' : 'REVISION_FAILED',
+        revisionAttempted: true, revisionCount, revisionSucceeded: false, verificationUnavailable: true,
+        unsupportedClaimCount: verdict.unsupportedClaims.length, missingAspectCount: verdict.missingAspects.length,
+      });
+    }
+    draft = revision.revisedAnswer;
+    verdict = verification.result;
   }
 
-  if (verdict.decision === 'INSUFFICIENT_EVIDENCE') {
-    // Matches section 9's flow: INSUFFICIENT_EVIDENCE goes straight to a
-    // safe grounded fallback, never through revision — there's nothing a
-    // rewrite could fix if the underlying evidence itself doesn't
-    // support the request.
-    logger.info(`[OUTPUT-GUARDRAIL] 🛡️  Draft judged INSUFFICIENT_EVIDENCE — using conservative fallback`);
-    return buildResult({
-      finalAnswer: conservativeFallback(params), verified: false, decision: verdict.decision,
-      reason: verdict.reason, revisionAttempted: false, revisionSucceeded: false, ...counts,
-    });
-  }
-
-  // REVISE — at most env.ANSWER_VERIFICATION.MAX_REVISIONS bounded
-  // attempts (default 1): revise once, verify the revision once, then
-  // stop regardless of outcome. Never an open-ended generate/verify/
-  // revise loop.
-  if (env.ANSWER_VERIFICATION.MAX_REVISIONS < 1) {
-    return buildResult({
-      finalAnswer: params.application ? APPLICATION_UNVERIFIED_MESSAGE : conservativeFallback(params),
-      verified: false, decision: verdict.decision,
-      reason: verdict.reason, revisionAttempted: false, revisionSucceeded: false, ...counts,
-    });
-  }
-
-  logger.info(`[OUTPUT-GUARDRAIL] 🔧 Draft judged REVISE (${verdict.unsupportedClaims.length} unsupported claim(s)) — attempting one bounded revision`);
-  const revision = await reviseAnswer({
-    question: params.question,
-    evidenceTexts: params.evidenceTexts,
-    draftAnswer: params.draftAnswer,
-    unsupportedClaims: params.application
-      ? [...verdict.unsupportedClaims, ...verdict.missingAspects]
-      : verdict.unsupportedClaims,
-    uncoveredAspects: aspectsNotToAnswer(params),
-    missingAspects: params.requestedAspects?.length ? verdict.missingAspects : undefined,
-    unavailableAspects: params.unavailableAspects,
-    tutoringMode: params.tutoringMode,
-    application: params.application,
-    recentApplicationAnswers: params.recentApplicationAnswers,
-  });
-
-  if (!revision.ok) {
-    logger.warn('[OUTPUT-GUARDRAIL] ⚠️  Revision failed — failing closed, answer not served');
-    return buildResult({
-      finalAnswer: VERIFICATION_UNAVAILABLE_MESSAGE, verified: false, decision: verdict.decision,
-      reason: 'REVISION_FAILED', revisionAttempted: true, revisionSucceeded: false, ...counts,
-      verificationUnavailable: true,
-    });
-  }
-
-  // Never assume the revision succeeded — verify it exactly once more.
-  const finalPass = await verifyAnswerGroundedness({ ...verificationEvidence, draftAnswer: revision.revisedAnswer });
-
-  if (!finalPass.ok) {
-    logger.warn(`[OUTPUT-GUARDRAIL] ⚠️  Final verification failed (${finalPass.failureReason}) — failing closed, answer not served`);
-    return buildResult({
-      finalAnswer: VERIFICATION_UNAVAILABLE_MESSAGE, verified: false, decision: verdict.decision,
-      reason: 'FINAL_VERIFICATION_FAILED', revisionAttempted: true, revisionSucceeded: false, ...counts,
-      verificationUnavailable: true,
-    });
-  }
-
-  const finalCounts = { unsupportedClaimCount: finalPass.result.unsupportedClaims.length, missingAspectCount: finalPass.result.missingAspects.length };
-
-  if (finalPass.result.decision === 'VERIFIED') {
-    return buildResult({
-      finalAnswer: revision.revisedAnswer, verified: true, decision: 'VERIFIED',
-      reason: 'REVISED_AND_VERIFIED', revisionAttempted: true, revisionSucceeded: true, ...finalCounts,
-    });
-  }
-
-  // Still not verified after the one bounded revision — conservative
-  // fallback, never a second regeneration attempt.
-  logger.warn(`[OUTPUT-GUARDRAIL] ⚠️  Revision still not verified (${finalPass.result.decision}) — using conservative fallback`);
+  const verified = verdict.decision === 'VERIFIED';
   return buildResult({
-    finalAnswer: params.application ? APPLICATION_UNVERIFIED_MESSAGE : conservativeFallback(params),
-    verified: false, decision: finalPass.result.decision,
-    reason: 'REVISED_BUT_UNVERIFIED', revisionAttempted: true, revisionSucceeded: false, ...finalCounts,
+    finalAnswer: verified ? draft : params.application && verdict.decision === 'REVISE'
+      ? APPLICATION_UNVERIFIED_MESSAGE : conservativeFallback(params),
+    verified, decision: verdict.decision,
+    reason: verified ? (revisionCount ? 'REVISED_AND_VERIFIED' : 'VERIFIED')
+      : (revisionCount ? 'REVISED_BUT_UNVERIFIED' : verdict.reason),
+    revisionAttempted: revisionCount > 0, revisionCount, revisionSucceeded: verified && revisionCount > 0,
+    unsupportedClaimCount: verdict.unsupportedClaims.length, missingAspectCount: verdict.missingAspects.length,
   });
+}
+
+export function finalizeFixedReply(answer: string): Promise<OutputGuardrailResult> {
+  const verdict = buildResult({ finalAnswer: answer, verified: true, decision: 'VERIFIED',
+    reason: 'VERIFIED', revisionAttempted: false, revisionSucceeded: false });
+  return applyFormatAndPiiGuards('', verdict, answer, '', [], true, true);
 }
 
 // Top-level entry point used by chat.service.ts. Orchestrates the full
@@ -392,7 +353,7 @@ export async function runOutputGuardrail(params: OutputGuardrailParams): Promise
   // Run the output guardrail operation.
   const run = async (): Promise<OutputGuardrailResult> => {
     const groundedness = await runGroundednessVerification(params);
-    return applyFormatAndPiiGuards(params.effectiveQuery, groundedness, params.draftAnswer, params.notFoundMessage, params.evidenceTexts);
+    return applyFormatAndPiiGuards(params.effectiveQuery, groundedness, params.draftAnswer, params.notFoundMessage, params.evidenceTexts, Boolean(params.requireGrounding));
   };
 
   const trace = getActiveTrace();
@@ -407,7 +368,7 @@ export async function runOutputGuardrail(params: OutputGuardrailParams): Promise
       'answer_verification.unsupported_claim_count': r.unsupportedClaimCount,
       'answer_verification.missing_aspect_count': r.missingAspectCount,
       'answer_verification.revision_attempted': r.revisionAttempted,
-      'answer_verification.revision_count': r.revisionAttempted ? 1 : 0,
+      'answer_verification.revision_count': r.revisionCount ?? 0,
       'answer_verification.final_verified': r.verified,
       'answer_verification.unavailable': r.verificationUnavailable,
       'answer_verification.provider': env.LLM.ANSWER_VERIFICATION.PROVIDER,

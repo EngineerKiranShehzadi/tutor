@@ -64,7 +64,8 @@ export function parseQueryAnalysis(raw: string, input: AnalysisInput): QueryAnal
     const standaloneQuery = clean(value?.standalone_query);
     if (!category || !standaloneQuery || typeof value.needs_clarification !== 'boolean' ||
         !Array.isArray(value.sub_queries) || !value.sub_queries.every((sub: unknown) => typeof sub === 'string')) return null;
-    const clarifyingQuestion = clean(value.clarifying_question);
+    const supplied = clean(value.clarifying_question).split('?')[0]?.trim();
+    const clarifyingQuestion = supplied && supplied.length <= 160 && !/[<>]/.test(supplied) ? supplied + '?' : '';
     const needsClarification = input.clarificationAllowed && value.needs_clarification && Boolean(clarifyingQuestion);
     const subQueries = Array.from(new Set<string>(value.sub_queries.map(clean).filter(Boolean)))
       .slice(0, env.QUERY_DECOMPOSITION.MAX_SUBQUERIES);

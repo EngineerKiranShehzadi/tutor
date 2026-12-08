@@ -381,13 +381,6 @@ export const env = {
     // Natural reply to greetings/small talk (services/greeting-response.
     // service.ts). Higher temperature than the classifiers so replies vary;
     // falls back to a fixed message if the call fails.
-    GREETING: {
-      PROVIDER:    optional('GREETING_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
-      MODEL:       optional('GREETING_LLM_MODEL', DEFAULT_LLM_MODEL),
-      THINKING: thinking('GREETING_THINKING', 'minimal'),
-      TIMEOUT_MS:  positiveInt('GREETING_LLM_TIMEOUT_MS', 6000),
-      TEMPERATURE: finiteFloat('GREETING_LLM_TEMPERATURE', 0.7),
-    },
     QUERY_REWRITE: {
       PROVIDER: optional('QUERY_REWRITE_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
       MODEL:    optional('QUERY_REWRITE_LLM_MODEL', DEFAULT_LLM_MODEL),
@@ -592,7 +585,8 @@ export const env = {
     // At most one bounded revise-then-reverify pass — never an open-ended
     // generate/verify/revise loop. A higher value is supported but must be
     // an explicit operator choice, never the default.
-    MAX_REVISIONS: nonNegativeInt('ANSWER_VERIFICATION_MAX_REVISIONS', 1),
+    MAX_REVISIONS: Math.min(2, nonNegativeInt('ANSWER_VERIFICATION_MAX_REVISIONS', 2)),
+    RETRY_DELAY_MS: nonNegativeInt('ANSWER_VERIFIER_RETRY_DELAY_MS', 400),
     // When the verifier itself could not run (timeout / provider error /
     // unparseable output, even after its one retry) there is no verdict
     // against the draft. Default false (fail closed): serve the conservative

@@ -56,9 +56,9 @@ async function main() {
 
   // ── defaults / env parsing (child process with the vars blanked) ─
   const TASKS = ['RAG_ANSWER', 'ANSWER_VERIFICATION', 'QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION',
-    'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
+    'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'LECTURE_SUMMARY'];
   const KEYS = ['RAG_ANSWER', 'ANSWER_VERIFICATION', 'QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION',
-    'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
+    'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'LECTURE_SUMMARY'];
   const providerTasks = [...TASKS, 'RETRIEVAL_ANALYSIS'];
   const readEnv = (overrides: Record<string, string>) => {
     const childEnv: Record<string, string> = { ...(process.env as Record<string, string>), CHAT_HISTORY_TURNS: '' };
@@ -72,7 +72,7 @@ async function main() {
   cases.push({ label: 'defaults: RAG_ANSWER and LECTURE_SUMMARY low, verifier off, all others minimal; history 10', run: () => {
     const o = readEnv({});
     return o.chat === 10 && o.t.RAG_ANSWER === 'low' && o.t.LECTURE_SUMMARY === 'low' && o.t.ANSWER_VERIFICATION === 'off' &&
-      ['QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION', 'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING'].every(k => o.t[k] === 'minimal');
+      ['QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION', 'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR'].every(k => o.t[k] === 'minimal');
   } });
   cases.push({ label: 'env overrides honored; invalid value falls back to default', run: () => {
     const o = readEnv({ QUERY_ROUTER_THINKING: 'HIGH', RAG_ANSWER_THINKING: 'bogus', CHAT_HISTORY_TURNS: '4' });
