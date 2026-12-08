@@ -101,7 +101,7 @@ export const getActiveDatasetVersionId = async (lectureId: number): Promise<numb
 export const getChunksByIds = async (lectureId: number, chunkIds: number[], datasetVersionId: number): Promise<QnaChunk[]> => {
   if (chunkIds.length === 0) return [];
   const { rows } = await query<QnaChunk>(
-    `SELECT c.id, c.lecture_id, c.topic, c.question, c.answer, c.chunk_text, c.start_time, c.end_time, c.keywords
+    `SELECT c.id, c.lecture_id, c.topic, c.question, c.answer, c.chunk_text, c.start_time, c.end_time, c.keywords, c.source_locator
      FROM lecture_qna_chunks c
      JOIN dataset_version_chunks d ON d.chunk_id = c.id AND d.version_id = $3
      WHERE c.lecture_id = $1 AND c.id = ANY($2)`,

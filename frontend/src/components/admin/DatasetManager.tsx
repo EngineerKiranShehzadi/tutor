@@ -64,6 +64,8 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
   const [mode, setMode] = useState<DatasetMode>('MERGE');
   const [file, setFile] = useState<File | null>(null);
   const [previewRows, setPreviewRows] = useState<Array<{index:number;question:string;answer:string;topic?:string;source?:string}>>([]);
+  const [visualBatches, setVisualBatches] = useState(1);
+  const [visualScan, setVisualScan] = useState<{ processed: number; total: number }>();
   const [visualReviewPages, setVisualReviewPages] = useState<VisualReviewPage[]>([]);
   const [visualReviewDecisions, setVisualReviewDecisions] = useState<Record<string, VisualReviewDecision>>({});
   const [visualSelectionDirty, setVisualSelectionDirty] = useState(false);
@@ -160,13 +162,15 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
 
   // Load the analyse result.
   const analyse = useCallback(async (f: File, m: DatasetMode) => {
+    setVisualBatches(1); setVisualScan(undefined);
     setPhase('analysing'); setError(''); setNotice(''); setPreview(null); setPreviews({}); setConfirmed(false); setVisualReviewConfirmed(false); setExtractionWarnings([]);setDocumentQuality(null);setPreviewRows([]);setVisualReviewPages([]);setVisualReviewDecisions({});setVisualSelectionDirty(false);
     try {
       const res = await datasetApi.upload(lectureId, f, { mode: m, dryRun: true });
-      const data = res.data.data as { preview: DatasetPreview; previews?: Record<DatasetMode, DatasetPreview>; extractionWarnings?: string[];documentQuality?: {sourceUnits:number;sourceCharacters:number;qaRecords:number;proseRecords:number;qaChildRecords:number;outputRecords:number;warnings:number}|null; visualReviewPages?: VisualReviewPage[]; previewRows?: Array<{index:number;question:string;answer:string;topic?:string;source?:string}> };
+      const data = res.data.data as { preview: DatasetPreview; previews?: Record<DatasetMode, DatasetPreview>; extractionWarnings?: string[];documentQuality?: {sourceUnits:number;sourceCharacters:number;qaRecords:number;proseRecords:number;qaChildRecords:number;outputRecords:number;warnings:number}|null; visualReviewPages?: VisualReviewPage[]; visualScan?: { processed: number; total: number }; previewRows?: Array<{index:number;question:string;answer:string;topic?:string;source?:string}> };
       setPreviews(data.previews ?? { [m]: data.preview });
       setExtractionWarnings(data.extractionWarnings ?? []);
       setDocumentQuality(data.documentQuality??null);
+      setVisualScan(data.visualScan);
       const reviewPages = data.visualReviewPages ?? [];
       setVisualReviewPages(reviewPages);
       setVisualReviewDecisions(Object.fromEntries(reviewPages.map(page => [page.locator, { include: page.candidateIncluded, reviewed: false }])));
@@ -181,17 +185,22 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
   }, [lectureId]);
 
   // Refresh the visual preview.
-  const refreshVisualPreview = async (targetMode: DatasetMode = mode) => {
+  const refreshVisualPreview = async (targetMode: DatasetMode = mode, batches = visualBatches) => {
     if (!file) return;
     setPhase('analysing'); setError('');
     try {
-      const res = await datasetApi.upload(lectureId, file, { mode: targetMode, dryRun: true, visualReviewDecisions });
-      const data = res.data.data as { preview: DatasetPreview; previews?: Record<DatasetMode, DatasetPreview>; extractionWarnings?: string[]; documentQuality?: {sourceUnits:number;sourceCharacters:number;qaRecords:number;proseRecords:number;qaChildRecords:number;outputRecords:number;warnings:number}|null; visualReviewPages?: VisualReviewPage[]; previewRows?: Array<{index:number;question:string;answer:string;topic?:string;source?:string}> };
+      const res = await datasetApi.upload(lectureId, file, { mode: targetMode, dryRun: true, visualReviewDecisions, visualBatches: batches });
+      const data = res.data.data as { preview: DatasetPreview; previews?: Record<DatasetMode, DatasetPreview>; extractionWarnings?: string[]; documentQuality?: {sourceUnits:number;sourceCharacters:number;qaRecords:number;proseRecords:number;qaChildRecords:number;outputRecords:number;warnings:number}|null; visualReviewPages?: VisualReviewPage[]; visualScan?: { processed: number; total: number }; previewRows?: Array<{index:number;question:string;answer:string;topic?:string;source?:string}> };
       setPreview(data.preview);
       setPreviews(data.previews ?? { [targetMode]: data.preview });
       setExtractionWarnings(data.extractionWarnings ?? []);
       setDocumentQuality(data.documentQuality ?? null);
-      setVisualReviewPages(data.visualReviewPages ?? []);
+      setVisualBatches(batches);
+      setVisualScan(data.visualScan);
+      const reviewPages = data.visualReviewPages ?? [];
+      setVisualReviewPages(reviewPages);
+      setVisualReviewDecisions(previous => Object.fromEntries(reviewPages.map(page => [page.locator,
+        previous[page.locator] ?? { include: page.candidateIncluded, reviewed: false }])));
       setPreviewRows(data.previewRows ?? []);
       setVisualSelectionDirty(false);
       setPhase('preview');
@@ -240,6 +249,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
         mode,
         confirmRemovals: preview.removed > 0 ? preview.removed : undefined,
         confirmVisualReview: visualReviewConfirmed || undefined,
+        visualBatches,
         visualReviewDecisions: Object.keys(visualReviewDecisions).length ? visualReviewDecisions : undefined,
       });
       setNotice(res.data.message);
@@ -449,6 +459,16 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
           <p role="note" className="text-caption text-[var(--muted)]">Re-uploading corrected lecture material? Choose <strong>Replace everything</strong> after reviewing the dry-run removal count. Merge keeps the previous broken chunks alongside your corrected content.</p>
         )}
         </>
+        )}
+
+        {visualScan && visualScan.processed < visualScan.total && (
+          <div role="status" className="rounded-control border border-[var(--border)] p-4 text-caption">
+            <p>Analyzed {visualScan.processed} of {visualScan.total} visual candidates.</p>
+            <button type="button" onClick={() => void refreshVisualPreview(mode, visualBatches + 1)} disabled={phase !== 'preview'}
+              className="mt-2 font-semibold text-[var(--accent)] underline disabled:opacity-50">
+              Analyze the next batch
+            </button>
+          </div>
         )}
 
         {/* Document chunk integrity report (measured counts, never unverified accuracy claims). */}

@@ -148,6 +148,7 @@ function timedCuesToRows(filename: string, cues: TimedCue[]): SubtitleRows {
       question: `Source excerpt: ${safeName} | ${label}${part > 1 ? ` | Part ${part}` : ''}`,
       answer: group.map(c => c.text).join(' '),
       topic: first.topic,
+      is_document_chunk: true,
       start_time: start,
       end_time: end,
     });

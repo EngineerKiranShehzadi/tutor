@@ -10,7 +10,7 @@ export { getRecentSessionHistoryForPrompt, saveChatEntry } from './chat-turn.ser
 // ── Shared SQL fragment ────────────────────────────────────────
 const SOURCES_SQL = `COALESCE(
   (SELECT json_agg(json_build_object(
-     'id', c.id, 'lecture_id', c.lecture_id, 'start_time', c.start_time
+     'id', c.id, 'lecture_id', c.lecture_id, 'start_time', c.start_time, 'source_locator', c.source_locator
    ))
    FROM lecture_qna_chunks c
    WHERE c.lecture_id = ch.lecture_id AND c.id = ANY(ch.source_chunk_ids)

@@ -1,7 +1,6 @@
 import io
 import json
 import unittest
-import shutil
 import tempfile
 import subprocess
 from pathlib import Path
@@ -25,8 +24,9 @@ class VisualDocumentTest(unittest.TestCase):
         self.assertEqual(visual[0]["locator"], "Page 1")
         self.assertTrue(len(visual[0]["image"]) > 100)
         self.assertEqual(visual_pages(data, ".pdf", 30)["pages"][0]["locator"], "Page 1")
-        with self.assertRaisesRegex(ValueError, "Split it into smaller"):
-            visual_pages(data, ".pdf", 0)
+        report = visual_pages(data, ".pdf", 1)
+        self.assertEqual(report["total"], 1)
+        self.assertEqual(visual_pages(data, ".pdf", 1, offset=1)["pages"], [])
 
     def test_pdf_text_only_does_not_trigger_vision(self):
         import fitz
@@ -73,37 +73,46 @@ class VisualDocumentTest(unittest.TestCase):
         deck.save(output)
         self.assertEqual(slide_visual_indexes(output.getvalue(), ".pptx"), [0])
 
-    @unittest.skipUnless(shutil.which("soffice") or shutil.which("libreoffice"), "LibreOffice unavailable")
     def test_rendered_pptx_and_legacy_ppt_preserve_slide_locator(self):
+        import pymupdf
         from pptx import Presentation
         from pptx.enum.shapes import MSO_SHAPE
         from pptx.util import Inches
         from extract_document import extract
+
         deck = Presentation()
         slide = deck.slides.add_slide(deck.slide_layouts[6])
-        rectangle = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1), Inches(1), Inches(2), Inches(1))
-        rectangle.text = "Start"
-        next_rect = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(4), Inches(1), Inches(2), Inches(1))
-        next_rect.text = "End"
-        with tempfile.TemporaryDirectory() as tmp:
-            src = Path(tmp) / "flow.pptx"
-            deck.save(str(src))
-            visuals = visual_pages(src.read_bytes(), ".pptx", 30)["pages"]
-            self.assertEqual(len(visuals), 1)
-            self.assertEqual(visuals[0]["locator"], "Slide 1")
-            binary = "soffice" if shutil.which("soffice") else "libreoffice"
-            proc = subprocess.run([binary, "-env:UserInstallation=" + (Path(tmp)/"profile-convert").as_uri(),
-                                   "--headless", "--convert-to", "ppt:MS PowerPoint 97",
-                                   "--outdir", tmp, str(src)], stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, timeout=25)
-            legacy = Path(tmp) / "flow.ppt"
-            self.assertEqual(proc.returncode, 0, proc.stderr.decode(errors="replace"))
-            self.assertTrue(legacy.exists())
-            converted_text = extract(legacy.read_bytes(), ".ppt", include_empty=True)
-            self.assertEqual(converted_text["units"][0]["locator"], "Slide 1")
-            self.assertIn("Start", converted_text["units"][0]["text"])
-            converted_visual = visual_pages(legacy.read_bytes(), ".ppt", 30)["pages"]
-            self.assertEqual(converted_visual[0]["locator"], "Slide 1")
+        for index, label in enumerate(("Start", "End")):
+            slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(index + 1), Inches(1), Inches(2), Inches(1)).text = label
+        pptx = io.BytesIO()
+        deck.save(pptx)
+        pdf = pymupdf.open()
+        pdf.new_page().insert_text((30, 30), "Start")
+        pdf_bytes = pdf.tobytes()
+        legacy = bytes.fromhex("D0CF11E0A1B11AE1") + b"test-content"
+
+        def office(command, **kwargs):
+            self.assertIn("--headless", command)
+            self.assertTrue(any(arg.startswith("-env:UserInstallation=file:") for arg in command))
+            self.assertEqual(kwargs["timeout"], 25)
+            source = Path(command[-1])
+            dest = Path(command[command.index("--outdir") + 1])
+            target = command[command.index("--convert-to") + 1]
+            if target == "pptx":
+                self.assertEqual(source.read_bytes(), legacy)
+                (dest / f"{source.stem}.pptx").write_bytes(pptx.getvalue())
+            else:
+                self.assertEqual(target, "pdf:impress_pdf_Export")
+                (dest / f"{source.stem}.pdf").write_bytes(pdf_bytes)
+            return subprocess.CompletedProcess(command, 0, stdout=b"", stderr=b"")
+
+        with patch("shutil.which", return_value="/fake/soffice"), patch("subprocess.run", side_effect=office):
+            for raw, extension in [(pptx.getvalue(), ".pptx"), (legacy, ".ppt")]:
+                self.assertEqual(extract(raw, extension, include_empty=True)["units"][0]["locator"], "Slide 1")
+                result = visual_pages(raw, extension, 1)
+                self.assertEqual(result["total"], 1)
+                self.assertEqual([page["locator"] for page in result["pages"]], ["Slide 1"])
+                self.assertEqual(visual_pages(raw, extension, 1, offset=1)["pages"], [])
 
     def test_legacy_ppt_rejects_non_ole(self):
         with self.assertRaisesRegex(ValueError, "not a legacy PowerPoint"):

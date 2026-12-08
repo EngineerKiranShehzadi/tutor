@@ -1,3 +1,4 @@
+import { hasPromptInstructionPattern } from '../../rag/guardrails/input/guards/prompt-injection.guard';
 import { createHash, randomBytes } from 'crypto';
 import * as XLSX from 'xlsx';
 import pool, { query } from '../../config/database';
@@ -52,6 +53,7 @@ const EXPECTED_DIMS = 1024;
 // ── Types ───────────────────────────────────────────────────────────────
 
 export interface UpdatePreview {
+  instructionFlags: number;
   mode: DatasetMode;
   // Data rows in the sheet (header excluded), BEFORE any row is skipped.
   rowsInFile: number;
@@ -151,6 +153,8 @@ interface ActiveChunkRow extends QaFields {
   qa_id: string;
   chunk_index: number;
   chunk_text: string;
+  embedding_input: string | null;
+  source_locator: string | null;
   content_hash: string | null;
   embedding_model_version: string | null;
   has_embedding: boolean;
@@ -161,6 +165,8 @@ interface NewChunkSpec {
   chunkIndex: number;
   fields: QaFields;
   chunkText: string;
+  embeddingInput: string | null;
+  sourceLocator: string | null;
   contentHash: string;
   copyFromChunkId: number | null;
 }
@@ -180,15 +186,16 @@ interface Plan {
 // Load the active chunks.
 // ── Planning ────────────────────────────────────────────────────────────
 
-const loadActiveChunks = async (lectureId: number): Promise<{ versionId: number | null; chunks: ActiveChunkRow[] }> => {
-  const { rows: l } = await query<{ active_version_id: number | null }>(
-    'SELECT active_version_id FROM lectures WHERE id = $1', [lectureId]
+const loadActiveChunks = async (lectureId: number): Promise<{ versionId: number | null; chunks: ActiveChunkRow[]; lectureTitle: string }> => {
+  const { rows: l } = await query<{ active_version_id: number | null; title: string }>(
+    'SELECT active_version_id, title FROM lectures WHERE id = $1', [lectureId]
   );
   const versionId = l[0]?.active_version_id ?? null;
-  if (versionId === null) return { versionId: null, chunks: [] };
+  const lectureTitle = l[0]?.title ?? '';
+  if (versionId === null) return { versionId: null, chunks: [], lectureTitle };
   const { rows } = await query<ActiveChunkRow>(
     `SELECT c.id, d.qa_id, d.chunk_index, c.topic, c.question, c.answer, c.chunk_text,
-            c.start_time, c.end_time, c.keywords, c.llm_name, c.content_hash, c.embedding_model_version,
+            c.start_time, c.end_time, c.keywords, c.llm_name, c.content_hash, c.embedding_model_version, c.embedding_input, c.source_locator,
             (c.local_embedding IS NOT NULL) AS has_embedding
      FROM dataset_version_chunks d
      JOIN lecture_qna_chunks c ON c.id = d.chunk_id
@@ -196,7 +203,7 @@ const loadActiveChunks = async (lectureId: number): Promise<{ versionId: number 
      ORDER BY c.id`,
     [versionId]
   );
-  return { versionId, chunks: rows };
+  return { versionId, chunks: rows, lectureTitle };
 };
 
 // Plans the file against the active dataset once, then finishes one plan per
@@ -211,7 +218,7 @@ const planUpdates = async (
   fileHasQaIdColumn: boolean,
   intake: { rowsInSheet: number; skipped: SkippedRow[] } = { rowsInSheet: fileRows.length, skipped: [] }
 ): Promise<Map<DatasetMode, Plan>> => {
-  const { versionId, chunks } = await loadActiveChunks(lectureId);
+  const { versionId, chunks, lectureTitle } = await loadActiveChunks(lectureId);
 
   const oldByQa = new Map<string, ActiveChunkRow[]>();
   for (const c of chunks) {
@@ -233,6 +240,8 @@ const planUpdates = async (
   let added = 0, updated = 0, unchanged = 0;
   const addedRows: FileRow[] = [];
   const matchedQaIds = new Set<string>();
+  const instructionFlags = fileRows.filter(row =>
+    hasPromptInstructionPattern([row.question, row.answer].join('\n'))).length;
   const truncated: UpdatePreview['truncatedSamples'] = [];
 
   for (let i = 0; i < fileRows.length; i++) {
@@ -251,9 +260,17 @@ const planUpdates = async (
 
     let allReused = true;
     for (const piece of pieces) {
+      const label = row.start_time?.split(' | ').at(-1)?.trim();
+      const sourceLocator = label?.match(/^(Page \d+|Slide \d+|Section \d+|Document)\b/i)?.[1] ?? null;
+      const header = env.DOCUMENT.EMBEDDING_CONTEXT_HEADER && lectureTitle
+        ? ['Lecture: ' + lectureTitle.replace(/\s+/g, ' ').trim().slice(0, 200), sourceLocator].filter(Boolean).join(' | ')
+        : '';
+      const payload = env.DOCUMENT.EMBED_QUESTION_ONLY && !row.isDocumentChunk ? row.question : piece.chunkText;
+      const textToEmbed = header ? header + '\n' + payload : payload;
+      const embeddingInput = textToEmbed === piece.chunkText ? null : textToEmbed;
       const o = old.find(x => x.chunk_index === piece.chunkIndex);
       const sameModel = !!o && o.has_embedding && o.embedding_model_version === EMBEDDING_MODEL_VERSION;
-      if (o && sameModel && o.chunk_text === piece.chunkText && fieldsEqual(o, row)) {
+      if (o && sameModel && o.chunk_text === piece.chunkText && o.embedding_input === embeddingInput && o.source_locator === sourceLocator && fieldsEqual(o, row)) {
         reused.push({ qaId: m.qaId, chunkIndex: piece.chunkIndex, chunkId: o.id });
         continue;
       }
@@ -262,9 +279,9 @@ const planUpdates = async (
       // Same embedded text under the same model: the stored vector is still
       // exactly right (only metadata such as timestamps changed), so copy it
       // instead of calling the embedding model.
-      const canCopy = !!o && sameModel && (o.content_hash ?? sha256(o.chunk_text)) === contentHash;
+      const canCopy = !!o && sameModel && (o.embedding_input ?? o.chunk_text) === textToEmbed;
       baseNewChunks.push({
-        qaId: m.qaId, chunkIndex: piece.chunkIndex, fields: row, chunkText: piece.chunkText, contentHash,
+        qaId: m.qaId, chunkIndex: piece.chunkIndex, fields: row, chunkText: piece.chunkText, contentHash, embeddingInput, sourceLocator,
         copyFromChunkId: canCopy ? o!.id : null,
       });
     }
@@ -300,6 +317,7 @@ const planUpdates = async (
           newChunks.push({
             qaId: q.qaId, chunkIndex: c.chunk_index, fields: c, chunkText: c.chunk_text,
             contentHash: c.content_hash ?? sha256(c.chunk_text), copyFromChunkId: null,
+            embeddingInput: c.embedding_input, sourceLocator: c.source_locator,
           });
         }
       }
@@ -323,6 +341,7 @@ const planUpdates = async (
       chunksCopied: newChunks.filter(c => c.copyFromChunkId !== null).length,
       chunksReused: reused.length,
       fileHasQaIdColumn,
+      instructionFlags,
       possibleDuplicates: duplicates.slice(0, 20),
       possibleDuplicateCount: duplicates.length,
     };
@@ -379,10 +398,10 @@ const buildVersion = async (plan: Plan): Promise<{ versionId: number; versionNo:
       const batch = plan.newChunks.slice(off, off + INSERT_BATCH);
       const { rows } = await client.query<{ id: number; qa_id: string; chunk_index: number }>(
         `INSERT INTO lecture_qna_chunks
-           (lecture_id, topic, question, answer, chunk_text, chunk_index, start_time, end_time, keywords, llm_name, qa_id, content_hash)
-         SELECT $1, t.topic, t.question, t.answer, t.chunk_text, t.chunk_index, t.start_time, t.end_time, t.keywords, t.llm_name, t.qa_id, t.content_hash
-         FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[])
-              AS t(topic, question, answer, chunk_text, chunk_index, start_time, end_time, keywords, llm_name, qa_id, content_hash)
+           (lecture_id, topic, question, answer, chunk_text, chunk_index, start_time, end_time, keywords, llm_name, qa_id, content_hash, embedding_input, source_locator)
+         SELECT $1, t.topic, t.question, t.answer, t.chunk_text, t.chunk_index, t.start_time, t.end_time, t.keywords, t.llm_name, t.qa_id, t.content_hash, t.embedding_input, t.source_locator
+         FROM unnest($2::text[], $3::text[], $4::text[], $5::text[], $6::int[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::text[], $14::text[])
+              AS t(topic, question, answer, chunk_text, chunk_index, start_time, end_time, keywords, llm_name, qa_id, content_hash, embedding_input, source_locator)
          RETURNING id, qa_id, chunk_index`,
         [
           plan.lectureId,
@@ -391,6 +410,7 @@ const buildVersion = async (plan: Plan): Promise<{ versionId: number; versionNo:
           batch.map(c => c.fields.start_time), batch.map(c => c.fields.end_time),
           batch.map(c => c.fields.keywords), batch.map(c => c.fields.llm_name),
           batch.map(c => c.qaId), batch.map(c => c.contentHash),
+          batch.map(c => c.embeddingInput), batch.map(c => c.sourceLocator),
         ]
       );
       for (const r of rows) created.set(`${r.qa_id}#${r.chunk_index}`, r.id);
@@ -528,7 +548,7 @@ interface VersionRow {
 // Load the pending chunks result.
 const pendingChunks = async (versionId: number) => {
   const { rows } = await query<{ id: number; chunk_text: string }>(
-    `SELECT c.id, c.chunk_text
+    `SELECT c.id, COALESCE(c.embedding_input, c.chunk_text) AS chunk_text
      FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id
      WHERE d.version_id = $1 AND c.local_embedding IS NULL
      ORDER BY c.id`,
@@ -1417,7 +1437,7 @@ export async function retryMissingEmbeddings(
   }
 
   const { rows: missing } = await query<{ id: number; chunk_text: string }>(
-    `SELECT c.id, c.chunk_text
+    `SELECT c.id, COALESCE(c.embedding_input, c.chunk_text) AS chunk_text
      FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id
      WHERE d.version_id = $1 AND c.local_embedding IS NULL
      ORDER BY c.id`, [versionId]);

@@ -169,7 +169,7 @@ def identify_pdf_pages(doc):
     return selected
 
 
-def visual_pages(data, extension, limit, canonical_pdf_path=None):
+def visual_pages(data, extension, limit, canonical_pdf_path=None, offset=0):
     if extension in (".pptx", ".ppt"):
         targets = slide_visual_indexes(data, extension)
         # Keep a canonical PDF even when structural inspection finds no visual
@@ -209,12 +209,11 @@ def visual_pages(data, extension, limit, canonical_pdf_path=None):
         # python-docx; only genuine embedded images (or blank/scanned pages) need
         # vision. Skipped pages are reported so the caller can flag them.
         targets, skipped_idx = identify_docx_pages(doc)
-    if len(targets) > limit:
-        raise ValueError(f"Document has {len(targets)} visually significant pages; limit is {limit}. Split it into smaller documents instead of silently skipping diagrams.")
     if any(i >= len(doc) for i in targets):
         raise ValueError("Rendered presentation page count does not match slide count")
     return {
-        "pages": [{"locator": f"{name} {i + 1}", "image": to_jpeg(doc[i])} for i in targets],
+        "total": len(targets),
+        "pages": [{"locator": f"{name} {i + 1}", "image": to_jpeg(doc[i])} for i in targets[offset:offset + limit]],
         "skipped": [f"{name} {i + 1}" for i in skipped_idx],
     }
 
@@ -235,15 +234,16 @@ def main():
     parser.add_argument("--extension", required=True, choices=[".pdf", ".pptx", ".ppt", ".docx"])
     parser.add_argument("--max-bytes", type=int, default=10 * 1024 * 1024)
     parser.add_argument("--max-visual-pages", type=int, default=MAX_VISUAL_PAGES)
+    parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--canonical-pdf", help="Persist the exact PDF used for page rendering in the upload job directory")
     args = parser.parse_args()
     try:
-        if not 1 <= args.max_bytes <= 25 * 1024 * 1024 or not 1 <= args.max_visual_pages <= 50:
+        if not 1 <= args.max_bytes <= 25 * 1024 * 1024 or not 1 <= args.max_visual_pages <= 50 or not 0 <= args.offset <= MAX_PAGES:
             raise ValueError("Invalid visual processing limits")
         data = sys.stdin.buffer.read(args.max_bytes + 1)
         if len(data) > args.max_bytes or not data:
             raise ValueError("File exceeds the configured upload limit")
-        print(json.dumps(visual_pages(data, args.extension, args.max_visual_pages, args.canonical_pdf)))
+        print(json.dumps(visual_pages(data, args.extension, args.max_visual_pages, args.canonical_pdf, args.offset)))
     except Exception as exc:
         print(json.dumps({"error": str(exc)[:250]}))
         sys.exit(2)

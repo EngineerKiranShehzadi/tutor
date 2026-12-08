@@ -28,7 +28,7 @@ export const searchChunkCandidates = async (
       const { rows } = await query<ScoredChunk>(
         `SELECT
            id, lecture_id, topic, question, answer,
-           chunk_text, chunk_index, start_time, end_time, keywords,
+           chunk_text, chunk_index, start_time, end_time, keywords, source_locator,
            1 - (local_embedding <=> $1::vector) AS similarity
          FROM lecture_qna_chunks
          WHERE lecture_id = $2

@@ -115,6 +115,7 @@ export interface QnaChunk {
   chunk_text: string;
   start_time: string | null;
   end_time: string | null;
+  source_locator?: string | null;
   keywords: string | null;
   // Position of this chunk among the pieces a long answer was split into
   // (0 for a row that fit as a single chunk). Optional because several

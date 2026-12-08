@@ -53,6 +53,13 @@ def zip_guard(data, max_bytes=MAX_BYTES):
                 raise ValueError("Office file contains an oversized entry")
             if any(i.flag_bits & 0x1 for i in entries):
                 raise ValueError("Encrypted Office files are not supported")
+            expanded = 0
+            for entry in entries:
+                with archive.open(entry) as member:
+                    while block := member.read(64 * 1024):
+                        expanded += len(block)
+                        if expanded > MAX_ZIP_EXPANDED:
+                            raise ValueError("Office file expands beyond the safe size limit")
     except zipfile.BadZipFile as exc:
         raise ValueError("This is not a valid DOCX or PPTX file") from exc
 
@@ -335,6 +342,7 @@ def convert_legacy_ppt(data):
                 cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE, timeout=25, check=False,
                 env={**os.environ, "HOME": tmp},
+                preexec_fn=bounded_office_memory if os.name == "posix" else None,
             )
         except subprocess.TimeoutExpired as exc:
             raise ValueError("Legacy .ppt conversion timed out; split the presentation") from exc
@@ -469,25 +477,42 @@ def extract(data, extension, include_empty=False, max_bytes=MAX_BYTES):
     return {"units": units, "warnings": warnings}
 
 
-def main():
-    # Bound CPU and virtual memory on Unix/Linux hosts. Node also enforces a
-    # wall-clock timeout, so malformed inputs cannot block API workers forever.
+def apply_resource_limits(memory_mb, cpu_seconds):
     try:
         import resource
-        resource.setrlimit(resource.RLIMIT_AS, (512 * 1024 * 1024, 512 * 1024 * 1024))
-        resource.setrlimit(resource.RLIMIT_CPU, (20, 22))
-    except (ImportError, OSError, ValueError):
-        pass
+    except ImportError:
+        return
+    cap = memory_mb * 1024 * 1024
+    current_hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+    hard = 3 * cap if current_hard == resource.RLIM_INFINITY else min(3 * cap, current_hard)
+    resource.setrlimit(resource.RLIMIT_AS, (min(cap, hard), hard))
+    cpu_hard = resource.getrlimit(resource.RLIMIT_CPU)[1]
+    if cpu_hard == resource.RLIM_INFINITY:
+        cpu_hard = cpu_seconds + 2
+    resource.setrlimit(resource.RLIMIT_CPU, (min(cpu_seconds, cpu_hard), cpu_hard))
 
+
+def bounded_office_memory():
+    import resource
+    _, hard = resource.getrlimit(resource.RLIMIT_AS)
+    maximum = 1536 * 1024 * 1024
+    cap = maximum if hard == resource.RLIM_INFINITY else min(hard, maximum)
+    resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+
+
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--extension", required=True)
     parser.add_argument("--allow-visual", action="store_true")
     parser.add_argument("--max-bytes", type=int, default=MAX_BYTES)
+    parser.add_argument("--memory-mb", type=int, default=512)
+    parser.add_argument("--cpu-seconds", type=int, default=20)
     args = parser.parse_args()
     if not 1 <= args.max_bytes <= 25 * 1024 * 1024:
         print(json.dumps({"error": "Document upload cap must be between 1 byte and 25 MB"}))
         sys.exit(2)
     try:
+        apply_resource_limits(args.memory_mb, args.cpu_seconds)
         data = sys.stdin.buffer.read(args.max_bytes + 1)
         print(json.dumps(extract(data, args.extension, args.allow_visual, args.max_bytes), ensure_ascii=False))
     except Exception as exc:

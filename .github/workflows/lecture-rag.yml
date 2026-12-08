@@ -1,0 +1,65 @@
+name: Lecture RAG and ingestion
+
+on:
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/lecture-rag.yml'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: offline-test
+          POSTGRES_DB: rag_ci_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rag_ci_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:offline-test@127.0.0.1:5432/rag_ci_test
+      DB_HOST: 127.0.0.1
+      DB_NAME: rag_ci_test
+      NODE_ENV: test
+      DB_PASSWORD: offline-test
+      JWT_SECRET: offline-test-access-secret-at-least-32-bytes
+      JWT_REFRESH_SECRET: offline-test-refresh-secret-at-least-32-bytes
+      GUARDRAIL_LLM_ENABLED: 'true'
+      DOCUMENT_VISION_ENABLED: 'false'
+      EMBEDDING_PROVIDER: local-http
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r backend/scripts/document_requirements.txt
+      - run: python -m unittest discover -s backend/scripts -p 'test_*.py' -v
+      - working-directory: backend
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          npm run db:setup
+          npm test
+          node --test tests/*.test.cjs evaluation/*.test.cjs
+          node_modules/.bin/ts-node --transpile-only src/scripts/test-rag-clarification-db.ts
+          node_modules/.bin/ts-node --transpile-only src/scripts/test-rag-shared-memory-db.ts
+      - working-directory: frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run typecheck
+          node --test tests/*.test.cjs

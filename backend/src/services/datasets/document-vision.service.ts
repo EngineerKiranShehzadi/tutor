@@ -1,3 +1,4 @@
+import { isolateDocumentWorker, killDocumentWorker } from './document-worker';
 import { spawn } from 'child_process';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -9,44 +10,44 @@ export interface VisualPage { locator: string; image: string }
 export interface VisionUnit { locator: string; text: string }
 const SCRIPT = path.resolve(__dirname, '../../../scripts/render_document_visuals.py');
 const MAX_RENDER_OUTPUT = 18 * 1024 * 1024;
-const PAGE_LIMIT = 50;
+const PAGE_LIMIT = env.DOCUMENT.VISION_CANDIDATES;
 const IMAGE_CONCURRENCY = 3;
-const MODEL = process.env.DOCUMENT_VISION_MODEL || 'gpt-4.1-mini';
-const ENABLED = process.env.DOCUMENT_VISION_ENABLED !== 'false';
+const MODEL = env.DOCUMENT.VISION_MODEL;
+const ENABLED = env.DOCUMENT.VISION_ENABLED;
 
 // Render the visual pages.
-async function renderVisualPages(buffer: Buffer, extension: string, canonicalPdfPath: string): Promise<{ pages: VisualPage[]; skipped: string[] }> {
+async function renderVisualPages(buffer: Buffer, extension: string, canonicalPdfPath: string, offset: number): Promise<{ pages: VisualPage[]; skipped: string[]; total: number }> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.env.DOCUMENT_EXTRACT_PYTHON || 'python3',
+    const child = spawn(env.DOCUMENT.PYTHON,
       [SCRIPT, '--extension', extension, '--max-bytes', String(Math.min(env.DATASET.MAX_UPLOAD_BYTES, 25 * 1024 * 1024)),
-        '--max-visual-pages', String(PAGE_LIMIT), '--canonical-pdf', canonicalPdfPath],
-      { shell: false, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+        '--max-visual-pages', String(PAGE_LIMIT), '--offset', String(offset), '--canonical-pdf', canonicalPdfPath],
+      { shell: false, detached: isolateDocumentWorker, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
     let output = '';
     let bytes = 0;
     let settled = false;
     // Resolve or reject the pending operation.
-    const settle = (err?: Error, result?: { pages: VisualPage[]; skipped: string[] }) => {
+    const settle = (err?: Error, result?: { pages: VisualPage[]; skipped: string[]; total: number }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       if (err) reject(err);
-      else resolve(result || { pages: [], skipped: [] });
+      else resolve(result || { pages: [], skipped: [], total: 0 });
     };
     const timer = setTimeout(() => {
-      child.kill('SIGKILL');
+      killDocumentWorker(child);
       settle(new AppError('Visual document rendering timed out. Try a smaller file.', 422));
-    }, 90000);
+    }, env.DOCUMENT.VISION_TIMEOUT_MS);
     child.stdout.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
       if (bytes > MAX_RENDER_OUTPUT) {
-        child.kill('SIGKILL');
+        killDocumentWorker(child);
         settle(new AppError('Too much visual content. Split this document into smaller files.', 413));
       } else output += chunk.toString('utf8');
     });
     child.on('error', () => settle(new AppError('Visual extraction environment is unavailable. Install Python vision requirements and LibreOffice for presentations.', 503)));
     child.on('close', code => {
       if (settled) return;
-      let parsed: { pages?: VisualPage[]; skipped?: string[]; error?: string };
+      let parsed: { pages?: VisualPage[]; skipped?: string[]; total?: number; error?: string };
       try { parsed = JSON.parse(output); }
       catch { settle(new AppError('Could not render visual content.', 422)); return; }
       if (code !== 0 || parsed.error) {
@@ -56,12 +57,12 @@ async function renderVisualPages(buffer: Buffer, extension: string, canonicalPdf
       const skipped = parsed.skipped ?? [];
       if (!Array.isArray(parsed.pages) || parsed.pages.length > PAGE_LIMIT ||
           parsed.pages.some(p => !/^((Page|Slide) \d+)$/.test(p.locator) || typeof p.image !== 'string' || p.image.length > 600000) ||
-          !Array.isArray(skipped) || skipped.length > PAGE_LIMIT ||
+          !Array.isArray(skipped) || skipped.length > 500 ||
           skipped.some(s => typeof s !== 'string' || !/^((Page|Slide) \d+)$/.test(s))) {
         settle(new AppError('Invalid visual rendering output.', 422));
         return;
       }
-      settle(undefined, { pages: parsed.pages, skipped });
+      settle(undefined, { pages: parsed.pages, skipped, total: parsed.total ?? parsed.pages.length });
     });
     child.stdin.on('error', () => undefined);
     child.stdin.end(buffer);
@@ -248,15 +249,17 @@ export function visualTimeConflict(description: string, sourceText: string): boo
 }
 
 // Enrich the document with vision.
+export type VisualScan = { processed: number; total: number };
+
 export async function enrichDocumentWithVision(
-  buffer: Buffer, extension: string, units: VisionUnit[]
-): Promise<{ units: VisionUnit[]; warnings: string[]; visualReviewPages: VisualReviewPage[] }> {
+  buffer: Buffer, extension: string, units: VisionUnit[], offset = 0
+): Promise<{ units: VisionUnit[]; warnings: string[]; visualReviewPages: VisualReviewPage[]; visualScan?: VisualScan }> {
   if (!['.pdf', '.ppt', '.pptx', '.docx'].includes(extension)) return { units, warnings: [], visualReviewPages: [] };
   if (!ENABLED) return { units, warnings: ['Visual review required: visual analysis is explicitly disabled, so inspect the original document pages before applying.'], visualReviewPages: [] };
   const jobDir = await mkdtemp(path.join(tmpdir(), 'askaitutor-visual-'));
   const canonicalPdfPath = path.join(jobDir, 'canonical.pdf');
   try {
-    return await enrichDocumentWithVisionInJob(buffer, extension, units, canonicalPdfPath);
+    return await enrichDocumentWithVisionInJob(buffer, extension, units, canonicalPdfPath, offset);
   } finally {
     await rm(jobDir, { recursive: true, force: true });
   }
@@ -264,9 +267,10 @@ export async function enrichDocumentWithVision(
 
 // Enrich the document with vision in job.
 async function enrichDocumentWithVisionInJob(
-  buffer: Buffer, extension: string, units: VisionUnit[], canonicalPdfPath: string
-): Promise<{ units: VisionUnit[]; warnings: string[]; visualReviewPages: VisualReviewPage[] }> {
-  const { pages, skipped } = await renderVisualPages(buffer, extension, canonicalPdfPath);
+  buffer: Buffer, extension: string, units: VisionUnit[], canonicalPdfPath: string, offset: number
+): Promise<{ units: VisionUnit[]; warnings: string[]; visualReviewPages: VisualReviewPage[]; visualScan?: VisualScan }> {
+  const { pages, skipped, total } = await renderVisualPages(buffer, extension, canonicalPdfPath, offset);
+  const visualScan = { processed: Math.min(total, offset + pages.length), total };
   if (!pages.length && !skipped.length) return { units, warnings: [], visualReviewPages: [] };
   const all = new Map(units.map(u => [u.locator, u.text]));
   const sourceText = units.map(u => u.text).join('\n');
@@ -300,7 +304,7 @@ async function enrichDocumentWithVisionInJob(
         warnings.push('Visual structure metadata for ' + batch[j].locator + ' had invalid optional fields (' + response[j].structureWarnings!.join(', ') + '); these fields were omitted. Review this page before applying.');
       }
       const hasEvidence = response[j].visualEvidence.length > 0;
-      const confident = response[j].confidence >= 0.8;
+      const confident = response[j].confidence >= env.DOCUMENT.VISION_CONFIDENCE;
       const isReviewCandidate = response[j].relevant || hasEvidence || !confident;
       if (isReviewCandidate) {
         const reason = !hasEvidence
@@ -375,8 +379,8 @@ async function enrichDocumentWithVisionInJob(
   const statusText = [...groupedStatuses.entries()]
     .map(([status, locators]) => status + ': ' + locators.join(', '))
     .join(' | ');
-  warnings.push('Per-page visual scan: checked ' + pages.length + '/' + pages.length + ' ' + scope + '. ' + statusText);
+  warnings.push(`Per-page visual scan: analyzed ${visualScan.processed} of ${total} ${scope}. ${statusText}`);
   if (skipped.length) warnings.push('Skipped visual analysis on ' + skipped.length + ' text-only page(s) with no embedded image (their content is already captured as text): ' + skipped.join(', ') + '. Open the original only if one of these holds a hand-drawn diagram the text misses.');
   if (explanations.size) warnings.push('Vision-grounded descriptions from ' + explanations.size + ' diagram-bearing page(s)/slide(s) were joined with their source text. Inspect important diagrams for model interpretation errors.');
-  return { units: mergeVisionIntoUnits(units, explanations), warnings, visualReviewPages };
+  return { units: mergeVisionIntoUnits(units, explanations), warnings, visualReviewPages, visualScan };
 }

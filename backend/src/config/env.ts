@@ -171,6 +171,20 @@ export const env = {
 
   // Dataset pipeline (dataset-version.service.ts). How long to wait before
   // retrying a build that is paused because the embedding service is down.
+  DOCUMENT: {
+    PYTHON: nonBlank('DOCUMENT_EXTRACT_PYTHON', 'python3'),
+    TIMEOUT_MS: positiveInt('DOCUMENT_EXTRACT_TIMEOUT_MS', 30000),
+    MEMORY_MB: positiveInt('DOCUMENT_EXTRACT_MEMORY_MB', 512),
+    CPU_SECONDS: positiveInt('DOCUMENT_EXTRACT_CPU_SECONDS', 20),
+    VISION_ENABLED: optional('DOCUMENT_VISION_ENABLED', 'true') === 'true',
+    VISION_MODEL: nonBlank('DOCUMENT_VISION_MODEL', 'gpt-4.1-mini'),
+    VISION_TIMEOUT_MS: positiveInt('DOCUMENT_VISION_RENDER_TIMEOUT_MS', 90000),
+    VISION_CANDIDATES: Math.min(50, positiveInt('DOCUMENT_VISION_CANDIDATES', 50)),
+    VISION_CONFIDENCE: 0.8,
+    EMBEDDING_CONTEXT_HEADER: optional('DOCUMENT_EMBEDDING_CONTEXT_HEADER', 'true') === 'true',
+    EMBED_QUESTION_ONLY: optional('DATASET_QA_EMBED_QUESTION_ONLY', 'false') === 'true',
+  },
+
   DATASET: {
     RETRY_DELAY_MS: positiveInt('DATASET_RETRY_DELAY_MS', 15000),
     // Chunks per embedding request; 1 = per-chunk (/embed). Batching is meant for a

@@ -1,3 +1,4 @@
+import { isolateDocumentWorker, killDocumentWorker } from './document-worker';
 import { spawn } from 'child_process';
 import { createHash } from 'crypto';
 import path from 'path';
@@ -5,7 +6,7 @@ import { AppError } from '../../middleware/errorHandler';
 import type { RawRow } from './chunk.service';
 import { env } from '../../config/env';
 import { enrichDocumentWithVision } from './document-vision.service';
-import type { VisualReviewPage } from './document-vision.service';
+import type { VisualReviewPage, VisualScan } from './document-vision.service';
 import { parseLogicalSections } from './document-semantic-chunk.service';
 
 // The document boundary is isolated from the existing Excel parser and version
@@ -20,15 +21,15 @@ export const supportedDatasetExtension = (filename: string): string | null => {
 };
 
 type Unit = { locator: string; text: string };
-export type ExtractionResult = { units: Unit[]; warnings: string[]; visualReviewPages?: VisualReviewPage[] };
+export type ExtractionResult = { units: Unit[]; warnings: string[]; visualReviewPages?: VisualReviewPage[]; visualScan?: VisualScan };
 export type DocumentQualityReport = {sourceUnits:number;sourceCharacters:number;qaRecords:number;proseRecords:number;qaChildRecords:number;outputRecords:number;warnings:number};
-export type DocumentRowsResult = { rows: RawRow[]; warnings: string[]; units: number; quality: DocumentQualityReport; visualReviewPages: VisualReviewPage[] };
+export type DocumentRowsResult = { rows: RawRow[]; warnings: string[]; units: number; quality: DocumentQualityReport; visualReviewPages: VisualReviewPage[]; visualScan?: VisualScan };
 
-const PYTHON_BIN = process.env.DOCUMENT_EXTRACT_PYTHON || 'python3';
+const PYTHON_BIN = env.DOCUMENT.PYTHON;
 const EXTRACT_SCRIPT = path.resolve(__dirname, '../../../scripts/extract_document.py');
 const MAX_RESULT_BYTES = 4_000_000;
 const MAX_DOCUMENT_BYTES = Math.min(env.DATASET.MAX_UPLOAD_BYTES, 25 * 1024 * 1024); // 900k Unicode characters can occupy >1 MB in JSON
-const EXTRACT_TIMEOUT_MS = 30_000;
+const EXTRACT_TIMEOUT_MS = env.DOCUMENT.TIMEOUT_MS;
 
 // Extract the text only.
 const extractTextOnly = (buffer: Buffer, extension: string): Promise<ExtractionResult> => {
@@ -39,8 +40,9 @@ const extractTextOnly = (buffer: Buffer, extension: string): Promise<ExtractionR
     throw new AppError('Document is empty or exceeds the upload size limit', 413);
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(PYTHON_BIN, [EXTRACT_SCRIPT, '--extension', extension, '--allow-visual', '--max-bytes', String(MAX_DOCUMENT_BYTES)], {
-      shell: false, stdio: ['pipe', 'pipe', 'ignore'], // discard untrusted parser stderr; never log document contents
+    const child = spawn(PYTHON_BIN, [EXTRACT_SCRIPT, '--extension', extension, '--allow-visual', '--max-bytes', String(MAX_DOCUMENT_BYTES),
+      '--memory-mb', String(env.DOCUMENT.MEMORY_MB), '--cpu-seconds', String(env.DOCUMENT.CPU_SECONDS)], {
+      shell: false, detached: isolateDocumentWorker, stdio: ['pipe', 'pipe', 'ignore'], // discard untrusted parser stderr; never log document contents
       env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
     });
     let settled = false;
@@ -54,13 +56,13 @@ const extractTextOnly = (buffer: Buffer, extension: string): Promise<ExtractionR
       if (err) reject(err); else resolve(result!);
     };
     const timer = setTimeout(() => {
-      child.kill('SIGKILL');
+      killDocumentWorker(child);
       settle(new AppError('Document extraction timed out. Please upload a smaller file.', 422));
     }, EXTRACT_TIMEOUT_MS);
     child.stdout.on('data', (chunk: Buffer) => {
       outputSize += chunk.length;
       if (outputSize > MAX_RESULT_BYTES) {
-        child.kill('SIGKILL');
+        killDocumentWorker(child);
         settle(new AppError('Document contains too much text. Please split the file.', 413));
       } else {
         output += chunk.toString('utf8');
@@ -94,14 +96,18 @@ const EXTRACTION_CACHE_MS = 10 * 60_000;
 const EXTRACTION_CACHE_LIMIT = 8;
 
 // Run the document extractor.
-export async function runDocumentExtractor(buffer: Buffer, extension: string): Promise<ExtractionResult> {
-  const digest = createHash('sha256').update(extension).update(buffer).digest('hex');
+export async function runDocumentExtractor(buffer: Buffer, extension: string, visualBatches = 1): Promise<ExtractionResult> {
+  const digest = createHash('sha256').update(extension).update(buffer).digest('hex') + ':' + visualBatches;
   const found = extractionCache.get(digest);
   if (found && found.expiresAt > Date.now()) return found.result;
   if (found) extractionCache.delete(digest);
-  const textResult = await extractTextOnly(buffer, extension);
-  const enriched = await enrichDocumentWithVision(buffer, extension, textResult.units);
-  const result = { units: enriched.units, warnings: [...textResult.warnings, ...enriched.warnings], visualReviewPages: enriched.visualReviewPages };
+  const previous = visualBatches > 1 ? await runDocumentExtractor(buffer, extension, visualBatches - 1) : undefined;
+  if (previous && (!previous.visualScan || previous.visualScan.processed >= previous.visualScan.total)) return previous;
+  const textResult = previous ?? await extractTextOnly(buffer, extension);
+  const enriched = await enrichDocumentWithVision(buffer, extension, textResult.units, previous?.visualScan?.processed);
+  const result = { units: enriched.units,
+    warnings: [...textResult.warnings.filter(warning => !warning.startsWith('Per-page visual scan:')), ...enriched.warnings],
+    visualReviewPages: [...(previous?.visualReviewPages ?? []), ...enriched.visualReviewPages], visualScan: enriched.visualScan };
   for (const [key, entry] of extractionCache) if (entry.expiresAt <= Date.now()) extractionCache.delete(key);
   if (extractionCache.size >= EXTRACTION_CACHE_LIMIT) extractionCache.delete(extractionCache.keys().next().value!);
   extractionCache.set(digest, { expiresAt: Date.now() + EXTRACTION_CACHE_MS, result });
@@ -197,7 +203,7 @@ export const documentToRows = async (
   }
   if (!rows.length) throw new AppError('Document does not contain usable text', 422);
   const warnings=extracted.warnings.slice(0,100);
-  return { rows, warnings, units: extracted.units.length, visualReviewPages: extracted.visualReviewPages ?? [],
+  return { rows, warnings, units: extracted.units.length, visualReviewPages: extracted.visualReviewPages ?? [], visualScan: extracted.visualScan,
     quality:{sourceUnits:extracted.units.length,sourceCharacters:extracted.units.reduce((n,u)=>n+u.text.length,0),
       qaRecords,proseRecords,qaChildRecords,outputRecords:rows.length,warnings:warnings.length} };
 };

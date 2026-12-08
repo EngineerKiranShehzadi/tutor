@@ -24,7 +24,7 @@ export const searchChunksFts = async (
   const { rows } = await query<QnaChunk & { ftsRank: number }>(
     `SELECT
        id, lecture_id, topic, question, answer,
-       chunk_text, chunk_index, start_time, end_time, keywords,
+       chunk_text, chunk_index, start_time, end_time, keywords, source_locator,
        ts_rank_cd(search_vector, websearch_to_tsquery('english', $1)) AS "ftsRank"
      FROM lecture_qna_chunks
      WHERE lecture_id = $2

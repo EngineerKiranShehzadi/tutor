@@ -89,6 +89,7 @@ const noLlmDeps: AskLectureAgentDeps = {
   runInputGuardrails: async question => ({ action: 'ALLOW', sanitizedInput: question, metadata: {} }),
   decomposeQuery: async effectiveQuery => ({ mode: 'DIRECT', effectiveQuery, subqueries: [], reason: 'NOT_COMPOUND', llmUsed: false }),
   generateGreeting: async () => 'Hello (stubbed greeting).',
+  runOutputGuardrail: stubOutputGuardrail,
 };
 
 // ── Shared harness ────────────────────────────────────────────────────

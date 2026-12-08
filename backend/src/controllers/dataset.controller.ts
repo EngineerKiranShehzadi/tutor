@@ -1,3 +1,4 @@
+import { env } from '../config/env';
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from '../types';
 import { getLectureById, updateLectureDatasetLocation } from '../services/courses/lecture.service';
@@ -61,6 +62,11 @@ export const uploadDataset = async (
   const body = (req.body ?? {}) as Record<string, string | undefined>;
   const mode = (body['mode'] ?? 'MERGE').toUpperCase() as DatasetMode;
   const dryRun = body['dryRun'] === 'true';
+  const visualBatches = Number(body.visualBatches ?? 1);
+  if (!Number.isSafeInteger(visualBatches) || visualBatches < 1 || visualBatches > Math.ceil(500 / env.DOCUMENT.VISION_CANDIDATES)) {
+    sendError(res, 'Invalid visual analysis batch count.', 400);
+    return;
+  }
   const confirmRemovals = body['confirmRemovals'] !== undefined && body['confirmRemovals'] !== ''
     ? parseInt(body['confirmRemovals'], 10)
     : undefined;
@@ -86,7 +92,7 @@ export const uploadDataset = async (
       : isSubtitleExtension(extension)
         ? subtitleToRows(file.originalname, file.buffer, extension)
         : (extension === '.txt' ? timestampedTextToRows(file.originalname, file.buffer) : null)
-          ?? await documentToRows(file.originalname, await runDocumentExtractor(file.buffer, extension));
+          ?? await documentToRows(file.originalname, await runDocumentExtractor(file.buffer, extension, visualBatches));
     // Subtitle rows do not carry visual review metadata; document rows do.
     const documentRows = isDocumentRowsResult(document) ? document : null;
     const visualReviewPages = documentRows?.visualReviewPages ?? [];
@@ -147,12 +153,17 @@ export const uploadDataset = async (
       },
     });
 
+    const extractionWarnings = [...(document?.warnings ?? [])];
+    if (result.preview.instructionFlags) {
+      extractionWarnings.push(`Prompt instruction patterns detected in ${result.preview.instructionFlags} source record(s). Inspect the text in the preview before publishing.`);
+    }
+
     if (result.kind === 'DRY_RUN') {
-      sendSuccess(res, 'Dry run — nothing was changed.', { lectureId, preview: result.preview, previews: result.previews, extractionWarnings: document?.warnings ?? [], documentQuality: effectiveDocumentQuality, visualReviewPages, previewRows: document && dryRun ? (effectiveRows ?? document.rows).map((row, index) => ({ index: index + 1, question: row.question, answer: row.answer, topic: row.topic, source: row.start_time })) : undefined });
+      sendSuccess(res, 'Dry run — nothing was changed.', { lectureId, preview: result.preview, previews: result.previews, extractionWarnings, documentQuality: effectiveDocumentQuality, visualReviewPages, visualScan: documentRows?.visualScan, previewRows: document && dryRun ? (effectiveRows ?? document.rows).map((row, index) => ({ index: index + 1, question: row.question, answer: row.answer, topic: row.topic, source: row.start_time })) : undefined });
       return;
     }
     if (result.kind === 'NOOP') {
-      sendSuccess(res, 'The uploaded file matches the active dataset — nothing to update.', { lectureId, preview: result.preview, extractionWarnings: document?.warnings ?? [], documentQuality: effectiveDocumentQuality });
+      sendSuccess(res, 'The uploaded file matches the active dataset — nothing to update.', { lectureId, preview: result.preview, extractionWarnings, documentQuality: effectiveDocumentQuality });
       return;
     }
 
@@ -161,7 +172,7 @@ export const uploadDataset = async (
     // only starts below); the lecture's own status is not reported (it stays
     // READY when a dataset is live, EMBEDDING for a first upload).
     sendSuccess(res, 'Dataset uploaded. Building the new version in the background; the current dataset stays live until it is complete.', {
-      lectureId, versionStatus: result.versionStatus, versionId: result.versionId, versionNo: result.versionNo, preview: result.preview, extractionWarnings: document?.warnings ?? [], documentQuality: effectiveDocumentQuality,
+      lectureId, versionStatus: result.versionStatus, versionId: result.versionId, versionNo: result.versionNo, preview: result.preview, extractionWarnings, documentQuality: effectiveDocumentQuality,
     });
 
     // Embed + validate + publish asynchronously so the HTTP response is already sent
