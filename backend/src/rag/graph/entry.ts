@@ -390,7 +390,7 @@ export const askLectureAgent = async (
       return {
         category, application, needsClarification: needsClarification && !clarificationRound, clarifyingQuestion, subQueries, socraticTurn,
         history: historyTurns, standaloneQuery: socraticState?.anchorQuestion ?? analysis.standaloneQuery,
-        memoryEligible: !clarificationRound && category === 'fact' && !application && !socraticTurn && !subQueries.length && !isContextDependent(question),
+        memoryEligible: !clarificationRound && source !== 'llm-fallback' && category === 'fact' && !application && !socraticTurn && !subQueries.length && !isContextDependent(question),
       };
     }
 
@@ -517,7 +517,7 @@ export const askLectureAgent = async (
   };
 
   const memory: RagNodes['memory'] = async ({
-    maskedQuestion: question, guardrailResult, answerPromptVersion, pinnedDatasetVersionId, memoryEligible: useAnswerMemory,
+    maskedQuestion: question, guardrailResult, answerPromptVersion, pinnedDatasetVersionId, memoryEligible: useAnswerMemory, standaloneQuery,
   }) => {
     const piiMasked = guardrailResult.action === 'SANITIZE';
     let precomputedEmbedding: number[] | null = null;
@@ -535,7 +535,7 @@ export const askLectureAgent = async (
       const memoryResult = await trace.span(
         'exact-memory-lookup', // also covers the optional semantic sub-lookup when enabled
         () => lookupAnswerMemory({
-          studentId, lectureId, question, generateEmbedding, answerPromptVersion,
+          studentId, lectureId, question, generateEmbedding, answerPromptVersion, lectureShared: true,
           datasetVersionId: pinnedDatasetVersionId,
         }),
         r => ({
@@ -550,16 +550,9 @@ export const askLectureAgent = async (
       memoryResultAttr = memoryResult.lookupFailed ? 'LOOKUP_FAILED' : memoryResult.hit ? (memoryResult.hit.matchType === 'EXACT' ? 'EXACT_HIT' : 'SEMANTIC_HIT') : 'MISS';
 
       if (memoryResult.hit) {
-        currentStage = 'record-memory-hit';
-        const recordMemoryHit = deps.recordMemoryHit ?? (await import('../../services/retrieval/rag-answer-memory.service')).recordMemoryHit;
-        await trace.span(
-          'record-memory-hit',
-          () => recordMemoryHit(memoryResult.hit!.memoryId),
-          () => ({ memoryId: memoryResult.hit!.memoryId })
-        );
         return {
           answer: memoryResult.hit.answer, sources: memoryResult.hit.chunks,
-          responseStatus: 'MEMORY_HIT_ANSWERED', memoryResult: memoryResultAttr,
+          responseStatus: 'MEMORY_HIT_ANSWERED', memoryResult: memoryResultAttr, memoryHitId: memoryResult.hit.memoryId,
         };
       }
 
@@ -567,7 +560,8 @@ export const askLectureAgent = async (
     }
 
     return {
-      questionEmbedding: precomputedEmbedding, memoryDatasetVersionId, memoryResult: memoryResultAttr,
+      questionEmbedding: retrievalQueryKey(standaloneQuery) === retrievalQueryKey(question) ? precomputedEmbedding : null,
+      memoryEmbedding: precomputedEmbedding, memoryDatasetVersionId, memoryResult: memoryResultAttr,
       memoryEligible: useAnswerMemory && !piiMasked,
     };
   };
@@ -948,7 +942,7 @@ export const askLectureAgent = async (
     // answer, and a later retrieval fix (e.g. hybrid search) that would have
     // found the real answer never gets the chance — the cached refusal keeps
     // being served instead (2026-11-03 RAG test, Finding 2 follow-up).
-    if (state.memoryEligible && responseStatus === 'ANSWERED' && guardrailOutcome?.verified && sources.length > 0) {
+    if (state.memoryEligible && responseStatus === 'ANSWERED' && guardrailOutcome?.verified && !guardrailOutcome.piiDetected && sources.length > 0) {
       currentStage = 'write-answer-memory';
       try {
         const memoryService = await import('../../services/retrieval/rag-answer-memory.service');
@@ -960,13 +954,15 @@ export const askLectureAgent = async (
         // guard would not catch it.
         const datasetVersionId = pinnedVersionId ?? memoryDatasetVersionId;
         if (datasetVersionId === null) throw new Error('lecture has no active dataset version');
-        const memoryEmbedding = questionEmbedding ?? await generateEmbedding(retrievalQuery, true);
-        await trace.span(
+        const memoryEmbedding = state.memoryEmbedding ?? (retrievalQueryKey(retrievalQuery) === retrievalQueryKey(question) ? questionEmbedding : null)
+          ?? await generateEmbedding(question, true);
+        const written = await trace.span<void | boolean>(
           'write-answer-memory',
           () => writeAnswerMemory({
             studentId,
             lectureId,
             sourceChatHistoryId: savedEntryId,
+            lectureShared: true,
             originalQuestion: question,
             retrievalQuery,
             answer,
@@ -977,13 +973,17 @@ export const askLectureAgent = async (
           }),
           () => ({ writeAttempted: true, sourceChunkCount: chunkIds.length })
         );
-        if (memoryResultAttr === 'MISS') memoryResultAttr = 'ENTRY_CREATED';
+        if (memoryResultAttr === 'MISS') memoryResultAttr = written === false ? 'WRITE_FAILED' : 'ENTRY_CREATED';
       } catch (err) {
         logger.warn(`[CHAT] ⚠️  Answer-memory write skipped: ${(err as Error).message}`);
         if (memoryResultAttr === 'MISS') memoryResultAttr = 'WRITE_FAILED';
       }
     }
 
+    if (state.memoryHitId && guardrailOutcome?.verified) {
+      const bump = deps.recordMemoryHit ?? (await import('../../services/retrieval/rag-answer-memory.service')).recordMemoryHit;
+      await trace.span('record-memory-hit', () => bump(state.memoryHitId), () => ({ memoryId: state.memoryHitId }));
+    }
     logger.info(`[CHAT] ✅ Answer saved for session #${sessionId}`);
     finishTrace('SUCCESS', {
       responseStatus,

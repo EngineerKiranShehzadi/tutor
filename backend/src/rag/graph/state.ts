@@ -54,6 +54,8 @@ export const RagState = Annotation.Root({
   questionEmbedding: Annotation<number[] | null>(),
   memoryDatasetVersionId: Annotation<number | null>(),
   memoryResult: Annotation<string>(),
+  memoryHitId: Annotation<number>(),
+  memoryEmbedding: Annotation<number[] | null>(),
   memoryEligible: Annotation<boolean>(),
   draft: Annotation<string>(),
   verification: Annotation<OutputGuardrailResult>(),

@@ -253,11 +253,7 @@ export const env = {
     // evaluated on real lecture questions — see eval-memory-threshold.ts.
     // Exact-normalized-question reuse is unaffected by this flag.
     SEMANTIC_ENABLED: optional('RAG_MEMORY_SEMANTIC_ENABLED', 'false') === 'true',
-    // No default is guessed here on purpose — an unset/invalid threshold
-    // means semantic lookups are skipped safely (see rag-answer-memory.service.ts).
-    SIMILARITY_THRESHOLD: process.env.RAG_MEMORY_SIMILARITY_THRESHOLD
-      ? parseFloat(process.env.RAG_MEMORY_SIMILARITY_THRESHOLD)
-      : null,
+    SIMILARITY_THRESHOLD: finiteFloat('RAG_MEMORY_SIMILARITY_THRESHOLD', 0.995),
   },
 
   OBSERVABILITY: {
