@@ -390,6 +390,13 @@ export const env = {
       MODEL:    optional('QUERY_REWRITE_LLM_MODEL', DEFAULT_LLM_MODEL),
       THINKING: thinking('QUERY_REWRITE_THINKING', 'minimal'),
     },
+    RETRIEVAL_ANALYSIS: {
+      PROVIDER: optional('RETRIEVAL_ANALYSIS_PROVIDER', DEFAULT_LLM_PROVIDER),
+      MODEL: optional('RETRIEVAL_ANALYSIS_MODEL', DEFAULT_LLM_MODEL),
+      TIMEOUT_MS: positiveInt('RETRIEVAL_ANALYSIS_TIMEOUT_MS', 6000),
+      MAX_OUTPUT_TOKENS: positiveInt('RETRIEVAL_ANALYSIS_MAX_OUTPUT_TOKENS', 512),
+      THINKING: thinking('RETRIEVAL_ANALYSIS_THINKING', 'minimal'),
+    },
     LECTURE_SUMMARY: {
       PROVIDER: optional('LECTURE_SUMMARY_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
       MODEL:    optional('LECTURE_SUMMARY_LLM_MODEL', DEFAULT_LLM_MODEL),
@@ -473,6 +480,13 @@ export const env = {
   // EMBEDDING_MODEL_VERSION, which invalidates stored vectors and cached
   // answers — re-embed first.
   RETRIEVAL: {
+    CANDIDATE_LIMIT: positiveInt('RAG_CANDIDATE_LIMIT', 15),
+    CONTEXT_TOP_K: positiveInt('RAG_CONTEXT_TOP_K', 5),
+    MAX_ATTEMPTS: Math.min(2, positiveInt('RAG_RETRIEVAL_MAX_ATTEMPTS', 2)),
+    REWRITE_MAX_CHARS: positiveInt('RAG_REWRITE_MAX_CHARS', 600),
+    RETRY_PARAPHRASES: optional('RAG_RETRY_PARAPHRASES', 'false') === 'true',
+    RETRY_HYDE: optional('RAG_RETRY_HYDE', 'false') === 'true',
+    RETRY_MAX_PARAPHRASES: positiveInt('RAG_RETRY_MAX_PARAPHRASES', 2),
     EMBEDDING_PROVIDER: nonBlank('EMBEDDING_PROVIDER', 'local-http'),
     RERANK_PROVIDER:    nonBlank('RERANK_PROVIDER', 'local-http'),
     // Hosted-provider settings. Each key is only required when its provider is

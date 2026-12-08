@@ -100,6 +100,8 @@ export const STAGE_SPAN_KIND: Record<string, OpenInferenceSpanKind> = {
 
   // Nested LLM call spans (children of the CHAIN spans above)
   router_call: OpenInferenceSpanKind.LLM,
+  relevance_grader_call: OpenInferenceSpanKind.LLM,
+  retrieval_retry_call: OpenInferenceSpanKind.LLM,
   query_analysis_call: OpenInferenceSpanKind.LLM,
   rewriter_call: OpenInferenceSpanKind.LLM,
   answer_call: OpenInferenceSpanKind.LLM,

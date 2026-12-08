@@ -70,6 +70,8 @@ export interface LlmResponse {
 export type LlmOperationType =
   | 'ROUTE_CLASSIFICATION'
   | 'QUERY_REWRITE'
+  | 'RETRIEVAL_GRADE'
+  | 'RETRIEVAL_REWRITE'
   | 'GROUNDED_ANSWER'
   | 'PARTIAL_SUMMARY'
   | 'FINAL_SUMMARY'

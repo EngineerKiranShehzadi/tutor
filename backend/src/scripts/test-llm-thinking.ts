@@ -59,7 +59,7 @@ async function main() {
     'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
   const KEYS = ['RAG_ANSWER', 'ANSWER_VERIFICATION', 'QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION',
     'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
-  const providerTasks = TASKS;
+  const providerTasks = [...TASKS, 'RETRIEVAL_ANALYSIS'];
   const readEnv = (overrides: Record<string, string>) => {
     const childEnv: Record<string, string> = { ...(process.env as Record<string, string>), CHAT_HISTORY_TURNS: '' };
     for (const t of TASKS) childEnv[`${t}_THINKING`] = '';

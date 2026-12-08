@@ -20,6 +20,7 @@ async function main() {
     const keys = { studentId, lectureId, sessionId: session.id };
     let analysisCalls = 0;
     let searched = 0;
+    const queries: string[] = [];
     const deps: AskLectureAgentDeps = {
       persistentCheckpoints: true,
       datasetVersionId: 42,
@@ -39,7 +40,13 @@ async function main() {
         return { category: 'fact', needsClarification: true, clarifyingQuestion: 'Which process do you mean?',
           standaloneQuery: 'review process steps', subQueries: [], source: 'llm' };
       },
-      generateEmbedding: async () => [1],
+      retryQuestion: async input => {
+        assert.deepEqual(input.triedQueries, ['review process steps']);
+        assert.match(input.graderFeedback, /NO_VECTOR_CANDIDATES/);
+        return { query: input.triedQueries[0], expansions: [] };
+      },
+      generateEmbedding: async query => { queries.push(query); return [1]; },
+      generateAnswer: async () => { throw new Error('Empty retrieval must not call generation'); },
       searchChunks: async (_embedding, _lecture, _limit, version) => {
         searched++;
         assert.equal(version, 42);
@@ -59,7 +66,9 @@ async function main() {
     const result = await askLectureAgent({ ...keys, question: 'The review process' }, deps);
     assert.match(result.answer, /could not find/i);
     assert.equal(analysisCalls, 2);
-    assert.equal(searched, 1);
+    assert.equal(searched, 2);
+    assert.equal(queries.length, 2);
+    assert.notEqual(queries[0], queries[1]);
     assert.equal((await query('SELECT 1 FROM rag_clarification_checkpoints WHERE session_id = $1', [session.id])).rowCount, 0);
     console.log('PostgreSQL clarification pause, ownership, locking and resumption passed');
   } finally {

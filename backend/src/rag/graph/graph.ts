@@ -17,6 +17,8 @@ export interface RagNodes {
   retrieve: Node;
   retrievePart: Node;
   merge: Node;
+  grade: Node;
+  planRetry: Node;
   notFound: Node;
   generate: Node;
   outputGuardrail: Node;
@@ -37,7 +39,7 @@ function route(state: RagStateValue) {
   return 'memory';
 }
 
-export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSaver) {
+export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSaver, maxRetrievalAttempts = 2) {
   return new StateGraph(RagState)
     .addNode('preflight', nodes.preflight)
     .addNode('input_guardrail', nodes.inputGuardrail)
@@ -53,6 +55,8 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
     .addNode('retrieve', nodes.retrieve)
     .addNode('retrieve_part', nodes.retrievePart)
     .addNode('merge', nodes.merge)
+    .addNode('grade', nodes.grade)
+    .addNode('plan_retry', nodes.planRetry)
     .addNode('not_found', nodes.notFound)
     .addNode('generate', nodes.generate)
     .addNode('output_guardrail', nodes.outputGuardrail)
@@ -67,8 +71,19 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
     .addConditionalEdges('route', route, ['clarify', 'greeting', 'summary', 'out_of_scope', 'memory', 'retrieve_part'])
     .addConditionalEdges('memory', state => state.responseStatus === 'MEMORY_HIT_ANSWERED' ? 'persist' : 'retrieve', ['persist', 'retrieve'])
     .addEdge('retrieve_part', 'merge')
-    .addConditionalEdges('merge', state => state.documents.length ? 'generate' : 'not_found', ['generate', 'not_found'])
-    .addConditionalEdges('retrieve', state => state.documents.length ? 'generate' : 'not_found', ['generate', 'not_found'])
+    .addEdge('merge', 'grade')
+    .addEdge('retrieve', 'grade')
+    .addConditionalEdges('grade', state => {
+      const missingParts = state.uncoveredPartIndexes?.length;
+      if ((!state.isRelevant || missingParts) && state.retrievalAttempt < maxRetrievalAttempts) return 'plan_retry';
+      return state.isRelevant ? 'generate' : 'not_found';
+    }, ['plan_retry', 'generate', 'not_found'])
+    .addConditionalEdges('plan_retry', state => state.retryParts?.length
+      ? state.retryParts.map(part => new Send('retrieve_part', {
+        lectureId: state.lectureId, pinnedDatasetVersionId: state.pinnedDatasetVersionId,
+        standaloneQuery: part.query, partIndex: part.index,
+      }))
+      : 'retrieve', ['retrieve_part', 'retrieve'])
     .addEdge('generate', 'output_guardrail')
     .addEdge('output_guardrail', 'persist')
     .addConditionalEdges('clarify', state => state.clarificationRound === 1 ? 'query_analysis' : 'persist', ['query_analysis', 'persist'])

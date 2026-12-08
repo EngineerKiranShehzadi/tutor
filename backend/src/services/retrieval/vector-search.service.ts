@@ -18,7 +18,7 @@ type ScoredChunk = QnaChunk & { similarity: number };
 export const searchChunkCandidates = async (
   embedding: number[],
   lectureId: number,
-  topK = 5,
+  topK = env.RETRIEVAL.CANDIDATE_LIMIT,
   datasetVersionId?: number
 ): Promise<ScoredChunk[]> => {
   const vectorLiteral = `[${embedding.join(',')}]`;
@@ -67,7 +67,7 @@ export const searchChunkCandidates = async (
 export const searchChunks = async (
   embedding: number[],
   lectureId: number,
-  topK = 5,
+  topK = env.RETRIEVAL.CANDIDATE_LIMIT,
   datasetVersionId?: number
 ): Promise<QnaChunk[]> => {
   const candidates=await searchChunkCandidates(embedding,lectureId,topK,datasetVersionId);
@@ -83,7 +83,7 @@ export const searchChunksHybrid = async (
   embedding: number[],
   queryText: string,
   lectureId: number,
-  topK = 5,
+  topK = env.RETRIEVAL.CANDIDATE_LIMIT,
   datasetVersionId?: number
 ): Promise<QnaChunk[]> => {
   if (!env.RETRIEVAL.HYBRID_SEARCH_ENABLED) {

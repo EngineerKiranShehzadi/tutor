@@ -24,7 +24,6 @@ import { runInputGuardrails, REJECTION_MESSAGE_BY_REASON } from '../guardrails/i
 import type { InputGuardrailResult } from '../guardrails/input/input-guardrail.service';
 import { decomposeQuery } from '../query-processing/decomposition/subquery-decomposition.service';
 import type { SubqueryDecompositionResult } from '../query-processing/decomposition/subquery-decomposition.types';
-import { runAdaptiveRetrieval } from '../query-processing/adaptive-retrieval/adaptive-retrieval.service';
 import type { AdaptiveRetrievalParams } from '../query-processing/adaptive-retrieval/adaptive-retrieval.service';
 import type { AdaptiveRetrievalResult } from '../query-processing/adaptive-retrieval/adaptive-retrieval.types';
 import type { SubqueryRetrievalDeps } from '../query-processing/retrieval/decomposed-retrieval.service';
@@ -47,6 +46,7 @@ import { generateEmbedding as embedQuestion } from '../../services/retrieval/emb
 import { classifyEmptyDecomposedResult, decomposedContextBudget, mergeAndSelectWithCoverage, retrieveForSubquery, SINGLE_QUERY_CONTEXT_CHUNKS, splitUncoveredAspects } from '../query-processing/retrieval/decomposed-retrieval.service';
 import { buildRagGraph, type RagNodes } from './graph';
 import { analyzeQuery } from './query-analysis';
+import { distinctRetryQuery, gradeRetrieval, retrievalQueryKey, retryQuestion } from './retrieval-analysis';
 import { PostgresCheckpointer } from './postgres-checkpointer';
 import { isContextDependent } from '../../services/retrieval/query-rewriter.service';
 import type { Category, RagStateValue } from './state';
@@ -90,6 +90,8 @@ export interface AskLectureAgentDeps {
   // Dataset readiness (active version fully embedded). Defaults to the real service.
   getLectureReadiness?:    (lectureId: number) => Promise<LectureReadiness>;
   persistentCheckpoints?: boolean;
+  gradeRetrieval?: typeof gradeRetrieval;
+  retryQuestion?: typeof retryQuestion;
   analyzeQuery?: typeof analyzeQuery;
   resolveRetrievalQuery?:  (question: string, history: ConversationTurn[]) => Promise<RetrievalQueryResult>;
   classifyRoute?:          (question: string) => Promise<RouteClassification>;
@@ -198,8 +200,12 @@ export const askLectureAgent = async (
   const resolveRetrievalQuery = deps.resolveRetrievalQuery ?? (await import('../../services/retrieval/query-rewriter.service')).resolveRetrievalQuery;
   const classifyRoute = deps.classifyRoute ?? classifyLectureQueryRoute;
   const searchChunksHybridBase = deps.searchChunks ? undefined : searchChunksHybrid;
-  const pinnedSearch = (version: number | null) => (embedding: number[], id: number, limit: number) =>
-    (deps.searchChunks ?? searchChunks)(embedding, id, limit, version ?? undefined);
+  const pinnedSearch = (version: number | null) => (embedding: number[], id: number, limit: number, text?: string) =>
+    searchChunksHybridBase && text
+      ? searchChunksHybridBase(embedding, text, id, limit, version ?? undefined)
+      : (deps.searchChunks ?? searchChunks)(embedding, id, limit, version ?? undefined);
+  const maxRetrievalAttempts = deps.searchChunks && !deps.retryQuestion && !deps.persistentCheckpoints
+    ? 1 : env.RETRIEVAL.MAX_ATTEMPTS;
 
   const preflight: RagNodes['preflight'] = async () => {
     // 1. Confirm lecture is READY
@@ -563,53 +569,49 @@ export const askLectureAgent = async (
   };
 
   const retrieve: RagNodes['retrieve'] = async state => {
-    const retrievalQuery = state.standaloneQuery;
-    const precomputedEmbedding = state.questionEmbedding;
-    let questionEmbedding: number[];
-    let chunks: QnaChunk[];
-    // 5. Embed the retrieval query (reuse the embedding computed during
-    // answer-memory lookup, if any, instead of generating it twice)
-    if (precomputedEmbedding) {
-      questionEmbedding = precomputedEmbedding;
-    } else {
-      logger.info(`[CHAT] 🔍 Embedding: "${logSafeText(retrievalQuery, 60)}"`);
-      currentStage = 'generate-query-embedding';
-      questionEmbedding = await trace.span(
-        'generate-query-embedding',
-        () => generateEmbedding(retrievalQuery, true),
-        vec => ({ embeddingModelVersion: EMBEDDING_MODEL_VERSION, inputCharLength: retrievalQuery.length, vectorDimension: vec.length, retryCount: 0 })
-      );
-    }
-
-    // 6. Vector search — lecture-scoped, wider candidate pool for reranking
-    currentStage = 'vector-search';
-    const CANDIDATE_LIMIT = 15;
-    // Just assigned above in both branches — a non-null local so the
-    // closure below (which TS can't narrow a captured outer `let`
-    // through) has a definitely-number[] value to call searchChunks with.
-    const embeddingForSearch: number[] = questionEmbedding!;
-    const candidates = await trace.span(
-      'vector-search',
-      () => searchChunksHybridBase
-        ? searchChunksHybridBase(embeddingForSearch, retrievalQuery, lectureId, CANDIDATE_LIMIT, state.pinnedDatasetVersionId ?? undefined)
-        : pinnedSearch(state.pinnedDatasetVersionId)(embeddingForSearch, lectureId, CANDIDATE_LIMIT),
-      c => ({
-        [ATTR.RETRIEVAL_DOCUMENTS]: JSON.stringify(c.map((chunk, i) => ({ id: chunk.id, score: chunk.similarity ?? null, rank: i }))),
-        lectureId,
-        candidateLimit: CANDIDATE_LIMIT,
-        candidateCount: c.length,
-        similarityThreshold: SIMILARITY_THRESHOLD,
-        topCosineSimilarity: c[0]?.similarity ?? null,
-        lowestReturnedSimilarity: c[c.length - 1]?.similarity ?? null,
-        zeroCandidateResult: c.length === 0,
-        candidateIds: c.map(chunk => chunk.id).join(','),
-      })
+    const retrievalQuery = state.retryQuery || state.standaloneQuery;
+    const attempt = (state.retrievalAttempt ?? 0) + 1;
+    const expansions = state.retryExpansions ?? [];
+    const candidateLimit = env.RETRIEVAL.CANDIDATE_LIMIT;
+    const triedQueries = [...(state.triedQueries ?? []), retrievalQuery, ...expansions];
+    const initialEmbedding = state.questionEmbedding;
+    currentStage = 'generate-query-embedding';
+    const embedding = (attempt === 1 ? initialEmbedding : null) ?? await trace.span(
+      'generate-query-embedding', () => generateEmbedding(retrievalQuery, true),
+      vec => ({ embeddingModelVersion: EMBEDDING_MODEL_VERSION, inputCharLength: retrievalQuery.length, vectorDimension: vec.length, retryCount: attempt - 1 }),
     );
-    if (candidates.length === 0) {
-      return { documents: [], candidateCount: candidates.length, notFoundReason: 'NO_VECTOR_CANDIDATES' };
-    }
 
-    logger.info(`[CHAT] ✅ ${candidates.length} candidates (top similarity=${candidates[0].similarity?.toFixed(3)})`);
+    currentStage = 'vector-search';
+    const search = pinnedSearch(state.pinnedDatasetVersionId);
+    const candidates = await trace.span('vector-search', async () => {
+      const primary = await search(embedding, lectureId, candidateLimit, retrievalQuery);
+      const extra = await Promise.all(expansions.map(async text => {
+        return search(await generateEmbedding(text, true), lectureId, candidateLimit, retrievalQuery);
+      }));
+      const unique = new Map<number, QnaChunk>();
+      // Interleave ranks so an expansion can contribute before the pool fills.
+      const rankings = [primary, ...extra];
+      for (let rank = 0; rank < candidateLimit && unique.size < candidateLimit; rank++) {
+        for (const list of rankings) {
+          const chunk = list[rank];
+          if (chunk && !unique.has(chunk.id)) unique.set(chunk.id, chunk);
+          if (unique.size === candidateLimit) break;
+        }
+      }
+      return [...unique.values()];
+    }, c => ({
+      [ATTR.RETRIEVAL_DOCUMENTS]: JSON.stringify(c.map((chunk, i) => ({ id: chunk.id, score: chunk.similarity ?? null, rank: i }))),
+      lectureId, candidateLimit, candidateCount: c.length,
+      similarityThreshold: SIMILARITY_THRESHOLD, topCosineSimilarity: c[0]?.similarity ?? null,
+      lowestReturnedSimilarity: c.at(-1)?.similarity ?? null, zeroCandidateResult: !c.length, candidateIds: c.map(chunk => chunk.id).join(','),
+    }));
+    const update = {
+      candidateCount: (state.candidateCount ?? 0) + candidates.length,
+      questionEmbedding: initialEmbedding ?? embedding, retrievalAttempt: attempt, triedQueries,
+      uncoveredAspects: [], unavailableAspects: [],
+    };
+    if (!candidates.length) return { ...update, documents: [], notFoundReason: 'NO_VECTOR_CANDIDATES' };
+    let chunks: QnaChunk[];
 
     // 6b. Rerank — cross-encoder scores the full candidate pool by precise
     // query-chunk relevance (not just the top 5, so dedup below has real
@@ -662,12 +664,9 @@ export const askLectureAgent = async (
     // 6d. Everything survived retrieval but the relevance floor removed every
     // candidate — same not-found outcome as zero candidates, without ever
     // calling the LLM with an empty context.
-    if (chunks.length === 0) {
-      return { documents: [], candidateCount: candidates.length, notFoundReason: 'ALL_CANDIDATES_BELOW_RERANK_FLOOR' };
-    }
     return {
-      documents: chunks, candidateCount: candidates.length, questionEmbedding,
-      uncoveredAspects: [], unavailableAspects: [], retrievalAttempt: 1, triedQueries: [retrievalQuery],
+      ...update, documents: chunks,
+      notFoundReason: chunks.length ? undefined : 'ALL_CANDIDATES_BELOW_RERANK_FLOOR',
     };
   };
 
@@ -681,7 +680,18 @@ export const askLectureAgent = async (
   const merge: RagNodes['merge'] = async state => {
     currentStage = 'decomposed-retrieval';
     const { subQueries, standaloneQuery: retrievalQuery } = state;
-    const perSubquery = state.subAnswers.slice().sort((a, b) => a.index - b.index);
+    const attempts = new Map<number, typeof state.subAnswers[number]>();
+    for (const part of state.subAnswers) {
+      const previous = attempts.get(part.index);
+      if (!previous) {
+        attempts.set(part.index, part);
+      } else {
+        const combined = previous.covered || part.covered ? undefined : part.failureReason ?? previous.failureReason;
+        attempts.set(part.index, { ...part, covered: previous.covered || part.covered, failureReason: combined,
+          candidateCount: previous.candidateCount + part.candidateCount, reranked: [...previous.reranked, ...part.reranked] });
+      }
+    }
+    const perSubquery = [...attempts.values()].sort((a, b) => a.index - b.index);
     const coveredSubqueryIndexes = perSubquery.filter(result => result.covered).map(result => result.index);
     const uncoveredSubqueryIndexes = perSubquery.filter(result => !result.covered).map(result => result.index);
     const contextBudget = decomposedContextBudget(subQueries.length);
@@ -702,11 +712,13 @@ export const askLectureAgent = async (
         retrievalFailureReason = empty.reason;
         throw new Error(`Decomposed retrieval failed (${empty.reason}); no subquery produced evidence`);
       }
-      return { documents: [], candidateCount: finalCandidateCount, notFoundReason: empty.reason };
+      return { documents: [], candidateCount: finalCandidateCount, notFoundReason: empty.reason,
+        retrievalAttempt: state.retrievalAttempt ?? 1, uncoveredPartIndexes: uncoveredSubqueryIndexes,
+        triedQueries: [...new Set(state.subAnswers.map(part => part.subquery))] };
     }
-    if (decomposedResult.uncoveredSubqueryIndexes.length > 0) {
+    if (deps.runAdaptiveRetrieval && decomposedResult.uncoveredSubqueryIndexes.length > 0) {
       currentStage = 'adaptive-retrieval';
-      const runAdaptive = deps.runAdaptiveRetrieval ?? runAdaptiveRetrieval;
+      const runAdaptive = deps.runAdaptiveRetrieval;
       const adaptiveResult = await runAdaptive(
         {
           effectiveQuery: retrievalQuery,
@@ -737,7 +749,40 @@ export const askLectureAgent = async (
         }
       }
     }
-    return { documents: chunks, candidateCount: finalCandidateCount, uncoveredAspects, unavailableAspects };
+    return { documents: chunks, candidateCount: finalCandidateCount, uncoveredAspects, unavailableAspects,
+      retrievalAttempt: state.retrievalAttempt ?? 1, uncoveredPartIndexes: uncoveredSubqueryIndexes,
+      triedQueries: [...new Set(state.subAnswers.map(part => part.subquery))] };
+  };
+
+  const grade: RagNodes['grade'] = async state => {
+    const missingParts = [...(state.uncoveredAspects ?? []), ...(state.unavailableAspects ?? [])];
+    const grading = deps.gradeRetrieval ?? (deps.searchChunks ? undefined : gradeRetrieval);
+    const result = grading && state.documents.length && !missingParts.length
+      ? await grading(state.standaloneQuery, state.documents)
+      : { relevant: Boolean(state.documents.length), missing: missingParts.join(', ') };
+    return {
+      isRelevant: result.relevant || (state.subQueries.length > 0 && state.documents.length > 0 && missingParts.length > 0),
+      graderFeedback: result.missing || state.notFoundReason || '',
+    };
+  };
+
+  const planRetry: RagNodes['planRetry'] = async state => {
+    const plan = deps.retryQuestion ?? retryQuestion;
+    const rewrite = async (question: string, verdict: string, expand: boolean) => {
+      const result = await plan({ question, triedQueries: state.triedQueries, graderFeedback: verdict, expand });
+      return { ...result, query: distinctRetryQuery(result.query, question, state.triedQueries) };
+    };
+    if (state.subQueries.length) {
+      const indexes = state.uncoveredPartIndexes?.length ? state.uncoveredPartIndexes : state.subQueries.map((_, index) => index);
+      const retryParts = await Promise.all(indexes.map(async index => ({
+        index, query: (await rewrite(state.subQueries[index], state.graderFeedback, false)).query,
+      })));
+      return { retryParts, retrievalAttempt: (state.retrievalAttempt ?? 1) + 1 };
+    }
+    const result = await rewrite(state.standaloneQuery, state.graderFeedback, true);
+    const used = new Set([...state.triedQueries, result.query].map(retrievalQueryKey));
+    const retryExpansions = [...new Set(result.expansions)].filter(value => !used.has(retrievalQueryKey(value)));
+    return { retryQuery: result.query, retryExpansions };
   };
 
   const generate: RagNodes['generate'] = async ({
@@ -944,7 +989,7 @@ export const askLectureAgent = async (
       finishTrace('SUCCESS', { responseStatus: 'LANGUAGE_UNSUPPORTED' });
       return { answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [] };
     },
-    merge, generate, outputGuardrail, persist,
+    merge, grade, planRetry, generate, outputGuardrail, persist,
     clarify: state => {
       if (!checkpointer) return { answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' };
       const reply = interrupt<string, string>(state.clarifyingQuestion);
@@ -953,7 +998,7 @@ export const askLectureAgent = async (
     },
     outOfScope: () => ({ answer: 'I can help with questions about this lecture. Please ask about its material.', sources: [], responseStatus: 'NOT_FOUND' }),
     notFound: () => ({ answer: LECTURE_NOT_FOUND_MESSAGE, sources: [], responseStatus: 'NOT_FOUND' }),
-  }, checkpointer);
+  }, checkpointer, maxRetrievalAttempts);
 
   return trace.runAsActive(async () => {
     let checkpoint: PostgresCheckpointer | undefined;

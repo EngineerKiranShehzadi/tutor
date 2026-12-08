@@ -5,14 +5,9 @@ import { getActiveTrace } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
 import { env } from '../../../config/env';
 
-// Same candidate pool size as the existing single-query path
-// (chat.service.ts's CANDIDATE_LIMIT) — decomposition changes how many
-// retrieval passes run, not how wide each one searches.
-const SUBQUERY_CANDIDATE_LIMIT = 15;
-
 export interface SubqueryRetrievalDeps {
   generateEmbedding: (text: string, isQuery?: boolean) => Promise<number[]>;
-  searchChunks: (embedding: number[], lectureId: number, limit: number) => Promise<QnaChunk[]>;
+  searchChunks: (embedding: number[], lectureId: number, limit: number, queryText?: string) => Promise<QnaChunk[]>;
   rerankChunks: (query: string, candidates: QnaChunk[], topN?: number) => Promise<QnaChunk[]>;
 }
 
@@ -49,7 +44,7 @@ export async function retrieveForSubquery(
     try {
       const embedding = await deps.generateEmbedding(subquery, true);
       stage = 'VECTOR_SEARCH';
-      const candidates = await deps.searchChunks(embedding, lectureId, SUBQUERY_CANDIDATE_LIMIT);
+      const candidates = await deps.searchChunks(embedding, lectureId, env.RETRIEVAL.CANDIDATE_LIMIT, subquery);
       candidateCount = candidates.length;
       if (candidates.length === 0) {
         return { index, subquery, candidateCount: 0, reranked: [], covered: false, failureReason: 'NO_VECTOR_CANDIDATES' };
@@ -127,6 +122,7 @@ function selectWithCoverage(
 
   for (const subqueryIndex of coveredSubqueryIndexes) {
     if (selected.length >= desiredCount) break;
+    if (selected.some(c => (provenance.get(c.id) ?? []).includes(subqueryIndex))) continue;
     const representative = dedupedFloor.find(
       c => !selectedIds.has(c.id) && (provenance.get(c.id) ?? []).includes(subqueryIndex)
     );
@@ -188,7 +184,11 @@ export function mergeAndSelectWithCoverage(
   // Reuse the existing semantic-duplicate-answer dedup + relevance floor
   // uncapped (desiredCount = full pool) so it only does its real job here
   // — coverage-aware capping is a distinct pass, done next.
-  const { selected: dedupedFloor } = dedupeAndSelect(mergedRankedAll, mergedRankedAll.length, DEFAULT_MIN_RERANK_SCORE);
+  const { selected: dedupedFloor, dedupedAway } = dedupeAndSelect(mergedRankedAll, mergedRankedAll.length, DEFAULT_MIN_RERANK_SCORE);
+
+  for (const { keptChunkId, droppedChunk } of dedupedAway) {
+    provenance.set(keptChunkId, [...(provenance.get(keptChunkId) ?? []), ...(provenance.get(droppedChunk.id) ?? [])]);
+  }
 
   const selectedChunks = selectWithCoverage(dedupedFloor, provenance, coveredIndexes, desiredCount);
   return { selectedChunks, mergedRankedAll };
@@ -213,7 +213,7 @@ export function splitUncoveredAspects(
 
 // The context budget a single (DIRECT) question gets — chat.service.ts's
 // dedupeAndSelect(rankedAll, 5) and dedupeAndSelect's own default.
-export const SINGLE_QUERY_CONTEXT_CHUNKS = 5;
+export const SINGLE_QUERY_CONTEXT_CHUNKS = env.RETRIEVAL.CONTEXT_TOP_K;
 
 // Final context budget for a decomposed question: CONTEXT_PER_SUBQUERY per
 // subquery, capped at CONTEXT_MAX_CHUNKS, never below a single question's

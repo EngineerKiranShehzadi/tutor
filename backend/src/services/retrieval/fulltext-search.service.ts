@@ -36,6 +36,6 @@ export const searchChunksFts = async (
     [queryText, lectureId, topK, datasetVersionId ?? null]
   );
 
-  logger.info(`[FTS SEARCH] Lecture #${lectureId}: "${queryText.slice(0, 60)}" → ${rows.length} lexical match(es)`);
+  logger.info(`[FTS SEARCH] Lecture #${lectureId}: ${rows.length} lexical matches`);
   return rows;
 };
