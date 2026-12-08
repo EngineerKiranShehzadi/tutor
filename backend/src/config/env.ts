@@ -394,15 +394,13 @@ export const env = {
       THINKING: thinking('LECTURE_SUMMARY_THINKING', 'low'),
     },
     GUARDRAIL: {
-      // Separate from INPUT_GUARDRAIL_INJECTION_ENABLED below: that flag
-      // controls whether PromptInjectionGuard runs at all; this one controls
-      // whether its Stage B semantic classifier may be used for genuinely
-      // ambiguous input once Stage A's deterministic signals can't decide.
+      // Set false to keep local deterministic checks during offline runs.
       ENABLED:     optional('GUARDRAIL_LLM_ENABLED', 'true') === 'true',
       PROVIDER:    optional('GUARDRAIL_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
       MODEL:       optional('GUARDRAIL_LLM_MODEL', DEFAULT_LLM_MODEL),
       THINKING: thinking('GUARDRAIL_THINKING', 'minimal'),
       TIMEOUT_MS:  positiveInt('GUARDRAIL_LLM_TIMEOUT_MS', 4000),
+      MAX_OUTPUT_TOKENS: positiveInt('GUARDRAIL_LLM_MAX_OUTPUT_TOKENS', 200),
       TEMPERATURE: finiteFloat('GUARDRAIL_LLM_TEMPERATURE', 0),
     },
     // Used by the single DIRECT/DECOMPOSE structured-output call in
@@ -518,12 +516,8 @@ export const env = {
   },
 
   INPUT_GUARDRAIL: {
-    ENABLED:                  optional('INPUT_GUARDRAIL_ENABLED', 'true') === 'true',
     MAX_CHARS:                positiveInt('INPUT_GUARDRAIL_MAX_CHARS', 8000),
     MAX_TOKENS:               positiveInt('INPUT_GUARDRAIL_MAX_TOKENS', 2000),
-    PII_ENABLED:              optional('INPUT_GUARDRAIL_PII_ENABLED', 'true') === 'true',
-    INJECTION_ENABLED:        optional('INPUT_GUARDRAIL_INJECTION_ENABLED', 'true') === 'true',
-    MALICIOUS_PAYLOAD_ENABLED: optional('INPUT_GUARDRAIL_MALICIOUS_PAYLOAD_ENABLED', 'true') === 'true',
   },
 
   // ── Selective Subquery Decomposition ────────────────────────────

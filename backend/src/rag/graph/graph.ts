@@ -7,6 +7,7 @@ export interface RagNodes {
   preflight: Node;
   inputGuardrail: Node;
   reject: Node;
+  languageReply: Node;
   queryAnalysis: Node;
   clarify: Node;
   greeting: Node;
@@ -41,6 +42,7 @@ export function buildRagGraph(nodes: RagNodes) {
     .addNode('preflight', nodes.preflight)
     .addNode('input_guardrail', nodes.inputGuardrail)
     .addNode('reject', nodes.reject)
+    .addNode('language_reply', nodes.languageReply)
     .addNode('query_analysis', nodes.queryAnalysis)
     .addNode('route', () => ({}))
     .addNode('clarify', nodes.clarify)
@@ -57,8 +59,10 @@ export function buildRagGraph(nodes: RagNodes) {
     .addNode('persist', nodes.persist)
     .addEdge(START, 'preflight')
     .addEdge('preflight', 'input_guardrail')
-    .addConditionalEdges('input_guardrail', state => state.guardrailResult.action === 'REJECT' ? 'reject' : 'query_analysis', ['reject', 'query_analysis'])
+    .addConditionalEdges('input_guardrail', state => state.guardrailResult.reason === 'NOT_ENGLISH' ? 'language_reply'
+      : state.guardrailResult.action === 'REJECT' ? 'reject' : 'query_analysis', ['language_reply', 'reject', 'query_analysis'])
     .addEdge('reject', END)
+    .addEdge('language_reply', END)
     .addEdge('query_analysis', 'route')
     .addConditionalEdges('route', route, ['clarify', 'greeting', 'summary', 'out_of_scope', 'memory', 'retrieve_part'])
     .addConditionalEdges('memory', state => state.responseStatus === 'MEMORY_HIT_ANSWERED' ? 'persist' : 'retrieve', ['persist', 'retrieve'])

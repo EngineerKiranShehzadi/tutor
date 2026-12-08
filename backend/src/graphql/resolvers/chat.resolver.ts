@@ -18,7 +18,6 @@ import {
 import { AppError } from '../../middleware/errorHandler';
 import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-quota.service';
 import { logger } from '../../utils/logger';
-import { logSafeText } from '../../observability/sanitize';
 import { toChatSource, type ChatSourceRow } from '../../services/chat/chat-source';
 
 // Read the student.
@@ -173,7 +172,6 @@ export const chatResolvers = {
           throw new GraphQLError('Question cannot be empty', { extensions: { code: 'BAD_REQUEST' } });
         }
         await enforceAskQuota(student.id);
-        logger.info(`[CHAT] "${student.email}" → session #${input.sessionId}: "${logSafeText(input.question, 80)}"`);
         const { answer, sources } = await askLectureAgent({
           studentId: student.id,
           lectureId: input.lectureId,

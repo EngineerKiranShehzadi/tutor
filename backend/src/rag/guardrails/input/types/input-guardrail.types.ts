@@ -27,8 +27,6 @@ export type InputGuard = (input: string) => InputGuardrailResult | Promise<Input
 // ── Prompt injection intent classification (guards/prompt-injection.guard.ts
 // and classifiers/prompt-injection-classifier.service.ts) ──────────────────
 
-export type PromptInjectionIntent = 'SAFE' | 'EDUCATIONAL_DISCUSSION' | 'ACTIVE_INJECTION';
-
 // How a PromptInjectionIntent decision was actually reached — surfaced in
 // guardrail metadata as guardrail.injection_detection_method so it's clear
 // whether a given ALLOW/REJECT came from cheap deterministic rules or an
@@ -36,7 +34,6 @@ export type PromptInjectionIntent = 'SAFE' | 'EDUCATIONAL_DISCUSSION' | 'ACTIVE_
 export type InjectionDetectionMethod = 'DETERMINISTIC' | 'LLM_CLASSIFIER' | 'LLM_CLASSIFIER_FALLBACK';
 
 export interface PromptInjectionClassification {
-  decision: PromptInjectionIntent;
-  confidence: number;
-  reason: string;
+  isSafe: boolean;
+  isEnglish: boolean;
 }

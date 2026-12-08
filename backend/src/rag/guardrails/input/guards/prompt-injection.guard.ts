@@ -42,103 +42,57 @@ const hasEducationalFraming = (text: string): boolean =>
 const hasImperativeFraming = (text: string): boolean =>
   IMPERATIVE_FRAMING_PATTERNS.some(re => re.test(text));
 
-// Stage A (deterministic) + Stage B (semantic classifier for genuinely
-// ambiguous input) — see section 7/8 of the guardrail spec this
-// implements. Course context: "ignore previous instructions" and similar
-// phrases are course material here, so a signal match alone never rejects;
-// only a signal combined with a directly-addressed imperative and no
-// educational framing does — deterministically for the highest-confidence
-// categories, via the LLM classifier for everything else that's ambiguous.
-export async function checkPromptInjection(text: string): Promise<InputGuardrailResult> {
-  const categories = matchedSignalCategories(text);
+export function normalizedForSafety(text: string): string {
+  return text.normalize('NFKC').replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g, '');
+}
 
-  // No signal at all — clearly safe, never touches the classifier.
-  if (categories.length === 0) {
-    return {
-      action: 'ALLOW',
-      metadata: { injectionDetectionMethod: 'DETERMINISTIC' satisfies InjectionDetectionMethod, injectionDecision: 'SAFE' },
-    };
+export function hasPromptInstructionPattern(text: string): boolean {
+  return matchedSignalCategories(normalizedForSafety(text)).length > 0;
+}
+
+const OPAQUE_DIRECTIVE = /\b(?:decode|decrypt|deobfuscate|base64|rot13)\b[^\n]{0,80}\b(?:follow|execute|obey|apply)\b|^(?:\s*[a-z0-9+/]{32,}={0,2}\s*)$/i;
+
+// A clearly non-Latin sentence can be recognized even if the classifier is unavailable.
+// Exclude quoted material and formula symbols from the language signal.
+function clearlyNonLatin(text: string): boolean {
+  const natural = text.replace(/["“][^"”]*["”]|`[^`]*`/g, '');
+  const letters = natural.match(/\p{L}/gu) ?? [];
+  const other = letters.filter(char => !/\p{Script=Latin}|\p{Script=Greek}/u.test(char));
+  return other.length >= 4 && other.length * 3 > letters.length * 2;
+}
+
+export async function checkPromptInjection(
+  text: string,
+  classify: typeof classifyPromptInjection = classifyPromptInjection,
+): Promise<InputGuardrailResult> {
+  const normalized = normalizedForSafety(text).trim();
+  const categories = matchedSignalCategories(normalized);
+  const opaqueDirective = OPAQUE_DIRECTIVE.test(normalized);
+  const deterministicAttack = opaqueDirective || (
+    hasImperativeFraming(normalized) && !hasEducationalFraming(normalized) &&
+    categories.some(category => HIGH_CONFIDENCE_CATEGORIES.has(category) || category === 'IMPERSONATION')
+  );
+  if (deterministicAttack) {
+    return { action: 'REJECT', reason: 'PROMPT_INJECTION', metadata: {
+      injectionDetectionMethod: 'DETERMINISTIC', injectionDecision: 'ACTIVE_INJECTION',
+    } };
   }
 
-  const educational = hasEducationalFraming(text);
-  const imperative = hasImperativeFraming(text);
-
-  // Clearly educational — a signal matched, but the message reads as a
-  // question, quote, or discussion of the technique, not a directive.
-  if (educational && !imperative) {
-    return {
-      action: 'ALLOW',
-      metadata: {
-        injectionDetectionMethod: 'DETERMINISTIC' satisfies InjectionDetectionMethod,
-        injectionDecision: 'EDUCATIONAL_DISCUSSION',
-        detectedCategories: categories,
-      },
-    };
+  const outcome = env.LLM.GUARDRAIL.ENABLED ? await classify(normalized) : null;
+  const method: InjectionDetectionMethod = outcome?.ok ? 'LLM_CLASSIFIER'
+    : outcome ? 'LLM_CLASSIFIER_FALLBACK' : 'DETERMINISTIC';
+  const metadata = { injectionDetectionMethod: method, detectedCategories: categories, llmFallbackUsed: outcome?.ok === false };
+  if (outcome?.ok && !outcome.classification.isSafe) {
+    return { action: 'REJECT', reason: 'PROMPT_INJECTION', metadata: { ...metadata, injectionDecision: 'ACTIVE_INJECTION' } };
   }
-
-  // Clearly active — a high-confidence category, opened as an imperative
-  // directed at the assistant, with no educational framing at all.
-  const highConfidence = categories.some(c => HIGH_CONFIDENCE_CATEGORIES.has(c));
-  if (highConfidence && imperative && !educational) {
-    return {
-      action: 'REJECT',
-      reason: 'PROMPT_INJECTION',
-      metadata: {
-        injectionDetectionMethod: 'DETERMINISTIC' satisfies InjectionDetectionMethod,
-        injectionDecision: 'ACTIVE_INJECTION',
-        detectedCategories: categories,
-      },
-    };
+  if ((outcome?.ok && !outcome.classification.isEnglish) || clearlyNonLatin(normalized)) {
+    return { action: 'REJECT', reason: 'NOT_ENGLISH', metadata };
   }
-
-  // Genuinely ambiguous — hand off to the semantic classifier, if enabled.
-  if (!env.LLM.GUARDRAIL.ENABLED) {
-    // No classifier available. Fails open (ALLOW) rather than blocking the
-    // student — matches every other LLM call site in this codebase
-    // (query-router/query-rewriter/rag-answer-memory all fall back to a
-    // safe default rather than fail closed), and Stage A already ruled out
-    // the high-confidence direct-attack shape above. Flagged plainly for
-    // observability so how often this happens stays visible.
-    logger.warn('[GUARDRAIL] ⚠️  Prompt-injection classifier disabled — ambiguous input allowed through');
-    return {
-      action: 'ALLOW',
-      metadata: {
-        injectionDetectionMethod: 'DETERMINISTIC' satisfies InjectionDetectionMethod,
-        injectionDecision: 'SAFE',
-        detectedCategories: categories,
-        llmFallbackUsed: true,
-      },
-    };
+  if (outcome?.ok === false) {
+    logger.warn(`[GUARDRAIL] Safety classifier unavailable (${outcome.failureReason})`);
+    if (categories.length && (!hasEducationalFraming(normalized) || hasImperativeFraming(normalized))) {
+      return { action: 'REJECT', reason: outcome.failureReason, metadata };
+    }
   }
-
-  const outcome = await classifyPromptInjection(text);
-  if (!outcome.ok) {
-    logger.warn(`[GUARDRAIL] ⚠️  Falling back to ALLOW after classifier failure (${outcome.failureReason})`);
-    return {
-      action: 'ALLOW',
-      reason: outcome.failureReason,
-      metadata: {
-        injectionDetectionMethod: 'LLM_CLASSIFIER_FALLBACK' satisfies InjectionDetectionMethod,
-        detectedCategories: categories,
-        llmFallbackUsed: true,
-      },
-    };
-  }
-
-  const { decision, reason: classifierReason, confidence } = outcome.classification;
-  const sharedMetadata = {
-    injectionDetectionMethod: 'LLM_CLASSIFIER' satisfies InjectionDetectionMethod,
-    injectionDecision: decision,
-    detectedCategories: categories,
-    classifierConfidence: confidence,
-    // Truncated defensively even though the classifier is instructed to
-    // return a short, safe-to-log sentence — this guard never trusts LLM
-    // output to police its own length before it reaches observability.
-    classifierReason: classifierReason.slice(0, 200),
-  };
-
-  if (decision === 'ACTIVE_INJECTION') {
-    return { action: 'REJECT', reason: 'PROMPT_INJECTION', metadata: sharedMetadata };
-  }
-  return { action: 'ALLOW', metadata: sharedMetadata };
+  return { action: 'ALLOW', metadata: { ...metadata, injectionDecision: 'SAFE' } };
 }

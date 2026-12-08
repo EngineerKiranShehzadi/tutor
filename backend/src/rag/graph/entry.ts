@@ -910,6 +910,10 @@ export const askLectureAgent = async (
 
   const graph = buildRagGraph({
     preflight, inputGuardrail, reject, queryAnalysis, greeting, summary, memory, retrieve, retrievePart,
+    languageReply: () => {
+      finishTrace('SUCCESS', { responseStatus: 'LANGUAGE_UNSUPPORTED' });
+      return { answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [] };
+    },
     merge, generate, outputGuardrail, persist,
     clarify: state => ({ answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' }),
     outOfScope: () => ({ answer: LECTURE_NOT_FOUND_MESSAGE, sources: [], responseStatus: 'NOT_FOUND' }),

@@ -5,7 +5,6 @@ import { AppError } from '../middleware/errorHandler';
 import { askLectureAgent } from '../services/chat/chat.service';
 import { enforceAskQuota, AskQuotaExceededError } from '../services/chat/ask-quota.service';
 import { logger } from '../utils/logger';
-import { logSafeText } from '../observability/sanitize';
 import { toChatSource } from '../services/chat/chat-source';
 
 const router = Router();
@@ -82,7 +81,6 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
     res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   };
 
-  logger.info(`[CHAT-STREAM] "${student.email}" → session #${sessionId}: "${logSafeText(question, 80)}"`);
 
   // Make the request visible to the client immediately; a disconnect after
   // acceptance must not trigger a duplicate GraphQL question/charge.
