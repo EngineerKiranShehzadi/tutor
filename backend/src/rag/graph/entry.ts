@@ -1,3 +1,4 @@
+import { Command, interrupt } from '@langchain/langgraph';
 import { query } from '../../config/database';
 import { effectiveTutoringMode, modeAwarePromptVersion } from '../../services/tutoring/tutoring-mode.service';
 import { env } from '../../config/env';
@@ -46,6 +47,7 @@ import { generateEmbedding as embedQuestion } from '../../services/retrieval/emb
 import { classifyEmptyDecomposedResult, decomposedContextBudget, mergeAndSelectWithCoverage, retrieveForSubquery, SINGLE_QUERY_CONTEXT_CHUNKS, splitUncoveredAspects } from '../query-processing/retrieval/decomposed-retrieval.service';
 import { buildRagGraph, type RagNodes } from './graph';
 import { analyzeQuery } from './query-analysis';
+import { PostgresCheckpointer } from './postgres-checkpointer';
 import { isContextDependent } from '../../services/retrieval/query-rewriter.service';
 import type { Category, RagStateValue } from './state';
 
@@ -87,6 +89,7 @@ export interface AskLectureAgentDeps {
   getAgentProfile?:        (lectureId: number) => Promise<AgentProfileLookup>;
   // Dataset readiness (active version fully embedded). Defaults to the real service.
   getLectureReadiness?:    (lectureId: number) => Promise<LectureReadiness>;
+  persistentCheckpoints?: boolean;
   analyzeQuery?: typeof analyzeQuery;
   resolveRetrievalQuery?:  (question: string, history: ConversationTurn[]) => Promise<RetrievalQueryResult>;
   classifyRoute?:          (question: string) => Promise<RouteClassification>;
@@ -133,7 +136,7 @@ export const askLectureAgent = async (
 ): Promise<{ answer: string; sources: QnaChunk[] }> => {
   const { studentId, lectureId, sessionId } = params;
   // Only server-approved enum values may affect the teaching prompt.
-  const tutoringMode = effectiveTutoringMode(params.tutoringMode);
+  let tutoringMode = effectiveTutoringMode(params.tutoringMode);
   const trace = new RequestTrace('ask-lecture-agent');
   const onTraceComplete = deps.onTraceComplete ?? recordTrace;
   trace.setAttributes({
@@ -286,7 +289,7 @@ export const askLectureAgent = async (
     if (pinnedDatasetVersionId === null && !deps.getLectureReadiness) {
       throw new AppError('AI tutor is not ready for this lecture yet. Please wait for processing.', 400);
     }
-    return { lectureTitle: lecture.title, agentProfile, answerPromptVersion, pinnedDatasetVersionId };
+    return { lectureTitle: lecture.title, agentProfile, answerPromptVersion, pinnedDatasetVersionId, tutoringMode };
   };
 
   const inputGuardrail: RagNodes['inputGuardrail'] = async () => {
@@ -335,7 +338,7 @@ export const askLectureAgent = async (
       throw new AppError(message, 400);
   };
 
-  const queryAnalysis: RagNodes['queryAnalysis'] = async ({ maskedQuestion: question, agentProfile, lectureTitle }) => {
+  const queryAnalysis: RagNodes['queryAnalysis'] = async ({ maskedQuestion: question, agentProfile, lectureTitle, clarificationRound }) => {
     // Socratic state belongs to the authenticated lecture-specific chat session.
     // Read only after ownership + input guardrails. No cross-student/session mixing.
     const socraticState = tutoringMode === 'SOCRATIC'
@@ -363,7 +366,7 @@ export const askLectureAgent = async (
       currentStage = 'query-analysis';
       const analysis = await trace.span('query-analysis', () => (deps.analyzeQuery ?? analyzeQuery)({
         question, lectureTitle, lectureScope: agentProfile.instructions, history: historyTurns,
-        clarificationAllowed: env.CLARIFICATION_ENABLED,
+        clarificationAllowed: env.CLARIFICATION_ENABLED && !clarificationRound,
       }), result => ({ category: result.category, subqueryCount: result.subQueries.length, source: result.source }));
       const { category, application, needsClarification, clarifyingQuestion, subQueries, source } = analysis;
       const socraticTurn: RagStateValue['socraticTurn'] = tutoringMode === 'SOCRATIC' && !application &&
@@ -375,9 +378,9 @@ export const askLectureAgent = async (
           : category === 'out_of_scope' ? 'OUT_OF_SCOPE' : 'FACT_QUESTION';
       trace.setAttributes({ route, routeSelectionMethod: mapRoutingMethod(source), routeFallbackUsed: source === 'llm-fallback' });
       return {
-        category, application, needsClarification, clarifyingQuestion, subQueries, socraticTurn,
+        category, application, needsClarification: needsClarification && !clarificationRound, clarifyingQuestion, subQueries, socraticTurn,
         history: historyTurns, standaloneQuery: socraticState?.anchorQuestion ?? analysis.standaloneQuery,
-        memoryEligible: category === 'fact' && !application && !socraticTurn && !subQueries.length && !isContextDependent(question),
+        memoryEligible: !clarificationRound && category === 'fact' && !application && !socraticTurn && !subQueries.length && !isContextDependent(question),
       };
     }
 
@@ -935,21 +938,57 @@ export const askLectureAgent = async (
     return {};
   };
 
-  const graph = buildRagGraph({
+  const createGraph = (checkpointer?: PostgresCheckpointer) => buildRagGraph({
     preflight, inputGuardrail, reject, queryAnalysis, greeting, summary, memory, retrieve, retrievePart,
     languageReply: () => {
       finishTrace('SUCCESS', { responseStatus: 'LANGUAGE_UNSUPPORTED' });
       return { answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [] };
     },
     merge, generate, outputGuardrail, persist,
-    clarify: state => ({ answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' }),
+    clarify: state => {
+      if (!checkpointer) return { answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' };
+      const reply = interrupt<string, string>(state.clarifyingQuestion);
+      return { maskedQuestion: state.maskedQuestion + '\nClarification: ' + reply,
+        clarificationRound: 1, needsClarification: false, traceId: trace.traceId };
+    },
     outOfScope: () => ({ answer: 'I can help with questions about this lecture. Please ask about its material.', sources: [], responseStatus: 'NOT_FOUND' }),
     notFound: () => ({ answer: LECTURE_NOT_FOUND_MESSAGE, sources: [], responseStatus: 'NOT_FOUND' }),
-  });
+  }, checkpointer);
 
   return trace.runAsActive(async () => {
+    let checkpoint: PostgresCheckpointer | undefined;
+    let closeAs: Parameters<PostgresCheckpointer['close']>[0] = 'keep';
     try {
-      const result = await graph.invoke({ studentId, lectureId, sessionId, traceId: trace.traceId });
+      const durable = deps.persistentCheckpoints ?? Object.keys(deps).length === 0;
+      if (durable) checkpoint = await PostgresCheckpointer.open({ studentId, lectureId, sessionId });
+      const graph = createGraph(checkpoint);
+      const config = checkpoint ? { configurable: { thread_id: String(sessionId) } } : undefined;
+      let input: Parameters<typeof graph.invoke>[0] = { studentId, lectureId, sessionId, traceId: trace.traceId };
+      if (checkpoint?.hasClarification && config) {
+        const previous = await graph.getState(config);
+        tutoringMode = previous.values.tutoringMode ?? null;
+        await preflight(previous.values);
+        const guard = await inputGuardrail(previous.values);
+        if (guard.guardrailResult?.reason === 'NOT_ENGLISH') {
+          finishTrace('SUCCESS', { responseStatus: 'LANGUAGE_UNSUPPORTED' });
+          return { answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [] };
+        }
+        if (guard.guardrailResult?.action === 'REJECT') await reject({ ...previous.values, ...guard });
+        input = new Command({ resume: guard.maskedQuestion });
+      }
+      const result = await graph.invoke(input, config);
+      if (checkpoint && config) {
+        const state = await graph.getState(config);
+        const paused = state.tasks.some(task => task.interrupts?.length);
+        if (paused) {
+          const answer = result.clarifyingQuestion;
+          await persist({ ...result, answer, sources: [], responseStatus: 'CLARIFICATION' });
+          await checkpoint.close('paused');
+          checkpoint = undefined;
+          return { answer, sources: [] };
+        }
+        closeAs = 'finished';
+      }
       return { answer: result.answer, sources: result.sources };
     } catch (err) {
       if (err instanceof AppError) {
@@ -967,6 +1006,8 @@ export const askLectureAgent = async (
         : undefined;
       finishTrace('ERROR', { responseStatus: 'ERROR', failedStage: currentStage, ...(notFoundReason ? { notFoundReason } : {}) });
       throw err;
+    } finally {
+      if (checkpoint) await checkpoint.close(closeAs).catch(() => logger.warn('[RAG] Could not release chat checkpoint lease'));
     }
   });
 };

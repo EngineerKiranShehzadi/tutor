@@ -3,6 +3,7 @@ import type { LectureAgentProfile, QnaChunk } from '../../types';
 import type { NotFoundReason } from '../../observability/types';
 import type { ConversationTurn } from '../../services/chat/answer-generation.service';
 import type { ConceptApplication } from '../../services/tutoring/concept-application.service';
+import type { TutoringMode } from '../../services/tutoring/tutoring-mode.service';
 import type { SocraticStage } from '../../services/tutoring/socratic-state.service';
 import type { InputGuardrailResult } from '../guardrails/input/types/input-guardrail.types';
 import type { OutputGuardrailResult } from '../guardrails/output/answer-verification.types';
@@ -24,6 +25,8 @@ export const RagState = Annotation.Root({
   history: Annotation<ConversationTurn[]>(),
   category: Annotation<Category>(),
   needsClarification: Annotation<boolean>(),
+  clarificationRound: Annotation<number>(),
+  tutoringMode: Annotation<TutoringMode | null>(),
   clarifyingQuestion: Annotation<string>(),
   application: Annotation<ConceptApplication | undefined>(),
   socraticTurn: Annotation<{ stage: SocraticStage; anchorQuestion: string } | undefined>(),

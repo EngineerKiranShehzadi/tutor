@@ -1,4 +1,4 @@
-import { END, Send, START, StateGraph } from '@langchain/langgraph';
+import { END, Send, START, StateGraph, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { RagState, type RagStateValue, type RagUpdate } from './state';
 
 type Node = (state: RagStateValue) => RagUpdate | Promise<RagUpdate>;
@@ -37,7 +37,7 @@ function route(state: RagStateValue) {
   return 'memory';
 }
 
-export function buildRagGraph(nodes: RagNodes) {
+export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSaver) {
   return new StateGraph(RagState)
     .addNode('preflight', nodes.preflight)
     .addNode('input_guardrail', nodes.inputGuardrail)
@@ -71,11 +71,11 @@ export function buildRagGraph(nodes: RagNodes) {
     .addConditionalEdges('retrieve', state => state.documents.length ? 'generate' : 'not_found', ['generate', 'not_found'])
     .addEdge('generate', 'output_guardrail')
     .addEdge('output_guardrail', 'persist')
-    .addEdge('clarify', 'persist')
+    .addConditionalEdges('clarify', state => state.clarificationRound === 1 ? 'query_analysis' : 'persist', ['query_analysis', 'persist'])
     .addEdge('greeting', 'persist')
     .addEdge('out_of_scope', 'persist')
     .addEdge('summary', 'persist')
     .addEdge('not_found', 'persist')
     .addEdge('persist', END)
-    .compile();
+    .compile({ checkpointer });
 }

@@ -152,6 +152,12 @@ export const clearChat = async (studentId: string, lectureId: number): Promise<v
        WHERE student_id = $1 AND lecture_id = $2 AND cleared_by_student = FALSE`,
       [studentId, lectureId]
     );
+    await client.query(
+      `DELETE FROM rag_clarification_checkpoints checkpoint USING chat_sessions session
+       WHERE checkpoint.session_id = session.id AND session.student_id = $1 AND session.lecture_id = $2
+         AND (checkpoint.lease_token IS NULL OR checkpoint.lease_expires_at <= NOW())`,
+      [studentId, lectureId]
+    );
     if (process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED === 'true') {
       await client.query(
         'DELETE FROM socratic_chat_state WHERE student_id=$1 AND lecture_id=$2',
