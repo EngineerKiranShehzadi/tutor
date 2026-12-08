@@ -39,6 +39,7 @@ import { parse, validate, specifiedRules } from 'graphql';
 import { makeExecutableSchema } from '@graphql-tools/schema';
 import { ApolloServer } from '@apollo/server';
 import { applyMigrations } from './db-setup';
+import { createReadyLecture, deleteTestLecture } from './test-fixtures';
 import { getRecentQuestions, getRecentQuestionsPage, getContentGaps, CONTENT_GAPS_QUESTIONS_PER_LECTURE, getMyStats,
   getLectureChunks, getLectureAgentDetails, getRegisteredStudents, getStudentJourney } from '../services/analytics/analytics.service';
 import { getAllUsers } from '../services/accounts/user.service';
@@ -890,7 +891,7 @@ const run = async () => {
   // ── S16: the SSE heartbeat stops when the client goes away ───────────
   {
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('S16', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`s16-${Date.now()}@example.test`])).rows[0].id;
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[s16] slow lookup', '') RETURNING id`)).rows[0].id;
+    const lec = await createReadyLecture();
     const session = (await query<{ id: number }>(`INSERT INTO chat_sessions (student_id, lecture_id, title) VALUES ($1, $2, 'S16') RETURNING id`, [stu, lec])).rows[0].id;
     const chat = env.CHAT as { RATE_LIMIT_PER_MINUTE: number; DAILY_QUESTION_LIMIT: number };
     const savedChat = { ...chat };
@@ -900,13 +901,14 @@ const run = async () => {
     const clearedAt: number[] = [];
     let pipelineResumedAt = 0;
     (global as { setInterval: unknown }).setInterval = ((fn: () => void, ms?: number) => {
-      const h = realSet(fn, ms); if (ms === 15000 && heartbeat === null) heartbeat = h; return h;
+      const h = realSet(fn, ms); if (ms === env.CHAT.SSE_HEARTBEAT_MS && heartbeat === null) heartbeat = h; return h;
     }) as unknown;
     (global as { clearInterval: unknown }).clearInterval = ((h: NodeJS.Timeout) => { if (h === heartbeat) clearedAt.push(Date.now()); return realClear(h); }) as unknown;
-    // A slow pipeline: the lecture lookup takes 1.5 s.
+    // Simulate a slow operation after the guardrail allows the stream to open.
     (pool as unknown as { query: unknown }).query = async (text: string, params?: unknown[]) => {
-      if (/FROM lectures l\s+LEFT JOIN lecture_agent_profiles ap ON ap\.lecture_id = l\.id\s+WHERE l\.id = \$1/i.test(text)) {
+      if (/^INSERT INTO student_questions/.test(text)) {
         await new Promise(r => setTimeout(r, 1500)); pipelineResumedAt = Date.now();
+        throw new Error('Stop after the simulated delay');
       }
       return (realQuery as unknown as (t: string, p?: unknown[]) => Promise<unknown>).call(pool, text, params);
     };
@@ -941,6 +943,7 @@ const run = async () => {
       (global as { clearInterval: unknown }).clearInterval = realClear;
       (pool as unknown as { query: unknown }).query = realQuery;
       Object.assign(chat, savedChat);
+      await deleteTestLecture(lec);
     }
   }
 

@@ -37,6 +37,7 @@ import { lookupAnswerMemory, writeAnswerMemory } from '../services/retrieval/rag
 import { askLectureAgent, createChatSession } from '../services/chat/chat.service';
 import { buildRequestLogRow, writeRequestLog } from '../observability/request-log.service';
 import { timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
+import { env } from '../config/env';
 
 // ── helpers ─────────────────────────────────────────────────────────────
 
@@ -136,7 +137,7 @@ const activeChunks = async (lectureId: number) =>
 // with the text of every chunk row that exists for the lecture — in any version —
 // and collect what comes back.
 const visibleAnswers = async (lectureId: number): Promise<Set<string>> => {
-  const texts = (await query<{ chunk_text: string }>('SELECT chunk_text FROM lecture_qna_chunks WHERE lecture_id = $1', [lectureId])).rows;
+  const texts = (await query<{ chunk_text: string }>('SELECT COALESCE(embedding_input, chunk_text) AS chunk_text FROM lecture_qna_chunks WHERE lecture_id = $1', [lectureId])).rows;
   const seen = new Set<string>();
   for (const t of texts) for (const hit of await searchChunks(vecFor(t.chunk_text), lectureId, 3)) seen.add(hit.answer);
   return seen;
@@ -177,7 +178,7 @@ const activateManually = async (lectureId: number, versionId: number): Promise<v
 // (the state left by a crash between validation and the switch).
 const embedPendingManually = async (versionId: number): Promise<void> => {
   const { rows } = await query<{ id: number; chunk_text: string }>(
-    `SELECT c.id, c.chunk_text FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id
+    `SELECT c.id, COALESCE(c.embedding_input, c.chunk_text) AS chunk_text FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id
      WHERE d.version_id = $1 AND c.local_embedding IS NULL`, [versionId]);
   for (const r of rows) {
     await query(`UPDATE lecture_qna_chunks SET local_embedding = $1::vector, embedding_model_version = $2 WHERE id = $3`,
@@ -311,7 +312,7 @@ const run = async () => {
     const finishing = fin(prep.versionId);
     await new Promise(r => setTimeout(r, 150));
     const midActive = (await lectureState(L)).active_version_id;
-    const oldHit = await searchChunks(vecFor(before.find(c => c.question === baseRows()[1].question)!.answer ? (await query<{ chunk_text: string }>('SELECT chunk_text FROM lecture_qna_chunks WHERE id = $1', [before.find(c => c.question === baseRows()[1].question)!.id])).rows[0].chunk_text : ''), L, 3);
+    const oldHit = await searchChunks(vecFor(before.find(c => c.question === baseRows()[1].question)!.answer ? (await query<{ chunk_text: string }>('SELECT COALESCE(embedding_input, chunk_text) AS chunk_text FROM lecture_qna_chunks WHERE id = $1', [before.find(c => c.question === baseRows()[1].question)!.id])).rows[0].chunk_text : ''), L, 3);
     const visEarly = await visibleAnswers(L);
     const newTextVisibleEarly = [...visEarly].some(a => a.includes('EDITED ANSWER') || a === 'A brand new answer.');
     release();
@@ -332,7 +333,7 @@ const run = async () => {
     check('3c. Unchanged chunks are the SAME rows (embeddings reused, not recomputed)',
       reusedSame === before.length - 1 /* the edited chunk was replaced */ ,
       `chunk rows shared with previous version=${reusedSame}/${before.length - 1} expected`);
-    const newHit = await searchChunks(vecFor((await query<{ chunk_text: string }>('SELECT chunk_text FROM lecture_qna_chunks c JOIN dataset_version_chunks d ON d.chunk_id=c.id JOIN lectures l ON l.active_version_id=d.version_id WHERE l.id=$1 AND c.answer LIKE $2 LIMIT 1', [L, 'EDITED%'])).rows[0].chunk_text), L, 3);
+    const newHit = await searchChunks(vecFor((await query<{ chunk_text: string }>('SELECT COALESCE(embedding_input, chunk_text) AS chunk_text FROM lecture_qna_chunks c JOIN dataset_version_chunks d ON d.chunk_id=c.id JOIN lectures l ON l.active_version_id=d.version_id WHERE l.id=$1 AND c.answer LIKE $2 LIMIT 1', [L, 'EDITED%'])).rows[0].chunk_text), L, 3);
     const dupes = await countOne(`SELECT COUNT(*) n FROM (SELECT d.qa_id, d.chunk_index FROM dataset_version_chunks d JOIN lectures l ON l.active_version_id = d.version_id WHERE l.id = $1 GROUP BY 1,2 HAVING COUNT(*) > 1) t`, [L]);
     const visNow = await visibleAnswers(L);
     const oldAnswerStillSearchable = visNow.has(baseRows()[1].answer);
@@ -521,7 +522,7 @@ const run = async () => {
     // global embed call count may also include unfinished versions left by
     // earlier scenarios or previous test runs.
     const pendingTexts = (await query<{ chunk_text: string }>(
-      'SELECT chunk_text FROM lecture_qna_chunks WHERE lecture_id=$1 AND local_embedding IS NULL ORDER BY id',
+      'SELECT COALESCE(embedding_input, chunk_text) AS chunk_text FROM lecture_qna_chunks WHERE lecture_id=$1 AND local_embedding IS NULL ORDER BY id',
       [L3]
     )).rows.map(r => r.chunk_text);
 
@@ -744,14 +745,14 @@ const run = async () => {
   // ─────────────────────────────────────────────────────────────────────
   {
     const vecsByText = async (lectureId: number) => new Map((await query<{ t: string; v: string }>(
-      'SELECT chunk_text AS t, local_embedding::text AS v FROM lecture_qna_chunks WHERE lecture_id = $1 AND local_embedding IS NOT NULL', [lectureId])).rows.map(r => [r.t, r.v]));
+      'SELECT COALESCE(embedding_input, chunk_text) AS t, local_embedding::text AS v FROM lecture_qna_chunks WHERE lecture_id = $1 AND local_embedding IS NOT NULL', [lectureId])).rows.map(r => [r.t, r.v]));
     const progressOf = async (lectureId: number) => (await query<{ c: number; t: number }>('SELECT progress_current AS c, progress_total AS t FROM lectures WHERE id = $1', [lectureId])).rows[0];
     const batchCalls: number[] = [];
     const goodBatch = async (texts: string[]) => { batchCalls.push(texts.length); return texts.map(vecFor); };
 
     // (a) same vectors as per-chunk, in ceil(n/size) batch calls
-    const La = await newLecture('batch-per-chunk');
-    const Lb = await newLecture('batch-batched');
+    const La = await newLecture('batch embedding comparison');
+    const Lb = await newLecture('batch embedding comparison');
     const rowsB = baseRows(10);
     const pa = await prepareDatasetVersion(La, makeXlsx(rowsB));
     const pb = await prepareDatasetVersion(Lb, makeXlsx(rowsB));
@@ -768,14 +769,14 @@ const run = async () => {
     const Lc = await newLecture('batch-bad-text');
     const pc = await prepareDatasetVersion(Lc, makeXlsx(baseRows(6)));
     const badText = (await query<{ chunk_text: string }>(
-      `SELECT c.chunk_text FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id WHERE d.version_id = $1 ORDER BY c.id OFFSET 2 LIMIT 1`,
+      `SELECT COALESCE(c.embedding_input, c.chunk_text) AS chunk_text FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id WHERE d.version_id = $1 ORDER BY c.id OFFSET 2 LIMIT 1`,
       [pc.kind === 'CREATED' ? pc.versionId : 0])).rows[0].chunk_text;
     const singles: string[] = [];
     const picky = async (t: string) => { singles.push(t); if (t === badText) throw new Error('injected bad text'); return vecFor(t); };
     const pickyBatch = async (texts: string[]) => { if (texts.includes(badText)) throw new Error('injected bad text in batch'); return texts.map(vecFor); };
     const rc = pc.kind === 'CREATED' ? await finishDatasetVersion(pc.versionId, { embed: picky, embedBatch: pickyBatch, embedBatchSize: 32, ...FAST, retryDelayMs: 600_000 }) : null;
     const missing = (await query<{ chunk_text: string }>(
-      `SELECT c.chunk_text FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id WHERE d.version_id = $1 AND c.local_embedding IS NULL`,
+      `SELECT COALESCE(c.embedding_input, c.chunk_text) AS chunk_text FROM dataset_version_chunks d JOIN lecture_qna_chunks c ON c.id = d.chunk_id WHERE d.version_id = $1 AND c.local_embedding IS NULL`,
       [pc.kind === 'CREATED' ? pc.versionId : 0])).rows;
     const totalC = await countOne('SELECT count(*) AS n FROM dataset_version_chunks WHERE version_id = $1', [pc.kind === 'CREATED' ? pc.versionId : 0]);
     check('14c-b. One bad text inside a batch fails only that chunk: the rest of the batch is stored via the chunk-by-chunk fallback',
@@ -834,14 +835,14 @@ const run = async () => {
     const p = await prepareDatasetVersion(L8, makeXlsx(baseRows(6)));
     if (p.kind === 'CREATED') await fin(p.versionId);
     const pinned = (await lectureState(L8)).active_version_id!;
-    const probe = (await query<{ chunk_text: string }>('SELECT c.chunk_text FROM lecture_qna_chunks c JOIN dataset_version_chunks d ON d.chunk_id=c.id WHERE d.version_id=$1 AND c.question=$2', [pinned, baseRows()[1].question])).rows[0].chunk_text;
+    const probe = (await query<{ chunk_text: string }>('SELECT COALESCE(c.embedding_input, c.chunk_text) AS chunk_text FROM lecture_qna_chunks c JOIN dataset_version_chunks d ON d.chunk_id=c.id WHERE d.version_id=$1 AND c.question=$2', [pinned, baseRows()[1].question])).rows[0].chunk_text;
     const step1 = await searchChunks(vecFor(probe), L8, 3, pinned);              // "retrieval step 1" of a long request
     // ── a new version is published while that request is still running ──
     const edited = baseRows(6); edited[1] = { ...edited[1], answer: 'Concept 2 now says something different.' };
     const p2 = await prepareDatasetVersion(L8, makeXlsx(edited));
     if (p2.kind === 'CREATED') await fin(p2.versionId);
     const nowActive = (await lectureState(L8)).active_version_id!;
-    const editedProbe = (await query<{ chunk_text: string }>('SELECT c.chunk_text FROM lecture_qna_chunks c JOIN dataset_version_chunks d ON d.chunk_id=c.id WHERE d.version_id=$1 AND c.question=$2', [nowActive, baseRows()[1].question])).rows[0].chunk_text;
+    const editedProbe = (await query<{ chunk_text: string }>('SELECT COALESCE(c.embedding_input, c.chunk_text) AS chunk_text FROM lecture_qna_chunks c JOIN dataset_version_chunks d ON d.chunk_id=c.id WHERE d.version_id=$1 AND c.question=$2', [nowActive, baseRows()[1].question])).rows[0].chunk_text;
     const step2Pinned = await searchChunks(vecFor(probe), L8, 3, pinned);        // same request, still pinned
     const step2PinnedNew = await searchChunks(vecFor(editedProbe), L8, 3, pinned);
     const freshOld = await searchChunks(vecFor(probe), L8, 3);                   // new request, active version
@@ -1025,7 +1026,7 @@ const run = async () => {
     const carriedIds = new Set(beforeC.filter(c => c.question !== edited[0].question).map(c => c.id));
     const carriedStill = afterC.filter(c => carriedIds.has(c.id)).length;
     const carriedTexts = new Set((await query<{ chunk_text: string }>(
-      'SELECT chunk_text FROM lecture_qna_chunks WHERE id = ANY($1::int[])', [[...carriedIds]])).rows.map(r => r.chunk_text));
+      'SELECT COALESCE(embedding_input, chunk_text) AS chunk_text FROM lecture_qna_chunks WHERE id = ANY($1::int[])', [[...carriedIds]])).rows.map(r => r.chunk_text));
     check('18c. Without a model change a partial MERGE still carries Q&As over as the same rows, and embeds none of them',
       pc2.kind === 'CREATED' && pc2.preview.carriedOver === 5 && pc2.preview.reembeddedForModel === 0
         && carriedStill === carriedIds.size && afterC.length === beforeC.length
@@ -1086,7 +1087,7 @@ const run = async () => {
     await query(`UPDATE lecture_qna_chunks SET local_embedding = NULL, embedding_model_version = NULL WHERE id = $1`, [nullMember]);
     await query(`UPDATE lecture_qna_chunks SET embedding_model_version = 'old-model:768' WHERE id = $1`, [otherMember]);
     const otherBefore = await vecOf(otherMember);
-    const nullText = (await query<{ chunk_text: string }>('SELECT chunk_text FROM lecture_qna_chunks WHERE id = $1', [nullMember])).rows[0].chunk_text;
+    const nullText = (await query<{ chunk_text: string }>('SELECT COALESCE(embedding_input, chunk_text) AS chunk_text FROM lecture_qna_chunks WHERE id = $1', [nullMember])).rows[0].chunk_text;
     embedder.reset();
     const r1 = await retryMissingEmbeddings(A.L, { embed: embedder.embed });
     const nm = await vecOf(nullMember), om = await vecOf(otherMember), orph = await vecOf(orphan);
@@ -1598,6 +1599,14 @@ const run = async () => {
     const merged = await activeChunks(lectureId);
     check('27b. A published transcript contributes searchable evidence to the lecture',
       merged.length === 2 && merged.some(chunk => chunk.answer === 'Explicit constraints define the limits the answer must follow.'), `chunks=${merged.length}`);
+    const transcriptChunk = merged.find(chunk => chunk.answer.startsWith('Explicit constraints'));
+    const { rows: [indexed] } = await query<{ embedding_input: string | null; chunk_text: string }>(
+      'SELECT embedding_input, chunk_text FROM lecture_qna_chunks WHERE id = $1', [transcriptChunk?.id],
+    );
+    check('27b-1. The embedding header stays outside the evidence text',
+      Boolean(indexed) && (!env.DOCUMENT.EMBEDDING_CONTEXT_HEADER
+        || Boolean(indexed.embedding_input?.startsWith('Lecture: ') && !indexed.chunk_text.startsWith('Lecture: '))),
+      `chunk id=${transcriptChunk?.id}`);
     await rollbackDataset(lectureId);
     check('27c. A rollback restores the previous version membership', (await activeChunks(lectureId)).length === 1, `version=${first.versionId}`);
   }
