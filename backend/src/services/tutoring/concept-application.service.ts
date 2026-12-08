@@ -104,12 +104,12 @@ const PLAN_SCHEMA: LlmSchema = {
 
 // Correct common typing slips in the intent cue without changing the saved question.
 function normalizeExampleWording(question: string): string {
-  return question.replace(/\b(?:exmaple|exampel|exapmle|exmple|aexmaple|misaal|misal)(s?)\b/gi, 'example$1');
+  return question.replace(/\b(?:exmaple|exampel|exapmle|exmple|aexmaple)(s?)\b/gi, 'example$1');
 }
 
 const EXAMPLE = /\bexamples?\b/i;
-const ALTERNATIVE = /\b(?:another|different|other|new|fresh|alternative|one more|one additional|aik aur|ek aur|doosr[ai]|dusr[ai])\s+(?:(?:real[- ]life|hypothetical|worked)\s+)?examples?\b/i;
-const EXCLUDES_ORIGINAL = /\b(?:other th[ae]n|apart from|besides|different (?:from|than)|instead of)\s+(?:the|that|this|what|discussed|disccued|shown|given|used|original|previous)\b|\boutside (?:of )?(?:this|the) (?:lecture|lesson|class)\b|\b(?:ke alawa|kay ilawa|ke ilawa|ky ilawa|ky ailwaya|ke elawa)\b/i;
+const ALTERNATIVE = /\b(?:another|different|other|new|fresh|alternative|one more|one additional)\s+(?:(?:real[- ]life|hypothetical|worked)\s+)?examples?\b/i;
+const EXCLUDES_ORIGINAL = /\b(?:other th[ae]n|apart from|besides|different (?:from|than)|instead of)\s+(?:the|that|this|what|discussed|disccued|shown|given|used|original|previous)\b|\boutside (?:of )?(?:this|the) (?:lecture|lesson|class)\b/i;
 const EXAMPLE_REQUEST = /(?:^|[,;]\s*|\band\s+)(?:please\s+)?(?:(?:can|could|would|will) you\s+)?(?:please\s+)?(?:give|show|provide|share|suggest|generate|create|write|make|use|compare|walk me through)\b|^(?:(?:can|could|may) (?:i|we) (?:have|get|see)|i (?:would like|want|need)|i['’]d like)\b/i;
 const FROM_LECTURE = /\b(?:from|shown in|given in|used in|discussed in|described in|mentioned in|in)\s+(?:this|the|that|our)\s+(?:lecture|lesson|slides?|class|material)\s*[?.!]*$/i;
 const NO_NEW_EXAMPLE = /\b(?:don['’]t|do not|never|no|not|without)\s+(?:(?:giv(?:e|ing)|mak(?:e|ing)|us(?:e|ing)|add(?:ing)?|creat(?:e|ing)|show(?:ing)?|provid(?:e|ing)|includ(?:e|ing)|want|need)\s+)?(?:(?:me|us)\s+)?(?:(?:an?|any|some)\s+)?(?:new|another|different|other|fresh|alternative|outside)\s+examples?\b/i;
@@ -127,8 +127,7 @@ function requestsAlternativeExample(question: string): boolean {
     && !/\b(?:concept|framework|method|technique|idea) (?:that (?:was|is) )?(?:discussed|taught|explained|given|shown) in\b/i.test(requestedSource)) return false;
   return EXAMPLE_REQUEST.test(text)
     || /^(?:(?:an?|one)\s+)?(?:another|different|other|new|fresh|alternative|one more|one additional)\b/i.test(text)
-    || /\b(?:explain|illustrate|demonstrate)\b[^?.!]*\b(?:using|with)\s+(?:(?:an?|some)\s+)?(?:another|different|other|new|fresh|alternative)\s+examples?\b/i.test(text)
-    || /\b(?:example\s+(?:do|dena|dijiye|dein)|koi\s+(?:aur|dosra|doosra)\s+example)\b/i.test(text);
+    || /\b(?:explain|illustrate|demonstrate)\b[^?.!]*\b(?:using|with)\s+(?:(?:an?|some)\s+)?(?:another|different|other|new|fresh|alternative)\s+examples?\b/i.test(text);
 }
 
 // Route an explicit request for a different example when it names its own topic.

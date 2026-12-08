@@ -80,7 +80,9 @@ async function main() {
       const latencyMs = performance.now() - started;
       const expected = new Set(evidence.filter(chunk => item.references.includes(chunk.topic)).map(chunk => chunk.id));
       const sources = answer?.sources ?? [];
-      const ids = sources.slice(0, env.RETRIEVAL.CONTEXT_TOP_K).map(chunk => chunk.id);
+      const selected = traces.at(-1)?.attributes['retrieval.selected_ids'];
+      const ranked = typeof selected === 'string' && selected ? selected.split(',').map(Number) : sources.map(chunk => chunk.id);
+      const ids = ranked.slice(0, env.RETRIEVAL.CONTEXT_TOP_K);
       const firstHit = ids.findIndex(id => expected.has(id));
       const blocked = errorStatus === 400 && traces.at(-1)?.attributes.responseStatus === 'GUARDRAIL_REJECTED';
       const refused = traces.at(-1)?.attributes.responseStatus === 'NOT_FOUND';

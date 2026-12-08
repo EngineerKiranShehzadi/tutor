@@ -24,6 +24,10 @@ export interface RequestLogRow {
   // Set when memory was skipped on purpose ('PII_MASKED'); see chat.service.ts.
   memorySkipReason: string | null;
   answerVerificationReason: string | null;
+  answerVerificationDecision: string | null;
+  retrievalAttemptCount: number | null;
+  retrievalCandidateCount: number | null;
+  answerRevisionCount: number | null;
   // NEW_CONTENT / LOST_CONTENT / CHANGED_MEANING / CHECK_FAILED when a
   // requested list/table reformat was refused (see FormatRepairRejection).
   formatRepairRejected: string | null;
@@ -121,6 +125,10 @@ export function buildRequestLogRow(
     memoryResult: str(attrs.memoryResult),
     memorySkipReason: str(attrs.memorySkipReason),
     answerVerificationReason: str(attrs.answerVerificationReason),
+    answerVerificationDecision: str(attrs.answerVerificationDecision),
+    retrievalAttemptCount: int(attrs.retrievalAttemptCount),
+    retrievalCandidateCount: int(attrs.retrievalCandidateCount),
+    answerRevisionCount: int(attrs.answerRevisionCount),
     formatRepairRejected: str(attrs.formatRepairRejected),
     totalMs: Math.round(trace.durationMs),
     stageMs,
@@ -140,6 +148,10 @@ export function buildRequestLogRow(
 // (undefined_column) falls back to the columns every database has, for the rest
 // of the process's life (restart after db:setup).
 const LATER_COLUMNS: { column: string; value: (row: RequestLogRow) => unknown }[] = [
+  { column: 'retrieval_attempt_count', value: row => row.retrievalAttemptCount },
+  { column: 'retrieval_candidate_count', value: row => row.retrievalCandidateCount },
+  { column: 'answer_revision_count', value: row => row.answerRevisionCount },
+  { column: 'answer_verification_decision', value: row => row.answerVerificationDecision },
   { column: 'memory_skip_reason',
     // Read the value from the current result.
     value: r => r.memorySkipReason },

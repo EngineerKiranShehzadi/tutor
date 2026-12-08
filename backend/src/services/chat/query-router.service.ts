@@ -76,7 +76,7 @@ export const isGreeting = (trimmed: string): boolean => {
 // retrieval, both relevance floors, answer memory and the verifier, which the
 // summary path skips.
 const SUMMARY_SIGNAL = /\b(?:summar(?:y|ize|ise|izing|ising|ies)|key\s+(?:points|takeaways|ideas)|main\s+(?:points|topics|ideas)|overview|recap|tl;?dr)\b/gi;
-const WHOLE_LECTURE = /\b(?:this|the|whole|entire|full|today'?s)\s+(?:lecture|video|class|session|lesson)\b/gi;
+const WHOLE_LECTURE = /\b(?:this|the|whole|entire|full|today'?s)\s+(?:lecture|class|session|lesson)\b/gi;
 const SUMMARY_FILLER = /\b(?:give|me|a|an|the|please|can|could|you|of|it|this|quick|short|brief|lecture|what|are|is)\b/gi;
 // Phrases that only shape the answer — "in a table", "in the form of a
 // numbered list", "in 5 bullet points", "in simple words", "in plain English",
@@ -87,7 +87,7 @@ const SUMMARY_FILLER = /\b(?:give|me|a|an|the|please|can|could|you|of|it|this|qu
 // comprehensions" is a topic.
 const COUNT = String.raw`(?:\d+|a\s+few|one|two|three|four|five|six|seven|eight|nine|ten)`;
 const SHAPE_WORD = `(?:${[
-  ...FORMAT_REQUEST_WORDS, 'form', 'format', 'simple', 'plain', 'short', 'brief', 'detail', 'english', 'urdu',
+  ...FORMAT_REQUEST_WORDS, 'form', 'format', 'simple', 'plain', 'short', 'brief', 'detail', 'english',
   'sentences?', 'paragraphs?', 'words?', 'lines?', 'order', 'sequence',
 ].join('|')})`;
 const ANSWER_SHAPE = new RegExp(
@@ -97,7 +97,7 @@ const ANSWER_SHAPE = new RegExp(
 // "about X", "on X", "of X", "in X", "for X", "regarding X" — unless X is the
 // whole lecture itself ("of this lecture") or a count ("in 5 minutes").
 const TOPIC_QUALIFIER = new RegExp(
-  String.raw`\b(?:about|regarding|concerning)\b|\b(?:of|on|in|for)\s+(?!(?:this|the|whole|entire|full|today'?s)\s+(?:lecture|video|class|session|lesson)\b)(?!${COUNT}\b)[a-z0-9]`,
+  String.raw`\b(?:about|regarding|concerning)\b|\b(?:of|on|in|for)\s+(?!(?:this|the|whole|entire|full|today'?s)\s+(?:lecture|class|session|lesson)\b)(?!${COUNT}\b)[a-z0-9]`,
   'i');
 
 // Check whether the value matches the lecture summary request condition.

@@ -780,7 +780,7 @@ const SUMMARY_TABLE: { q: string; summary: boolean }[] = [
   // Whole-lecture asks whose extra words only shape the answer ("for me",
   // "in 5 bullet points", …) and bare "key points?" stay summaries.
   { q: 'Summarize the lecture for me', summary: true },
-  { q: 'Can you summarize this video for me?', summary: true },
+  { q: 'Can you summarize this lesson for me?', summary: true },
   { q: 'Summarize this lecture in 5 bullet points', summary: true },
   { q: 'Summarize the whole lecture in simple words', summary: true },
   { q: 'Summary of this lecture in detail', summary: true },

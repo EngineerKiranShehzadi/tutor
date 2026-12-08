@@ -74,6 +74,7 @@ const SUITES: Suite[] = [
   { name: 'auth-hardening', script: 'src/scripts/test-auth-hardening.ts' },
   { name: 'input-guardrail', script: 'src/scripts/test-input-guardrail.ts' },
   { name: 'query-analysis', script: 'src/scripts/test-query-analysis.ts' },
+  { name: 'lecture-graph', script: 'src/scripts/test-lecture-graph.ts' },
   { name: 'rag-defects', script: 'src/scripts/test-rag-defects.ts' },
   { name: 'agent-prompt-integration', script: 'src/scripts/test-agent-prompt-integration.ts' },
   { name: 'chat-agent-integration', script: 'src/scripts/test-chat-agent-integration.ts' },

@@ -65,7 +65,8 @@ export function parseQueryAnalysis(raw: string, input: AnalysisInput): QueryAnal
     if (!category || !standaloneQuery || typeof value.needs_clarification !== 'boolean' ||
         !Array.isArray(value.sub_queries) || !value.sub_queries.every((sub: unknown) => typeof sub === 'string')) return null;
     const supplied = clean(value.clarifying_question).split('?')[0]?.trim();
-    const clarifyingQuestion = supplied && supplied.length <= 160 && !/[<>]/.test(supplied) ? supplied + '?' : '';
+    const plainClarification = supplied && /^(?:which|what) (?:lecture )?(?:concept|topic|process|term|step|example)(?: do you mean| are you referring to)?$/i.test(supplied);
+    const clarifyingQuestion = plainClarification ? supplied + '?' : 'Which topic from this lecture do you mean?';
     const needsClarification = input.clarificationAllowed && value.needs_clarification && Boolean(clarifyingQuestion);
     const subQueries = Array.from(new Set<string>(value.sub_queries.map(clean).filter(Boolean)))
       .slice(0, env.QUERY_DECOMPOSITION.MAX_SUBQUERIES);

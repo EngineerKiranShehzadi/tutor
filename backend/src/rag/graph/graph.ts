@@ -1,7 +1,34 @@
-import { END, Send, START, StateGraph, type BaseCheckpointSaver } from '@langchain/langgraph';
+import { getActiveTrace } from '../../observability/tracer';
+import { END, isGraphInterrupt, Send, START, StateGraph, type BaseCheckpointSaver } from '@langchain/langgraph';
 import { RagState, type RagStateValue, type RagUpdate } from './state';
 
 type Node = (state: RagStateValue) => RagUpdate | Promise<RagUpdate>;
+
+function traced(name: string, node: Node): Node {
+  return async state => {
+    const trace = getActiveTrace();
+    if (!trace) return node(state);
+    let interrupted: unknown;
+    const result = await trace.span(`graph.${name}`, async () => {
+      try {
+        return await node(state);
+      } catch (error) {
+        if (!isGraphInterrupt(error)) throw error;
+        interrupted = error;
+        return {};
+      }
+    }, update => ({
+      category: update.category ?? state.category,
+      attempt: update.retrievalAttempt ?? state.retrievalAttempt,
+      candidateCount: update.candidateCount,
+      sourceCount: update.sources?.length,
+      decision: update.verification?.decision,
+      suspended: Boolean(interrupted),
+    }), () => interrupted ? 'SKIPPED' : 'SUCCESS');
+    if (interrupted) throw interrupted;
+    return result;
+  };
+}
 
 export interface RagNodes {
   preflight: Node;
@@ -23,6 +50,7 @@ export interface RagNodes {
   notFound: Node;
   generate: Node;
   outputGuardrail: Node;
+  verificationUnavailable: Node;
   persist: Node;
 }
 
@@ -42,27 +70,28 @@ function route(state: RagStateValue) {
 
 export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSaver, maxRetrievalAttempts = 2) {
   return new StateGraph(RagState)
-    .addNode('preflight', nodes.preflight)
-    .addNode('input_guardrail', nodes.inputGuardrail)
-    .addNode('reject', nodes.reject)
-    .addNode('language_reply', nodes.languageReply)
-    .addNode('query_analysis', nodes.queryAnalysis)
-    .addNode('socratic', nodes.socratic)
-    .addNode('route', () => ({}))
-    .addNode('clarify', nodes.clarify)
-    .addNode('greeting', nodes.greeting)
-    .addNode('out_of_scope', nodes.outOfScope)
-    .addNode('summary', nodes.summary)
-    .addNode('memory', nodes.memory)
-    .addNode('retrieve', nodes.retrieve)
-    .addNode('retrieve_part', nodes.retrievePart)
-    .addNode('merge', nodes.merge)
-    .addNode('grade', nodes.grade)
-    .addNode('plan_retry', nodes.planRetry)
-    .addNode('not_found', nodes.notFound)
-    .addNode('generate', nodes.generate)
-    .addNode('output_guardrail', nodes.outputGuardrail)
-    .addNode('persist', nodes.persist)
+    .addNode('preflight', traced('preflight', nodes.preflight))
+    .addNode('input_guardrail', traced('input_guardrail', nodes.inputGuardrail))
+    .addNode('reject', traced('reject', nodes.reject))
+    .addNode('language_reply', traced('language_reply', nodes.languageReply))
+    .addNode('query_analysis', traced('query_analysis', nodes.queryAnalysis))
+    .addNode('socratic', traced('socratic', nodes.socratic))
+    .addNode('route', traced('route', () => ({})))
+    .addNode('clarify', traced('clarify', nodes.clarify))
+    .addNode('greeting', traced('greeting', nodes.greeting))
+    .addNode('out_of_scope', traced('out_of_scope', nodes.outOfScope))
+    .addNode('summary', traced('summary', nodes.summary))
+    .addNode('memory', traced('memory', nodes.memory))
+    .addNode('retrieve', traced('retrieve', nodes.retrieve))
+    .addNode('retrieve_part', traced('retrieve_part', nodes.retrievePart))
+    .addNode('merge', traced('merge', nodes.merge))
+    .addNode('grade', traced('grade', nodes.grade))
+    .addNode('plan_retry', traced('plan_retry', nodes.planRetry))
+    .addNode('not_found', traced('not_found', nodes.notFound))
+    .addNode('generate', traced('generate', nodes.generate))
+    .addNode('output_guardrail', traced('output_guardrail', nodes.outputGuardrail))
+    .addNode('verification_unavailable', traced('verification_unavailable', nodes.verificationUnavailable))
+    .addNode('persist', traced('persist', nodes.persist))
     .addEdge(START, 'preflight')
     .addEdge('preflight', 'input_guardrail')
     .addConditionalEdges('input_guardrail', state => state.guardrailResult.reason === 'NOT_ENGLISH' ? 'language_reply'
@@ -89,7 +118,9 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
       }))
       : 'retrieve', ['retrieve_part', 'retrieve'])
     .addEdge('generate', 'output_guardrail')
-    .addConditionalEdges('output_guardrail', state => state.responseStatus === 'LANGUAGE_UNSUPPORTED' ? END : 'persist', [END, 'persist'])
+    .addConditionalEdges('output_guardrail', state => state.verification?.verificationUnavailable ? 'verification_unavailable'
+      : state.responseStatus === 'LANGUAGE_UNSUPPORTED' ? END : 'persist', ['verification_unavailable', END, 'persist'])
+    .addEdge('verification_unavailable', END)
     .addConditionalEdges('clarify', state => state.clarificationRound === 1 ? 'query_analysis' : 'output_guardrail', ['query_analysis', 'output_guardrail'])
     .addEdge('greeting', 'output_guardrail')
     .addEdge('out_of_scope', 'output_guardrail')

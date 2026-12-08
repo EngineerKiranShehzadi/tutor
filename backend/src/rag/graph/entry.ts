@@ -171,14 +171,14 @@ export const askLectureAgent = async (
   let currentStage = 'preflight';
   let retrievalFailureReason: NotFoundReason | undefined;
 
-  // Idempotent: the first call records the request (one rag_request_log row,
-  // one Phoenix trace); later calls are no-ops. The outer catch relies on this
-  // to record any failure that escaped without a trace, exactly once.
-  let traceFinished = false;
-  const finishTrace = (status: 'SUCCESS' | 'ERROR', extra: SafeMetadata): void => {
-    if (traceFinished) return;
-    traceFinished = true;
-    const finished = trace.end(status, extra);
+  // Wait for the graph node around the terminal decision to close its span.
+  let terminalTrace: { status: 'SUCCESS' | 'ERROR'; attributes: SafeMetadata } | undefined;
+  const finishTrace = (status: 'SUCCESS' | 'ERROR', attributes: SafeMetadata) => {
+    terminalTrace ??= { status, attributes };
+  };
+  const emitTrace = () => {
+    const result = terminalTrace ?? { status: 'ERROR' as const, attributes: { failedStage: currentStage } };
+    const finished = trace.end(result.status, result.attributes);
     // try/catch AND .catch(): onTraceComplete may throw synchronously
     // (before ever returning a promise) or reject asynchronously — either
     // way, observability must never propagate into the caller.
@@ -330,7 +330,8 @@ export const askLectureAgent = async (
     trace.setAttributes({
       ...(maskedQuestion && isContentCaptureEnabled() ? { [ATTR.INPUT_VALUE]: truncateContent(maskedQuestion, 500).value } : {}),
     });
-    return { guardrailResult, maskedQuestion };
+    return { guardrailResult, maskedQuestion,
+      ...(guardrailResult.action === 'REJECT' && guardrailResult.reason !== 'NOT_ENGLISH' ? { category: 'unsafe' as const } : {}) };
   };
 
   const reject: RagNodes['reject'] = ({ guardrailResult }) => {
@@ -756,6 +757,8 @@ export const askLectureAgent = async (
   };
 
   const grade: RagNodes['grade'] = async state => {
+    trace.setAttributes({ retrievalAttemptCount: state.retrievalAttempt, retrievalCandidateCount: state.candidateCount,
+      'retrieval.selected_ids': state.documents.map(chunk => chunk.id).join(',') });
     const missingParts = [...(state.uncoveredAspects ?? []), ...(state.unavailableAspects ?? [])];
     const grading = deps.gradeRetrieval ?? (deps.searchChunks ? undefined : gradeRetrieval);
     const result = grading && state.documents.length && !missingParts.length
@@ -824,10 +827,10 @@ export const askLectureAgent = async (
     progress('processing');
     progress('verifying');
     const { maskedQuestion: question, standaloneQuery: retrievalQuery, responseStatus,
-      candidateCount: finalCandidateCount, history: historyTurns, memoryResult: memoryResultAttr,
-      subQueries, application, socraticTurn } = state;
+      history: historyTurns, subQueries, application, socraticTurn } = state;
     if (responseStatus && responseStatus !== 'SUMMARY_ANSWERED' && responseStatus !== 'MEMORY_HIT_ANSWERED') {
       const verdict = await finalizeFixedReply(state.answer);
+      trace.setAttributes({ answerVerificationDecision: verdict.decision, answerRevisionCount: 0 });
       if (responseStatus === 'LANGUAGE_UNSUPPORTED') finishTrace('SUCCESS', { responseStatus });
       return { answer: verdict.finalAnswer, verification: verdict, revisionCount: 0 };
     }
@@ -861,6 +864,7 @@ export const askLectureAgent = async (
     trace.setAttributes({
       answerVerificationEnabled: true,
       answerVerificationDecision: guardrailOutcome.decision,
+      answerRevisionCount: guardrailOutcome.revisionCount ?? 0,
       answerVerificationReason: guardrailOutcome.reason,
       answerVerificationVerified: guardrailOutcome.verified,
       outputFormatExpected: guardrailOutcome.expectedFormat,
@@ -874,22 +878,7 @@ export const askLectureAgent = async (
     if (guardrailOutcome.reason !== 'VERIFIED') {
       logger.info(`[CHAT] 🛡️  Output guardrail: ${guardrailOutcome.reason} (verified=${guardrailOutcome.verified}, revisionAttempted=${guardrailOutcome.revisionAttempted})`);
     }
-    // The verifier could not run. Failing closed means the draft is not
-    // served, but this is an outage, not "the lecture doesn't cover it": it
-    // is traced as an ERROR and nothing is saved to chat history or answer
-    // memory, so a transient failure never becomes a permanent turn.
-    if (guardrailOutcome.verificationUnavailable) {
-      logger.error(`[CHAT] ❌ Answer verification unavailable (${guardrailOutcome.reason}) — returning 503, nothing saved`);
-      finishTrace('ERROR', {
-        responseStatus: 'ERROR',
-        failedStage: 'output-guardrail',
-        answerVerificationReason: guardrailOutcome.reason,
-        memoryResult: memoryResultAttr,
-        candidateCount: finalCandidateCount,
-        selectedChunkCount: chunks.length,
-      });
-      throw new AppError(VERIFICATION_UNAVAILABLE_MESSAGE, 503);
-    }
+    if (guardrailOutcome.verificationUnavailable) return { verification: guardrailOutcome };
     if (guardrailOutcome.piiDetected) {
       logger.info(`[CHAT] 🛡️  Output guardrail: PII sanitized in final answer (${guardrailOutcome.piiCategories.join(', ')})`);
     }
@@ -902,6 +891,18 @@ export const askLectureAgent = async (
       answer, sources, verification: guardrailOutcome, revisionCount: guardrailOutcome.revisionCount ?? 0,
       responseStatus: applicationUnverified ? 'APPLICATION_UNVERIFIED' : isNotFoundAnswer ? 'NOT_FOUND' : responseStatus || 'ANSWERED',
     };
+  };
+
+  const verificationUnavailable: RagNodes['verificationUnavailable'] = state => {
+    finishTrace('ERROR', {
+      responseStatus: 'ERROR',
+      failedStage: 'output-guardrail',
+      answerVerificationReason: state.verification.reason,
+      memoryResult: state.memoryResult ?? 'NOT_ATTEMPTED',
+      candidateCount: state.candidateCount,
+      selectedChunkCount: state.documents?.length ?? state.sources?.length,
+    });
+    throw new AppError(VERIFICATION_UNAVAILABLE_MESSAGE, 503);
   };
 
   const persist: RagNodes['persist'] = async (state) => {
@@ -1003,7 +1004,7 @@ export const askLectureAgent = async (
   const createGraph = (checkpointer?: PostgresCheckpointer) => buildRagGraph({
     preflight, inputGuardrail, reject, queryAnalysis, socratic, greeting, summary, memory, retrieve, retrievePart,
     languageReply: () => ({ answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [], responseStatus: 'LANGUAGE_UNSUPPORTED' }),
-    merge, grade, planRetry, generate, outputGuardrail, persist,
+    merge, grade, planRetry, generate, outputGuardrail, verificationUnavailable, persist,
     clarify: state => {
       if (!checkpointer) return { answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' };
       const reply = interrupt<string, string>(state.clarifyingQuestion);
@@ -1057,7 +1058,7 @@ export const askLectureAgent = async (
         // Most AppErrors are thrown right after their own finishTrace call; the
         // rest (LLM "AI model failed…", missing provider key, unknown provider,
         // lecture 404, …) are recorded here so they still count as errors.
-        if (!traceFinished) finishTrace('ERROR', { responseStatus: 'ERROR', failedStage: currentStage });
+        if (!terminalTrace) finishTrace('ERROR', { responseStatus: 'ERROR', failedStage: currentStage });
         throw err;
       }
       const notFoundReason: NotFoundReason | undefined =
@@ -1070,6 +1071,7 @@ export const askLectureAgent = async (
       throw err;
     } finally {
       if (checkpoint) await checkpoint.close(closeAs).catch(() => logger.warn('[RAG] Could not release chat checkpoint lease'));
+      emitTrace();
     }
   });
 };

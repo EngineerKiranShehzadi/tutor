@@ -847,7 +847,7 @@ cases.push({
       ['Give an example of risk assessment apart from the one in the lecture.', true],
       ['Give an example of risk assessment outside this lecture.', true],
       ['Give me a new example and include the lecture steps.', true],
-      ['Lecture wali example ke ilawa aik aur example do', true],
+      ['Lecture wali example ke ilawa aik aur example do', false],
       ['Give me another example other than this.', true],
     ] as const;
     const mismatches = pairs.filter(([question, expected]) => isConceptApplicationCandidate(question) !== expected);

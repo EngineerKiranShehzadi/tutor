@@ -30,7 +30,7 @@ export interface LectureSummaryResult {
 // size and repeating the same content back to Gemini for no benefit.
 export const getAllLectureChunks = async (lectureId: number, datasetVersionId?: number): Promise<QnaChunk[]> => {
   const { rows } = await query<QnaChunk>(
-    `SELECT id, lecture_id, topic, question, answer, chunk_text, start_time, end_time, keywords
+    `SELECT id, lecture_id, topic, question, answer, chunk_text, start_time, end_time, keywords, source_locator
      FROM lecture_qna_chunks
      WHERE lecture_id = $1 AND chunk_index = 0
        AND id IN (SELECT chunk_id FROM dataset_version_chunks
