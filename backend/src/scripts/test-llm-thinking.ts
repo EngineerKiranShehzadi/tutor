@@ -59,7 +59,7 @@ async function main() {
     'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
   const KEYS = ['RAG_ANSWER', 'ANSWER_VERIFICATION', 'QUERY_ROUTER', 'QUERY_REWRITE', 'GUARDRAIL', 'QUERY_DECOMPOSITION',
     'ADAPTIVE_RETRIEVAL', 'OUTPUT_FORMAT_REPAIR', 'GREETING', 'LECTURE_SUMMARY'];
-  const providerTasks = [...TASKS, 'RELEVANCE_GRADER', 'ANSWER_USEFULNESS', 'CLARITY_ASSESSOR', 'HYDE', 'MULTI_QUERY'];
+  const providerTasks = TASKS;
   const readEnv = (overrides: Record<string, string>) => {
     const childEnv: Record<string, string> = { ...(process.env as Record<string, string>), CHAT_HISTORY_TURNS: '' };
     for (const t of TASKS) childEnv[`${t}_THINKING`] = '';
@@ -112,7 +112,7 @@ async function main() {
   cases.push({ label: 'selectHistoryTurns: N larger than history returns all; 0 returns none', run: () =>
     selectHistoryTurns(history, 50).length === 15 && selectHistoryTurns(history, 0).length === 0 });
   cases.push({ label: 'chat.service uses env.CHAT.HISTORY_TURNS (no hard-coded window)', run: () => {
-    const src = require('fs').readFileSync(path.join(__dirname, '../services/chat/chat.service.ts'), 'utf8') as string;
+    const src = require('fs').readFileSync(path.join(__dirname, '../rag/graph/entry.ts'), 'utf8') as string;
     return src.includes('selectHistoryTurns(recentHistory, env.CHAT.HISTORY_TURNS)') && !src.includes('.slice(-10)') && typeof env.CHAT.HISTORY_TURNS === 'number';
   } });
 

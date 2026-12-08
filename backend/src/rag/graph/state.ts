@@ -1,0 +1,60 @@
+import { Annotation } from '@langchain/langgraph';
+import type { LectureAgentProfile, QnaChunk } from '../../types';
+import type { NotFoundReason } from '../../observability/types';
+import type { ConversationTurn } from '../../services/chat/answer-generation.service';
+import type { ConceptApplication } from '../../services/tutoring/concept-application.service';
+import type { SocraticStage } from '../../services/tutoring/socratic-state.service';
+import type { InputGuardrailResult } from '../guardrails/input/types/input-guardrail.types';
+import type { OutputGuardrailResult } from '../guardrails/output/answer-verification.types';
+import type { SubqueryRetrievalOutcome } from '../query-processing/retrieval/decomposed-retrieval.service';
+
+export type Category = 'greeting' | 'fact' | 'explanation' | 'summary' | 'followup' | 'out_of_scope' | 'unsafe';
+
+export const RagState = Annotation.Root({
+  studentId: Annotation<string>(),
+  lectureId: Annotation<number>(),
+  sessionId: Annotation<number>(),
+  traceId: Annotation<string>(),
+  lectureTitle: Annotation<string>(),
+  pinnedDatasetVersionId: Annotation<number | null>(),
+  agentProfile: Annotation<LectureAgentProfile>(),
+  answerPromptVersion: Annotation<string>(),
+  maskedQuestion: Annotation<string>(),
+  guardrailResult: Annotation<InputGuardrailResult>(),
+  history: Annotation<ConversationTurn[]>(),
+  category: Annotation<Category>(),
+  needsClarification: Annotation<boolean>(),
+  clarifyingQuestion: Annotation<string>(),
+  application: Annotation<ConceptApplication | undefined>(),
+  socraticTurn: Annotation<{ stage: SocraticStage; anchorQuestion: string } | undefined>(),
+  standaloneQuery: Annotation<string>(),
+  subQueries: Annotation<string[]>(),
+  partIndex: Annotation<number>(),
+  subAnswers: Annotation<SubqueryRetrievalOutcome[]>({
+    reducer: (previous, next) => previous.concat(next),
+    default: () => [],
+  }),
+  retrievalAttempt: Annotation<number>(),
+  triedQueries: Annotation<string[]>(),
+  graderFeedback: Annotation<string>(),
+  documents: Annotation<QnaChunk[]>(),
+  contextChunks: Annotation<QnaChunk[]>(),
+  isRelevant: Annotation<boolean>(),
+  candidateCount: Annotation<number>(),
+  notFoundReason: Annotation<NotFoundReason | undefined>(),
+  uncoveredAspects: Annotation<string[]>(),
+  unavailableAspects: Annotation<string[]>(),
+  questionEmbedding: Annotation<number[] | null>(),
+  memoryDatasetVersionId: Annotation<number | null>(),
+  memoryResult: Annotation<string>(),
+  memoryEligible: Annotation<boolean>(),
+  draft: Annotation<string>(),
+  verification: Annotation<OutputGuardrailResult>(),
+  revisionCount: Annotation<number>(),
+  responseStatus: Annotation<string>(),
+  answer: Annotation<string>(),
+  sources: Annotation<QnaChunk[]>(),
+});
+
+export type RagStateValue = typeof RagState.State;
+export type RagUpdate = Partial<RagStateValue>;

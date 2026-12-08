@@ -1326,7 +1326,7 @@ export async function exportActiveDataset(lectureId: number): Promise<Buffer> {
 
 // ── Readiness: the one definition of "this lecture can answer from its dataset" ──
 
-export interface LectureReadiness { ready: boolean; reason: string }
+export interface LectureReadiness { ready: boolean; reason: string; datasetVersionId?: number }
 
 interface ReadinessRow {
   id: number;
@@ -1357,7 +1357,7 @@ const toReadiness = (r: ReadinessRow): LectureReadiness => {
   if (missing > 0) return { ready: false, reason: `MISSING_EMBEDDINGS: ${missing}/${total} chunk(s) of active version ${r.active_version_id} have no embedding` };
   const wrong = Number(r.wrong_model);
   if (wrong > 0) return { ready: false, reason: `STALE_EMBEDDING_MODEL: ${wrong}/${total} chunk(s) of active version ${r.active_version_id} are not ${EMBEDDING_MODEL_VERSION}` };
-  return { ready: true, reason: `OK: ${total} chunk(s) embedded with ${EMBEDDING_MODEL_VERSION}` };
+  return { ready: true, datasetVersionId: r.active_version_id, reason: `OK: ${total} chunk(s) embedded with ${EMBEDDING_MODEL_VERSION}` };
 };
 
 /** Readiness of every lecture, keyed by lecture id, in a single query. */

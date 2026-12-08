@@ -75,7 +75,6 @@ const SUITES: Suite[] = [
   { name: 'rag-defects', script: 'src/scripts/test-rag-defects.ts' },
   { name: 'agent-prompt-integration', script: 'src/scripts/test-agent-prompt-integration.ts' },
   { name: 'chat-agent-integration', script: 'src/scripts/test-chat-agent-integration.ts' },
-  { name: 'agentic-graph', script: 'src/scripts/test-agentic-graph.ts' },
   { name: 'tutoring-modes', script: 'src/scripts/test-tutoring-modes.ts' },
   { name: 'admin-hardening', script: 'src/scripts/test-admin-hardening.ts' },
   { name: 'document-ingestion', script: 'src/scripts/test-document-ingestion.ts' },

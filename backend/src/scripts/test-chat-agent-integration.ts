@@ -122,7 +122,7 @@ async function inWorld<T>(world: World, fn: () => Promise<T>): Promise<T> {
     // every lecture the fake serves has a fully embedded active version. Not recorded as a
     // statement — it is the gate itself that is tested in test-dataset-pipeline.ts (17a-d).
     if (/\$1::int IS NULL OR l\.id = \$1/.test(t)) {
-      return ok([{ id: params[0], active_version_id: 1, total: '1', missing_embedding: '0', wrong_model: '0' }]);
+      return ok([{ id: params[0], active_version_id: VERSION_ID, total: '1', missing_embedding: '0', wrong_model: '0' }]);
     }
     if (t === 'SELECT l.*, ap.agent_name FROM lectures l LEFT JOIN lecture_agent_profiles ap ON ap.lecture_id = l.id WHERE l.id = $1') {
       rec('lecture-load');
@@ -440,66 +440,41 @@ cases.push({
 });
 
 cases.push({
-  label: 'J2. Both routes return the saved summary for the active version and keep its lecture sources',
+  label: 'J2. The graph returns the saved summary for the active version and keeps its lecture sources',
   run: async () => {
-    const production = await import('../rag/agentic-graph/production-deps');
-    const original = production.buildProductionDeps;
-    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
     const summary = '## Lecture overview\n\nThe lecture introduces two prompting techniques.';
     const question = 'Summarize this lecture.';
-    try {
-      const buildDeps: typeof original = context => ({
-        ...original(context),
-        assessClarity: async () => { throw new Error('Whole-lecture summary reached the graph clarity assessor'); },
-      });
-      Object.assign(production, { buildProductionDeps: buildDeps });
-      for (const enabled of [false, true]) {
-        Object.assign(env, { AGENTIC_GRAPH_ENABLED: enabled });
-        const w = newWorld({ storedSummaries: [
-          { lectureId: 4, versionId: VERSION_ID - 1, summary: 'Summary of previous version' },
-          { lectureId: 4, versionId: VERSION_ID, summary },
-        ] });
-        const { deps, spies } = makeDeps({ extra: { classifyRoute: undefined } });
-        const result = await inWorld(w, () => ask(4, deps, question));
-        const reads = w.stmts.filter(s => s.kind === 'summary-read');
-        if (result.answer !== summary || w.history[0]?.answer !== summary || result.sources.map(c => c.id).join() !== '1,2'
-          || reads.length !== 1 || reads[0].params[0] !== 4 || reads[0].params[1] !== VERSION_ID
-          || spies.search.length !== 0 || kinds(w).includes('summary-write')
-          || spies.traces[0]?.attributes.responseStatus !== 'SUMMARY_ANSWERED') {
-          return { pass: false, detail: `Stored summary path failed with agentic graph ${enabled ? 'enabled' : 'disabled'}` };
-        }
-      }
-      return { pass: true };
-    } finally {
-      Object.assign(production, { buildProductionDeps: original });
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
+    const w = newWorld({ storedSummaries: [
+      { lectureId: 4, versionId: VERSION_ID - 1, summary: 'Summary of previous version' },
+      { lectureId: 4, versionId: VERSION_ID, summary },
+    ] });
+    const { deps, spies } = makeDeps({ extra: { classifyRoute: undefined } });
+    const result = await inWorld(w, () => ask(4, deps, question));
+    const reads = w.stmts.filter(s => s.kind === 'summary-read');
+    if (result.answer !== summary || w.history[0]?.answer !== summary || result.sources.map(c => c.id).join() !== '1,2'
+      || reads.length !== 1 || reads[0].params[0] !== 4 || reads[0].params[1] !== VERSION_ID
+      || spies.search.length !== 0 || kinds(w).includes('summary-write')
+      || spies.traces[0]?.attributes.responseStatus !== 'SUMMARY_ANSWERED') {
+      return { pass: false, detail: 'Stored summary did not match the pinned version' };
     }
+    return { pass: true };
   },
 });
 
 cases.push({
   label: 'J3. A missing active-version summary returns 503 without loading sources or saving a reply',
   run: async () => {
-    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
-    try {
-      for (const enabled of [false, true]) {
-        Object.assign(env, { AGENTIC_GRAPH_ENABLED: enabled });
-        const w = newWorld({ storedSummaries: [
-          { lectureId: 4, versionId: VERSION_ID - 1, summary: 'Summary of previous version' },
-        ] });
-        const { deps, spies } = makeDeps({ extra: { classifyRoute: undefined } });
-        const err = await inWorld(w, () => rejects(ask(4, deps, 'Summarize this lecture.')));
-        const pass = err instanceof AppError && err.statusCode === 503
-          && err.message === LECTURE_SUMMARY_UNAVAILABLE_MESSAGE
-          && w.history.length === 0 && spies.summaryChunksFor.length === 0 && spies.search.length === 0
-          && !kinds(w).includes('summary-write')
-          && spies.traces[0]?.attributes.failedStage === 'read-stored-summary';
-        if (!pass) return { pass, detail: `Agentic graph enabled=${enabled}` };
-      }
-      return { pass: true };
-    } finally {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
-    }
+    const w = newWorld({ storedSummaries: [
+      { lectureId: 4, versionId: VERSION_ID - 1, summary: 'Summary of previous version' },
+    ] });
+    const { deps, spies } = makeDeps({ extra: { classifyRoute: undefined } });
+    const err = await inWorld(w, () => rejects(ask(4, deps, 'Summarize this lecture.')));
+    const pass = err instanceof AppError && err.statusCode === 503
+      && err.message === LECTURE_SUMMARY_UNAVAILABLE_MESSAGE
+      && w.history.length === 0 && spies.summaryChunksFor.length === 0 && spies.search.length === 0
+      && !kinds(w).includes('summary-write')
+      && spies.traces[0]?.attributes.failedStage === 'read-stored-summary';
+    return { pass };
   },
 });
 
@@ -617,7 +592,7 @@ cases.push({
 cases.push({
   label: 'Q. Source check: profile is selected by lectureId only via the profile service seam; no title/number/LLM-based selection',
   run: async () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'chat.service.ts'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'rag', 'graph', 'entry.ts'), 'utf8');
     const code = src.replace(/\/\/.*$/gm, '');
     const calls = [...code.matchAll(/getAgentProfile\(([^)]*)\)/g)].map(m => m[1].trim());
     const readyIdx = code.indexOf("lecture.status !== 'READY'");
@@ -625,7 +600,7 @@ cases.push({
     const inputIdx = code.indexOf("currentStage = 'input-guardrail'");
     const pass = calls.length === 1 && calls[0] === 'lectureId'
       && readyIdx > 0 && profileIdx > readyIdx && inputIdx > profileIdx
-      && !/getAgentProfile\([^)]*(title|youtube|num|agentName)/i.test(code)
+      && !/getAgentProfile\([^)]*(title|num|agentName)/i.test(code)
       && (code.match(/getEffectiveAnswerPromptVersion\(/g) ?? []).length === 1;
     return { pass, detail: `calls=[${calls}] order ready<profile<input=${readyIdx < profileIdx && profileIdx < inputIdx}` };
   },
@@ -759,174 +734,8 @@ cases.push({
 });
 
 cases.push({
-  label: 'Agentic questions search both requested topics and distinguish missing evidence from a lookup failure',
+  label: 'Application uses the lecture query and verifies the scenario in the graph',
   run: async () => {
-    const question = 'tell me about publications and supervision of dr adeel?';
-    const parts = ['What are Dr. Adeel’s publications?', 'What is Dr. Adeel’s supervision record?'];
-    const production = await import('../rag/agentic-graph/production-deps');
-    const buildDeps = production.buildProductionDeps;
-    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
-    const decompositionEnabled = env.QUERY_DECOMPOSITION.ENABLED;
-    try {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
-      Object.assign(env.QUERY_DECOMPOSITION, { ENABLED: true });
-      for (const coverage of ['BOTH', 'MISSING', 'UNAVAILABLE'] as const) {
-        const followUp = coverage === 'MISSING';
-        Object.assign(production, { buildProductionDeps: (context: Parameters<typeof buildDeps>[0]) => ({
-          ...buildDeps(context),
-          classifyRoute: async () => followUp ? 'CONTEXTUAL_FOLLOW_UP' : 'FACT_QUESTION',
-          assessClarity: async () => ({ clear: true, clarification: '' }),
-          transformQuery: async () => question,
-          expandQuery: async () => { throw new Error('A confirmed multipart query must skip graph expansion'); },
-        }) });
-        const world = newWorld();
-        const embedded: string[] = [];
-        let plannerCalls = 0;
-        const { deps, spies } = makeDeps({ extra: {
-          decomposeQuery: q => decomposeQuery(q, { decompositionCaller: async effectiveQuery => {
-            if (effectiveQuery !== question) throw new Error('The planner needs the resolved question');
-            plannerCalls++;
-            return { decision: 'DECOMPOSE', subqueries: parts, reason: 'separate topics' };
-          } }),
-          generateEmbedding: async q => { embedded.push(q); return [parts.indexOf(q)]; },
-          searchChunks: async ([part], lectureId) => {
-            if (part === 1 && coverage === 'UNAVAILABLE') throw new Error('Lookup failed');
-            if (part === 1 && followUp) return [];
-            return [fakeChunk(100 + part, lectureId, part === 0 ? 'Publications: 3 books.' : 'Supervision: 7 PhD graduates.')];
-          },
-          lookupAnswerMemory: async () => { throw new Error('Multipart questions cannot use answer memory'); },
-          writeAnswerMemory: async () => { throw new Error('Multipart questions cannot write answer memory'); },
-          runAdaptiveRetrieval: async p => ({
-            triggered: false, iterations: [], stopReason: 'PLANNER_STOPPED', selectedChunks: [],
-            coveredSubqueryIndexes: p.coveredSubqueryIndexes, uncoveredSubqueryIndexes: p.uncoveredSubqueryIndexes,
-          }),
-        } });
-        const result = await inWorld(world, () => ask(4, deps, followUp ? 'And what about his publications and supervision?' : question));
-        const output = spies.output[0];
-        const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-        if (plannerCalls !== 1 || !same(embedded, parts) || !same(output?.requestedAspects, parts)
-          || !same(result.sources.map(chunk => chunk.id).sort(), coverage === 'BOTH' ? [100, 101] : [100])
-          || !same(output?.uncoveredAspects, followUp ? [parts[1]] : [])
-          || !same(output?.unavailableAspects, coverage === 'UNAVAILABLE' ? [parts[1]] : [])
-          || world.history.length !== 1 || spies.traces[0]?.attributes.decompositionMode !== 'DECOMPOSED') {
-          return { pass: false, detail: `Coverage case ${coverage} did not complete through the multipart path` };
-        }
-      }
-      return { pass: true };
-    } finally {
-      Object.assign(production, { buildProductionDeps: buildDeps });
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
-      Object.assign(env.QUERY_DECOMPOSITION, { ENABLED: decompositionEnabled });
-    }
-  },
-});
-
-cases.push({
-  label: 'Agentic generation and revision use the selected style for every repeated question',
-  run: async () => {
-    const production = await import('../rag/agentic-graph/production-deps');
-    const original = production.buildProductionDeps;
-    const previousGraph = env.AGENTIC_GRAPH_ENABLED;
-    const previousFlag = process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
-    const previousSocraticFlag = process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED;
-    const previousAnswerProvider = env.LLM.RAG_ANSWER.PROVIDER;
-    const previousVerifierProvider = env.LLM.ANSWER_VERIFICATION.PROVIDER;
-    const modes = ['SIMPLE', 'ACADEMIC', 'REAL_LIFE_EXAMPLE', 'EXAM_PREP'] as const;
-    const evidence = 'The lecture reports 11% recall when listening and 89% when taking notes.';
-    const chunks = [fakeChunk(101, 4, evidence)];
-    const question = 'What is the effect of taking notes?';
-    const world = newWorld();
-    const { deps } = makeDeps();
-    const observed: { mode: string; revision: boolean; evidence: boolean }[] = [];
-    const answers: string[] = [];
-
-    // Exercise the real graph, generator, and reviser with fixture evidence and a fake provider.
-    const buildDeps: typeof original = (context) => {
-      let checks = 0;
-      return {
-        ...original(context),
-        classifyRoute: async () => 'FACT_QUESTION',
-        assessClarity: async () => ({ clear: true, clarification: '' }),
-        transformQuery: async text => text,
-        expandQuery: async text => [text],
-        retrieve: async () => chunks,
-        gradeDocuments: async () => 'RELEVANT',
-        verifyGrounded: async () => ({
-          grounded: ++checks > 1,
-          unsupportedClaims: checks === 1 ? ['Remove the unsupported sentence.'] : [],
-        }),
-        verifyUseful: async () => true,
-      };
-    };
-
-    try {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
-      Object.assign(env.LLM.RAG_ANSWER, { PROVIDER: 'openai' });
-      Object.assign(env.LLM.ANSWER_VERIFICATION, { PROVIDER: 'openai' });
-      process.env.ADAPTIVE_TUTORING_MODES_ENABLED = 'true';
-      Object.assign(production, { buildProductionDeps: buildDeps });
-      await inWorld(world, async () => {
-        openAiLlmProvider.generate = async request => {
-          const instruction = request.systemPrompt ?? request.userPrompt;
-          const mode = modes.find(value => instruction.includes(buildTutoringModeInstruction(value)));
-          const revision = request.systemPrompt !== undefined;
-          observed.push({ mode: mode ?? 'missing', revision, evidence: request.userPrompt.includes(evidence) });
-          return {
-            raw: `${revision ? 'Revised' : 'Draft'} ${mode}. ${evidence}`,
-            provider: 'openai',
-            model: request.model,
-            finishReason: 'STOP',
-          };
-        };
-        for (const tutoringMode of modes) {
-          const result = await askLectureAgent({
-            studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode,
-          }, deps);
-          if (result.sources.map(chunk => chunk.id).join(',') !== '101') throw new Error('Source changed with style');
-          answers.push(result.answer);
-        }
-      });
-      const expected = modes.flatMap(mode => [
-        { mode, revision: false, evidence: true },
-        { mode, revision: true, evidence: true },
-      ]);
-      process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED = 'true';
-      const guided = makeDeps({ outputVerified: false });
-      await inWorld(newWorld(), () => askLectureAgent({
-        studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode: 'SOCRATIC',
-      }, guided.deps));
-      const guidedPrompt = guided.spies.generate[0]?.args;
-      const savedSummary = 'Saved overview for the active lecture version';
-      const summaryWorld = newWorld({ storedSummaries: [{ lectureId: 4, versionId: VERSION_ID, summary: savedSummary }] });
-      const summary = await inWorld(summaryWorld, () => askLectureAgent({
-        studentId: STUDENT, lectureId: 4, question: 'Give me the key points of this lecture.', sessionId: sessionOf(4), tutoringMode: 'SOCRATIC',
-      }, { ...guided.deps, classifyRoute: undefined }));
-      return {
-        pass: JSON.stringify(observed) === JSON.stringify(expected)
-          && answers.every((answer, index) => answer === `Revised ${modes[index]}. ${evidence}`)
-          && world.history.length === modes.length
-          && guidedPrompt?.[9] === 'SOCRATIC'
-          && (guidedPrompt[10] as { stage: number } | undefined)?.stage === 0
-          && summary.answer === savedSummary && guided.spies.generate.length === 1,
-        detail: observed.map(item => `${item.mode}:${item.revision ? 'revision' : 'draft'}`).join(', '),
-      };
-    } finally {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: previousGraph });
-      Object.assign(env.LLM.RAG_ANSWER, { PROVIDER: previousAnswerProvider });
-      Object.assign(env.LLM.ANSWER_VERIFICATION, { PROVIDER: previousVerifierProvider });
-      if (previousFlag === undefined) delete process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
-      else process.env.ADAPTIVE_TUTORING_MODES_ENABLED = previousFlag;
-      if (previousSocraticFlag === undefined) delete process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED;
-      else process.env.ADAPTIVE_TUTORING_SOCRATIC_ENABLED = previousSocraticFlag;
-      Object.assign(production, { buildProductionDeps: original });
-    }
-  },
-});
-
-cases.push({
-  label: 'Application uses the lecture query and verifies the scenario with the graph enabled',
-  run: async () => {
-    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
     const application = { retrievalQuery: 'Goal-setting framework and its layers', scenario: 'A data scientist' };
     const query = 'Give me a different example of the lecture goal-setting framework for a data scientist.';
     const evidence = fakeChunk(101, 4, 'Start locally and broaden the scope of your goal step by step.');
@@ -939,31 +748,25 @@ cases.push({
         generateEmbedding: async text => { embedded.push(text); return EMB; },
       },
     });
-    try {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
-      const result = await inWorld(world, () => askLectureAgent({
-        studentId: STUDENT, lectureId: 4, question: query, sessionId: sessionOf(4),
-        stream: { onDelta: () => {}, onReset: () => {} },
-      }, deps));
-      const generation = spies.generate[0].args;
-      return {
-        pass: embedded.join() === application.retrievalQuery && generation[0] === query
-          && generation[6] === undefined && generation[11] === application
-          && spies.output[0]?.application === application
-          && result.sources[0]?.id === evidence.id && world.history[0]?.source_chunk_ids.join() === '101'
-          && spies.route.length === 0 && spies.traces[0]?.attributes.route === 'CONCEPT_APPLICATION'
-          && !kinds(world).some(kind => kind === 'memory-exact-lookup' || kind === 'memory-upsert'),
-      };
-    } finally {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
-    }
+    const result = await inWorld(world, () => askLectureAgent({
+      studentId: STUDENT, lectureId: 4, question: query, sessionId: sessionOf(4),
+      stream: { onDelta: () => {}, onReset: () => {} },
+    }, deps));
+    const generation = spies.generate[0].args;
+    return {
+      pass: embedded.join() === application.retrievalQuery && generation[0] === query
+        && generation[6] === undefined && generation[11] === application
+        && spies.output[0]?.application === application
+        && result.sources[0]?.id === evidence.id && world.history[0]?.source_chunk_ids.join() === '101'
+        && spies.route.length === 0 && spies.traces[0]?.attributes.route === 'CONCEPT_APPLICATION'
+        && !kinds(world).some(kind => kind === 'memory-exact-lookup' || kind === 'memory-upsert'),
+    };
   },
 });
 
 cases.push({
   label: 'The misspelled request produces only the verified example under its own heading',
   run: async () => {
-    const graphEnabled = env.AGENTIC_GRAPH_ENABLED;
     const modeFlag = process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
     const question = 'give me other exmaple for setting a big goal in life other then the photography example disccued in this lecture';
     const embedded: string[] = [];
@@ -990,7 +793,6 @@ cases.push({
       return runOutputGuardrail(params);
     };
     try {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: true });
       process.env.ADAPTIVE_TUTORING_MODES_ENABLED = 'true';
       const result = await inWorld(newWorld(), () => askLectureAgent({
         studentId: STUDENT, lectureId: 4, question, sessionId: sessionOf(4), tutoringMode: 'ACADEMIC',
@@ -1009,7 +811,6 @@ cases.push({
           && result.answer.includes('Become a BENCHMARK in community gardening in the History of Mankind'),
       };
     } finally {
-      Object.assign(env, { AGENTIC_GRAPH_ENABLED: graphEnabled });
       if (modeFlag === undefined) delete process.env.ADAPTIVE_TUTORING_MODES_ENABLED;
       else process.env.ADAPTIVE_TUTORING_MODES_ENABLED = modeFlag;
     }

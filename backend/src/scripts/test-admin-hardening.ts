@@ -1750,7 +1750,7 @@ const run = async () => {
       missingStages.length === 0, `missing=[${missingStages.join(', ')}]`);
     // ...and every label belongs to a span the pipeline really opens: no dead keys,
     // and the two stages that had a label but no span (so no latency) now have one.
-    const chatSrc = readFileSync(join(__dirname, '../services/chat/chat.service.ts'), 'utf8');
+    const chatSrc = readFileSync(join(__dirname, '../rag/graph/entry.ts'), 'utf8');
     const deadLabels = Object.keys(labels.STAGE_LABELS).filter(k => !Object.prototype.hasOwnProperty.call(STAGE_SPAN_KIND, k));
     check('X3-2. No stage label without a span (validate-request, llm-fallback removed); load-agent-profile and validate-chat-session are spans, so their latency reaches the chart',
       deadLabels.length === 0 && chatSrc.includes("trace.span('load-agent-profile'") && chatSrc.includes("trace.span('validate-chat-session'"),

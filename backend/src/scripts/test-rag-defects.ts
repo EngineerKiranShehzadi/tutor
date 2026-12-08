@@ -562,7 +562,7 @@ cases.push({
 cases.push({
   label: 'S2c. No orchestrator stage is left unnamed: currentStage never stays "unknown"',
   run: async () => {
-    const src = readSrc('services/chat/chat.service.ts');
+    const src = readSrc('rag/graph/entry.ts');
     const saves = (src.match(/await trace\.span\('save-chat-entry'/g) ?? []).length;
     const named = (src.match(/currentStage = 'save-chat-entry';\n\s*(?:const savedEntryId = )?await trace\.span\('save-chat-entry'/g) ?? []).length;
     const pass = !/currentStage = 'unknown'/.test(src) && /currentStage = 'load-lecture';\n\s*const lecture = await getLectureById/.test(src) && saves === named && saves > 0;
