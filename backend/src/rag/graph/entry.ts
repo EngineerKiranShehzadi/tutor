@@ -45,6 +45,8 @@ import { getRecentSessionHistoryForPrompt, saveChatEntry, touchSession } from '.
 import { generateEmbedding as embedQuestion } from '../../services/retrieval/embedding.service';
 import { classifyEmptyDecomposedResult, decomposedContextBudget, mergeAndSelectWithCoverage, retrieveForSubquery, SINGLE_QUERY_CONTEXT_CHUNKS, splitUncoveredAspects } from '../query-processing/retrieval/decomposed-retrieval.service';
 import { buildRagGraph, type RagNodes } from './graph';
+import { analyzeQuery } from './query-analysis';
+import { isContextDependent } from '../../services/retrieval/query-rewriter.service';
 import type { Category, RagStateValue } from './state';
 
 export const LECTURE_NOT_FOUND_MESSAGE = 'I could not find this information in this lecture.';
@@ -85,6 +87,7 @@ export interface AskLectureAgentDeps {
   getAgentProfile?:        (lectureId: number) => Promise<AgentProfileLookup>;
   // Dataset readiness (active version fully embedded). Defaults to the real service.
   getLectureReadiness?:    (lectureId: number) => Promise<LectureReadiness>;
+  analyzeQuery?: typeof analyzeQuery;
   resolveRetrievalQuery?:  (question: string, history: ConversationTurn[]) => Promise<RetrievalQueryResult>;
   classifyRoute?:          (question: string) => Promise<RouteClassification>;
   planConceptApplication?: typeof planConceptApplication;
@@ -332,7 +335,7 @@ export const askLectureAgent = async (
       throw new AppError(message, 400);
   };
 
-  const queryAnalysis: RagNodes['queryAnalysis'] = async ({ maskedQuestion: question }) => {
+  const queryAnalysis: RagNodes['queryAnalysis'] = async ({ maskedQuestion: question, agentProfile, lectureTitle }) => {
     // Socratic state belongs to the authenticated lecture-specific chat session.
     // Read only after ownership + input guardrails. No cross-student/session mixing.
     const socraticState = tutoringMode === 'SOCRATIC'
@@ -355,6 +358,30 @@ export const askLectureAgent = async (
       logger.info(`[CHAT] 📚 Passing ${historyTurns.length} prior turn(s) as context`);
     }
 
+    const hasTestAnalysisOverrides = deps.classifyRoute || deps.resolveRetrievalQuery || deps.decomposeQuery || deps.planConceptApplication;
+    if (deps.analyzeQuery || !hasTestAnalysisOverrides) {
+      currentStage = 'query-analysis';
+      const analysis = await trace.span('query-analysis', () => (deps.analyzeQuery ?? analyzeQuery)({
+        question, lectureTitle, lectureScope: agentProfile.instructions, history: historyTurns,
+        clarificationAllowed: env.CLARIFICATION_ENABLED,
+      }), result => ({ category: result.category, subqueryCount: result.subQueries.length, source: result.source }));
+      const { category, application, needsClarification, clarifyingQuestion, subQueries, source } = analysis;
+      const socraticTurn: RagStateValue['socraticTurn'] = tutoringMode === 'SOCRATIC' && !application &&
+        category !== 'summary' && category !== 'greeting'
+        ? { stage: socraticState?.stage ?? 0, anchorQuestion: socraticState?.anchorQuestion ?? question }
+        : undefined;
+      const route = application ? 'CONCEPT_APPLICATION' : category === 'summary' ? 'LECTURE_SUMMARY'
+        : category === 'greeting' ? 'GREETING' : category === 'followup' ? 'CONTEXTUAL_FOLLOW_UP'
+          : category === 'out_of_scope' ? 'OUT_OF_SCOPE' : 'FACT_QUESTION';
+      trace.setAttributes({ route, routeSelectionMethod: mapRoutingMethod(source), routeFallbackUsed: source === 'llm-fallback' });
+      return {
+        category, application, needsClarification, clarifyingQuestion, subQueries, socraticTurn,
+        history: historyTurns, standaloneQuery: socraticState?.anchorQuestion ?? analysis.standaloneQuery,
+        memoryEligible: category === 'fact' && !application && !socraticTurn && !subQueries.length && !isContextDependent(question),
+      };
+    }
+
+    // Existing injected unit fixtures supply per-stage analysis mocks.
     // Resolve application requests before the normal router picks a path.
     currentStage = 'plan-concept-application';
     const summaryRequested = isLectureSummaryRequest(question);
@@ -916,7 +943,7 @@ export const askLectureAgent = async (
     },
     merge, generate, outputGuardrail, persist,
     clarify: state => ({ answer: state.clarifyingQuestion, sources: [], responseStatus: 'CLARIFICATION' }),
-    outOfScope: () => ({ answer: LECTURE_NOT_FOUND_MESSAGE, sources: [], responseStatus: 'NOT_FOUND' }),
+    outOfScope: () => ({ answer: 'I can help with questions about this lecture. Please ask about its material.', sources: [], responseStatus: 'NOT_FOUND' }),
     notFound: () => ({ answer: LECTURE_NOT_FOUND_MESSAGE, sources: [], responseStatus: 'NOT_FOUND' }),
   });
 

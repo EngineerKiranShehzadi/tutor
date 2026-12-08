@@ -45,7 +45,7 @@ const SMALL_TALK_FRAGMENTS = [
 const SMALL_TALK_FILLER = /^(and|so|well|then|also|hmm|um|uh|ok|okay|tell|me|please|pls|kindly|can|could|would|you|say|just|actually|about|regarding)$/;
 
 // Check whether the value matches the greeting condition.
-const isGreeting = (trimmed: string): boolean => {
+export const isGreeting = (trimmed: string): boolean => {
   const words = trimmed.toLowerCase().replace(/[^a-z0-9'\s]/g, ' ').split(/\s+/).filter(Boolean);
   if (words.length === 0 || words.length > 14) return false;
 

@@ -162,6 +162,8 @@ export const env = {
   // not done by then, the process exits with code 1. See server.ts.
   SHUTDOWN_TIMEOUT_MS: positiveInt('SHUTDOWN_TIMEOUT_MS', 10000),
 
+  CLARIFICATION_ENABLED: optional('CLARIFICATION_ENABLED', 'true') === 'true',
+
   // Production only: also write logs/error.log and logs/combined.log (10 MB
   // size rotation, 5 files). Off by default — production logs go to the
   // console as JSON. See utils/logger.ts.
@@ -369,6 +371,9 @@ export const env = {
       PROVIDER: optional('QUERY_ROUTER_LLM_PROVIDER', DEFAULT_LLM_PROVIDER),
       MODEL:    optional('QUERY_ROUTER_LLM_MODEL', DEFAULT_LLM_MODEL),
       THINKING: thinking('QUERY_ROUTER_THINKING', 'minimal'),
+      MAX_OUTPUT_TOKENS: positiveInt('QUERY_ANALYSIS_MAX_OUTPUT_TOKENS', 700),
+      TIMEOUT_MS: positiveInt('QUERY_ANALYSIS_TIMEOUT_MS', 5000),
+      TEMPERATURE: finiteFloat('QUERY_ANALYSIS_TEMPERATURE', 0),
     },
     // Natural reply to greetings/small talk (services/greeting-response.
     // service.ts). Higher temperature than the classifiers so replies vary;
@@ -531,7 +536,7 @@ export const env = {
     // Hard cap on fan-out — deliberately small; see subquery-decomposition.
     // prompt.ts's instruction to use the smallest useful number of
     // subqueries.
-    MAX_SUBQUERIES: positiveInt('QUERY_DECOMPOSITION_MAX_SUBQUERIES', 3),
+    MAX_SUBQUERIES: Math.min(3, positiveInt('QUERY_DECOMPOSITION_MAX_SUBQUERIES', 3)),
     // Context budget for a decomposed question: this many chunks per
     // subquery, capped at CONTEXT_MAX_CHUNKS (and never below the 5 a single
     // question gets). Coverage-aware selection still guarantees each covered
