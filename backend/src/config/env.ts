@@ -354,6 +354,9 @@ export const env = {
       MODEL: nonBlank('QUIZ_GEMINI_MODEL', 'gemini-3.5-flash-lite'),
     },
     RAG_ANSWER: {
+      PROMPT_VERSION: nonBlank('RAG_ANSWER_PROMPT_VERSION', 'v6'),
+      MAX_OUTPUT_TOKENS: positiveInt('RAG_ANSWER_MAX_OUTPUT_TOKENS', 8192),
+      TEMPERATURE: finiteFloat('RAG_ANSWER_TEMPERATURE', 0.3),
       PROVIDER:        RAG_PROVIDER,
       MODEL:           RAG_MODEL,
       THINKING: thinking('RAG_ANSWER_THINKING', 'low'),

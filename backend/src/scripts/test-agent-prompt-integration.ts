@@ -58,7 +58,7 @@ const TITLE = 'Introductory Lecture';
 
 // Record the default layout with the optional agent, teaching, and guided blocks empty.
 function defaultPrompt(question: string, chunks: QnaChunk[], title: string, history: ConversationTurn[], uncovered: string[]): string {
-  const context = chunks.map(c => `[Lecture Content]\n${c.chunk_text}`).join('\n\n');
+  const context = `<context>\n${chunks.map(c => c.chunk_text).join('\n\n')}\n</context>`;
   const historyBlock = history.length === 0 ? '' :
     `Conversation history (for context only — do not repeat unless directly relevant):\n${history.flatMap(t => [`Student: ${t.question}`, `AI Tutor: ${t.answer}`]).join('\n')}\n`;
   const uncoveredBlock = uncovered.length > 0
@@ -188,7 +188,7 @@ cases.push({
       p.indexOf(SYSTEM_PROMPT),
       p.indexOf('Lecture agent: Nova'),
       p.indexOf(`Lecture: "${TITLE}"`),
-      p.indexOf('[Lecture Content]', SYSTEM_PROMPT.length), // the rules also name this label
+      p.indexOf('<context>', SYSTEM_PROMPT.length), // the rules also name this label
       p.indexOf('Conversation history'),
       p.indexOf('Current Student Question:'),
     ];
@@ -201,7 +201,7 @@ cases.push({
   label: '7. Retrieved lecture context is preserved exactly (agent profile present)',
   run: async () => {
     const p = await promptFor(NOVA);
-    const expected = `Lecture Q&A Context:\n[Lecture Content]\n${CHUNKS[0].chunk_text}\n\n[Lecture Content]\n${CHUNKS[1].chunk_text}\n`;
+    const expected = `Lecture Q&A Context:\n<context>\n${CHUNKS[0].chunk_text}\n\n${CHUNKS[1].chunk_text}\n</context>\n`;
     return { pass: p.includes(expected) };
   },
 });
@@ -305,12 +305,12 @@ cases.push({
 });
 
 cases.push({
-  label: '15. Version/scope: ANSWER_PROMPT_VERSION is v5 for the stricter lecture scope; the service never loads profiles or touches the database',
+  label: '15. Version/scope: ANSWER_PROMPT_VERSION is v6 for the stricter lecture scope; the service never loads profiles or touches the database',
   run: async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'answer-generation.service.ts'), 'utf8');
     const importLines = src.split('\n').filter(l => /^\s*import\b/.test(l)).join('\n');
     const loadsProfiles = /lecture-agent-profile\.service|config\/database|getAgentProfileByLectureId/.test(importLines + src.replace(/\/\/.*$/gm, ''));
-    const pass = ANSWER_PROMPT_VERSION === 'v5' && !loadsProfiles;
+    const pass = ANSWER_PROMPT_VERSION === 'v6' && !loadsProfiles;
     return { pass, detail: `ANSWER_PROMPT_VERSION=${ANSWER_PROMPT_VERSION}, loadsProfiles=${loadsProfiles}` };
   },
 });

@@ -39,6 +39,7 @@ import { classifyRoute as classifyLectureQueryRoute, isLectureSummaryRequest, ty
 import type { MemoryLookupResult, WriteMemoryParams, LookupParams as MemoryLookupParams } from '../../services/retrieval/rag-answer-memory.service';
 import type { AgentProfileLookup } from '../../services/courses/lecture-agent-profile.service';
 
+import { detectAndSanitizePii } from '../guardrails/input/guards/pii-detection.guard';
 import { createPiiSafeStream } from '../guardrails/output/pii/streaming-pii-redactor';
 import { getSocraticState, saveVerifiedSocraticTurn } from '../../services/tutoring/socratic-state.service';
 import { getRecentSessionHistoryForPrompt, saveChatEntry, touchSession } from '../../services/chat/chat-turn.service';
@@ -361,7 +362,10 @@ export const askLectureAgent = async (
     currentStage = 'load-session-history';
     const recentHistory = await trace.span('load-session-history', () =>
       getRecentSessionHistoryForPrompt(studentId, sessionId, env.CHAT.HISTORY_TURNS));
-    const historyTurns  = selectHistoryTurns(recentHistory, env.CHAT.HISTORY_TURNS);
+    const historyTurns = selectHistoryTurns(recentHistory, env.CHAT.HISTORY_TURNS).map(turn => ({
+      question: detectAndSanitizePii(turn.question).sanitizedInput ?? turn.question,
+      answer: detectAndSanitizePii(turn.answer).sanitizedInput ?? turn.answer,
+    }));
 
     if (historyTurns.length > 0) {
       logger.info(`[CHAT] 📚 Passing ${historyTurns.length} prior turn(s) as context`);
@@ -787,7 +791,7 @@ export const askLectureAgent = async (
 
   const generate: RagNodes['generate'] = async ({
     maskedQuestion: question, documents, history: historyTurns, lectureTitle, agentProfile,
-    uncoveredAspects, unavailableAspects, subQueries, socraticTurn, application,
+    uncoveredAspects, unavailableAspects, subQueries, socraticTurn, application, category,
   }) => {
     const generateAnswer = deps.generateAnswer ?? (await import('../../services/chat/answer-generation.service')).generateAnswer;
     const contextChunks = reorderForContext(documents);
@@ -804,7 +808,8 @@ export const askLectureAgent = async (
       // answer-generation.service.ts for how it's used (a note, never merged into
       // the grounded context itself).
       async () => {
-        const draft = await generateAnswer(question, contextChunks, lectureTitle, historyTurns, uncoveredAspects, 1, safeStream ?? stream, agentProfile, unavailableAspects, answerMode, socraticTurn, application, requestedAspects);
+        const draft = await generateAnswer(question, contextChunks, lectureTitle, historyTurns, uncoveredAspects, 1, safeStream ?? stream, agentProfile, unavailableAspects, answerMode, socraticTurn, application, requestedAspects,
+          category === 'fact' || category === 'explanation' ? category : undefined);
         safeStream?.flush();
         return draft;
       },
