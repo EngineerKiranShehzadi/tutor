@@ -1,12 +1,13 @@
 'use client';
 import { useState, useMemo } from 'react';
 import { cn } from '@/lib/cn';
+import type { ChunkSource } from '@/types';
 
 export interface HistoryEntry {
   id: number;
   question: string;
   answer: string;
-  sources: { id: number; topic?: string; startTime?: string; endTime?: string; question: string }[];
+  sources: ChunkSource[];
   createdAt: string;
 }
 
@@ -177,12 +178,11 @@ export const ChatHistoryPanel = ({ isOpen, onClose, entries, onNewSession, isNew
                             {entry.answer}
                           </p>
                         </div>
-                        {entry.sources?.[0]?.topic && (
+                        {entry.sources?.length && (
                           <div className="flex items-center gap-1 mt-1.5">
                             <i className="fas fa-bookmark text-[var(--accent)] text-[8px]" />
                             <span className="text-[11px] text-[var(--accent)] font-medium">
-                              {entry.sources[0].topic}
-                              {entry.sources[0].startTime ? ` · ${entry.sources[0].startTime}` : ''}
+                              {entry.sources[0].locator ?? `Chunk ${entry.sources[0].id}`}
                             </span>
                           </div>
                         )}

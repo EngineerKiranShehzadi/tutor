@@ -14,8 +14,5 @@
 | [observability](observability/) | Traces, sessions, monitoring, and metrics |
 | [quizzes](quizzes/) | Practice quiz generation, evidence selection, grading, and retakes |
 | [retrieval](retrieval/) | Dataset search, query rewriting, embeddings, ranking, and answer memory |
-| [transcripts](transcripts/) | Lecture transcript uploads, subtitle parsing, and playback timestamp lookup |
+| [transcripts](transcripts/) | Transcript and subtitle parsing for dataset ingestion |
 | [tutoring](tutoring/) | Tutoring modes, Socratic state, misconceptions, and applied examples |
-| [video-recommendations](video-recommendations/) | YouTube search and video recommendations |
-
-For questions about a paused video, start with [lecture-transcript.service.ts](transcripts/lecture-transcript.service.ts) to trace the timestamp lookup and [concept-application.service.ts](tutoring/concept-application.service.ts) to trace how the topic guides dataset retrieval.

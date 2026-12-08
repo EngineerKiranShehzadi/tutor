@@ -23,10 +23,8 @@ export const SESSION_HISTORY_QUERY = gql`
       answer
       sources {
         id
-        topic
-        question
-        startTime
-        endTime
+        lectureId
+        locator
       }
       createdAt
     }
@@ -68,10 +66,8 @@ export const ASK_LECTURE_AGENT_MUTATION = gql`
       answer
       sources {
         id
-        topic
-        question
-        startTime
-        endTime
+        lectureId
+        locator
       }
     }
   }
@@ -96,10 +92,8 @@ export const CHAT_HISTORY_QUERY = gql`
       answer
       sources {
         id
-        topic
-        question
-        startTime
-        endTime
+        lectureId
+        locator
       }
       createdAt
     }

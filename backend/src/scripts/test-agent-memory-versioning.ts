@@ -29,7 +29,7 @@ import {
   WriteMemoryParams,
 } from '../services/retrieval/rag-answer-memory.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
-import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
+import { INSTRUCTIONS_BY_LECTURE_NUMBER } from './seed-agent-profiles';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -41,8 +41,8 @@ const mkProfile = (lectureId: number, name: string, instructions: string): Lectu
   lecture_id: lectureId, agent_name: name, instructions, is_active: true,
   created_at: new Date('2026-10-11T00:00:00Z'), updated_at: new Date('2026-10-11T00:00:00Z'),
 });
-const NOVA = mkProfile(4, 'Nova', INSTRUCTIONS_BY_VIDEO_ID['pCNit2x2gjY']);
-const CLARITY = mkProfile(2, 'Clarity', INSTRUCTIONS_BY_VIDEO_ID['1mi-gFalmSQ']);
+const NOVA = mkProfile(4, 'Nova', INSTRUCTIONS_BY_LECTURE_NUMBER['0']);
+const CLARITY = mkProfile(2, 'Clarity', INSTRUCTIONS_BY_LECTURE_NUMBER['2']);
 
 const STUDENT = '1e8039ae-e9b0-448f-b563-10351fab051c';
 const LECTURE = 4;
@@ -150,7 +150,7 @@ const writeParams = (answer: string, version?: string): WriteMemoryParams => ({
 cases.push({
   label: 'A. Same agent configuration: same fingerprint and same effective version (stable, 64-hex SHA-256)',
   run: async () => {
-    const again = mkProfile(4, 'Nova', INSTRUCTIONS_BY_VIDEO_ID['pCNit2x2gjY']);
+    const again = mkProfile(4, 'Nova', INSTRUCTIONS_BY_LECTURE_NUMBER['0']);
     const fpA = computeAgentConfigFingerprint(NOVA);
     const padded = mkProfile(4, 'Nova', `\n  ${NOVA.instructions}  \n`); // outer whitespace is trimmed in the prompt too
     const pass = fpA === computeAgentConfigFingerprint(again) && /^[0-9a-f]{64}$/.test(fpA)

@@ -4,7 +4,7 @@ Branch: \`feature/multi-format-ingestion\` (based on \`feature/integration\`).
 
 ## Supported sources
 
-The existing \`.xlsx\` Q&A path is preserved. The same **Admin > Lecture > Dataset Manager** upload endpoint accepts \`.pdf\`, \`.docx\`, \`.pptx\`, \`.txt\`, \`.html\`, and \`.htm\`.
+The **Admin > Lecture > Dataset Manager** accepts Excel Q&A and lecture documents. Use **Add Lecture Transcript** to select a TXT, SRT or VTT file. Review the preview and apply the update to build a version that includes the transcript text.
 
 **No Q&A spreadsheet is needed for documents.** The backend extracts selectable text locally, splits it into source-labelled sections, then feeds those sections through **the unchanged versioned dataset builder, embedding provider, pgvector, reranker, and answer verification**.
 
@@ -17,7 +17,7 @@ The existing \`.xlsx\` Q&A path is preserved. The same **Admin > Lecture > Datas
 | TXT | UTF-8 text, normalized | Document |
 | HTML/HTM | Beautiful Soup, without script/style/nav/footer/iframe | Document |
 
-This is **direct extraction**, not a PDF-to-Word conversion. No files are sent to conversion sites. The extraction process runs locally with timeout and file limits. Legacy \`.doc\`, \`.ppt\`, \`.epub\`, scanned files and YouTube URLs are intentionally unsupported. They may be added later with dedicated importers or **approved** local conversion.
+This is **direct extraction**, not a PDF-to-Word conversion. No files are sent to conversion sites. The extraction process runs locally with timeout and file limits. Legacy \`.doc\`, \`.ppt\`, \`.epub\`, and scanned files are intentionally unsupported. They may be added later with dedicated importers or **approved** local conversion.
 
 ## Installation (development/deployment)
 

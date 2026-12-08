@@ -1,27 +1,17 @@
 import { Router, Response } from 'express';
 import { protect } from '../middleware/auth.middleware';
-import { AuthenticatedRequest, QnaChunk } from '../types';
+import { AuthenticatedRequest } from '../types';
 import { AppError } from '../middleware/errorHandler';
 import { askLectureAgent } from '../services/chat/chat.service';
 import { enforceAskQuota, AskQuotaExceededError } from '../services/chat/ask-quota.service';
 import { logger } from '../utils/logger';
 import { logSafeText } from '../observability/sanitize';
-import { readPlaybackPosition, type PlaybackPosition } from '../services/transcripts/lecture-transcript.service';
+import { toChatSource } from '../services/chat/chat-source';
 
 const router = Router();
 
 const MAX_QUESTION_CHARS = 2000;
 const HEARTBEAT_MS = 15000;
-
-// Same shape the GraphQL askLectureAgent mutation returns for sources, so the
-// frontend can treat both paths identically.
-const chunkToSource = (c: QnaChunk) => ({
-  id:        c.id,
-  topic:     c.topic ?? null,
-  question:  c.question,
-  startTime: c.start_time ?? null,
-  endTime:   c.end_time   ?? null,
-});
 
 // POST /api/v1/chat/ask-stream — Server-Sent Events version of the
 // askLectureAgent mutation. Same pipeline, same persistence, same guardrails;
@@ -35,8 +25,8 @@ const chunkToSource = (c: QnaChunk) => ({
 //   error  {message}   — request failed
 router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Response) => {
   const student = req.user;
-  const { lectureId, question, sessionId, tutoringMode, playback: rawPlayback } = (req.body ?? {}) as {
-    lectureId?: unknown; question?: unknown; sessionId?: unknown; tutoringMode?: unknown; playback?: unknown;
+  const { lectureId, question, sessionId, tutoringMode } = (req.body ?? {}) as {
+    lectureId?: unknown; question?: unknown; sessionId?: unknown; tutoringMode?: unknown;
   };
 
   if (!student) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
@@ -45,14 +35,6 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
     typeof question !== 'string' || !question.trim() || question.length > MAX_QUESTION_CHARS
   ) {
     res.status(400).json({ success: false, message: 'Invalid lectureId, sessionId or question' });
-    return;
-  }
-
-  let playback: PlaybackPosition | undefined;
-  try {
-    playback = readPlaybackPosition(rawPlayback);
-  } catch (error) {
-    res.status(400).json({ success: false, message: (error as Error).message });
     return;
   }
 
@@ -112,7 +94,6 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
       question:  question.trim(),
       sessionId: sessionId as number,
       tutoringMode,
-      playback,
       // Preserve the internal streaming generation path and its PII checks,
       // but never send provisional tokens before verification settles.
       stream: {
@@ -122,7 +103,7 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
         onReset: () => {},
       },
     });
-    send('final', { answer, sources: sources.map(chunkToSource) });
+    send('final', { answer, sources: sources.map(toChatSource) });
   } catch (err) {
     const message = err instanceof AppError ? err.message : 'Something went wrong. Please try again.';
     if (!(err instanceof AppError)) logger.error('[CHAT-STREAM] Unexpected error', err);

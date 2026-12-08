@@ -21,7 +21,7 @@ async function run(){
  ($2,'Other Student','socratic-e2e-b@example.invalid','offline')`,[student,other]);
  await query('INSERT INTO courses(id,title) VALUES($1,$2)',[course,'Socratic transaction E2E']);
  await query('INSERT INTO lectures(id,course_id,title,youtube_url) VALUES($1,$2,$3,$4)',
-  [lecture,course,'Precision','https://www.youtube.com/watch?v=abc123def45']);
+  [lecture,course,'Precision','']);
  await query('INSERT INTO chat_sessions(id,student_id,lecture_id,title) VALUES($1,$2,$3,$4)',
   [session,student,lecture,'New Chat']);
  assert.equal(await getSocraticState(student,lecture,session),null);

@@ -4,7 +4,6 @@
 // actually uses, plugins are off, and the page cannot be framed.
 //   - API (REST, GraphQL, SSE): the origin of NEXT_PUBLIC_API_URL
 //   - FontAwesome CSS + fonts: cdnjs.cloudflare.com
-//   - lecture videos: youtube.com iframes; thumbnails: i.ytimg.com
 //   - Google profile pictures: lh3.googleusercontent.com
 //   - avatar textures, recorded audio and CSV downloads: blob:/data: URLs
 // 'unsafe-inline' scripts are needed by Next.js's inline bootstrap scripts
@@ -18,14 +17,14 @@ const apiOrigin = (() => {
 
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://www.youtube.com https://s.ytimg.com${isDev ? " 'unsafe-eval'" : ''}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
   "font-src 'self' data: https://cdnjs.cloudflare.com",
-  "img-src 'self' data: blob: https://i.ytimg.com https://lh3.googleusercontent.com",
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com",
   `connect-src 'self' data: blob:${apiOrigin ? ` ${apiOrigin}` : ''}${isDev ? ' ws: wss:' : ''}`,
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
-  "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
+  "frame-src 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -36,7 +35,6 @@ const contentSecurityPolicy = [
 const nextConfig = {
   images: {
     remotePatterns: [
-      { protocol: 'https', hostname: 'i.ytimg.com' },
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
     ],
   },

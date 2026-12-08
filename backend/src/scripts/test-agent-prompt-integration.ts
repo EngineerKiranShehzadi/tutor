@@ -25,7 +25,7 @@ import {
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import { LlmProviderError } from '../llm/llm-errors';
 import type { LlmRequest, LlmResponse } from '../llm/llm.types';
-import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
+import { INSTRUCTIONS_BY_LECTURE_NUMBER } from './seed-agent-profiles';
 import { CONCEPT_APPLICATION_RULES, planConceptApplication, renderApplicationDraft } from '../services/tutoring/concept-application.service';
 import { APPLICATION_UNVERIFIED_MESSAGE, runOutputGuardrail, VERIFICATION_UNAVAILABLE_MESSAGE } from '../rag/guardrails/output/output-guardrail.service';
 import { parseGroundednessResponse } from '../rag/guardrails/output/answer-groundedness-verifier.service';
@@ -36,16 +36,16 @@ const cases: Case[] = [];
 
 // ── Fixtures ────────────────────────────────────────────────────────────
 
-const profile = (lectureId: number, name: string, videoId: string): LectureAgentProfile => ({
+const profile = (lectureId: number, name: string, lectureNumber: string): LectureAgentProfile => ({
   lecture_id: lectureId,
   agent_name: name,
-  instructions: INSTRUCTIONS_BY_VIDEO_ID[videoId],
+  instructions: INSTRUCTIONS_BY_LECTURE_NUMBER[lectureNumber],
   is_active: true,
   created_at: new Date('2026-10-11T00:00:00Z'),
   updated_at: new Date('2026-10-11T00:00:00Z'),
 });
-const NOVA = profile(4, 'Nova', 'pCNit2x2gjY');
-const CLARITY = profile(2, 'Clarity', '1mi-gFalmSQ');
+const NOVA = profile(4, 'Nova', '0');
+const CLARITY = profile(2, 'Clarity', '2');
 
 const chunk = (id: number, text: string): QnaChunk => ({
   id, lecture_id: 4, topic: 't', question: `Q${id}`, answer: `A${id}`,

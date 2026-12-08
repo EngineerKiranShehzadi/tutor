@@ -13,10 +13,8 @@ import { GET_QUESTIONS_PER_LECTURE } from '@/graphql/analytics.queries';
 import { DBLecture } from '@/types';
 import { DBCourse } from '@/types/course';
 import { AdminPageHero } from '@/components/admin/AdminPageHero';
-import { btnPrimary, btnSecondary, btnRow, filterOn, filterOff } from '@/components/admin/buttons';
+import { btnPrimary, btnSecondary, btnRow } from '@/components/admin/buttons';
 import { DatasetManager } from '@/components/admin/DatasetManager';
-import { TranscriptContents } from '@/components/admin/TranscriptContents';
-import { TranscriptManager } from '@/components/admin/TranscriptManager';
 
 interface QnaChunk { id: number; topic: string | null; question: string; answer: string; startTime: string | null; endTime: string | null; keywords: string | null }
 
@@ -68,8 +66,6 @@ export default function LectureDetailPage({ params }: Props) {
 
   const lecture: DBLecture | undefined = data?.lecture;
 
-  const [showTranscript, setShowTranscript] = useState(false);
-  const [transcriptRevision, setTranscriptRevision] = useState(0);
   const [chunkSearchInput, setChunkSearchInput] = useState('');
   const [chunkSearch,      setChunkSearch]      = useState('');
   const [chunkPage,        setChunkPage]        = useState(1);
@@ -102,7 +98,7 @@ export default function LectureDetailPage({ params }: Props) {
   const chunkPages = Math.max(1, Math.ceil(chunkTotal / CHUNK_PAGE_SIZE));
 
   const [editMode,   setEditMode]   = useState(false);
-  const [editForm,   setEditForm]   = useState({ title: '', description: '', youtubeUrl: '' });
+  const [editForm,   setEditForm]   = useState({ title: '', description: '' });
   const [editError,  setEditError]  = useState('');
   const [notice,     setNotice]     = useState('');
   const [removeError, setRemoveError] = useState('');
@@ -147,7 +143,7 @@ export default function LectureDetailPage({ params }: Props) {
 
   // Start the edit.
   const startEdit = () => {
-    setEditForm({ title: lecture?.title ?? '', description: lecture?.description ?? '', youtubeUrl: lecture?.youtubeUrl ?? '' });
+    setEditForm({ title: lecture?.title ?? '', description: lecture?.description ?? '' });
     setEditError('');
     setEditMode(true);
   };
@@ -194,7 +190,6 @@ export default function LectureDetailPage({ params }: Props) {
           input: {
             title:       editForm.title.trim()       || undefined,
             description: editForm.description.trim() || undefined,
-            youtubeUrl:  editForm.youtubeUrl.trim()  || undefined,
           },
         },
       });
@@ -321,10 +316,6 @@ export default function LectureDetailPage({ params }: Props) {
               <input value={editForm.title} onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))} className={fieldClass + ' mt-2'} />
             </label>
             <label className="block text-caption font-semibold text-[var(--muted)]">
-              YouTube URL
-              <input value={editForm.youtubeUrl} onChange={e => setEditForm(f => ({ ...f, youtubeUrl: e.target.value }))} className={fieldClass + ' mt-2'} placeholder="Leave empty for a document-only lecture" />
-            </label>
-            <label className="block text-caption font-semibold text-[var(--muted)]">
               Description
               <textarea value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} rows={3} className={fieldClass + ' mt-2 resize-none'} />
             </label>
@@ -360,14 +351,6 @@ export default function LectureDetailPage({ params }: Props) {
                 {new Date(lecture.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
               </dd>
             </div>
-            <div>
-              <dt className="text-caption text-[var(--muted)]">Video</dt>
-              <dd className="text-label mt-0.5 break-all">
-                {lecture.youtubeUrl
-                  ? <a href={lecture.youtubeUrl} target="_blank" rel="noreferrer" className="font-medium text-[var(--accent)] hover:underline">{lecture.youtubeUrl}</a>
-                  : <span className="text-[var(--muted)]">No video. This lecture is built from documents only.</span>}
-              </dd>
-            </div>
             {lecture.description && (
               <div>
                 <dt className="text-caption text-[var(--muted)]">Description</dt>
@@ -385,23 +368,8 @@ export default function LectureDetailPage({ params }: Props) {
         lectureStatus={lecture.status}
         onChanged={() => { void refetch(); void refetchChunks(); }}
       />
-      <TranscriptManager key={lecture.id} lectureId={parseInt(params.id, 10)}
-        onChanged={() => setTranscriptRevision(value => value + 1)} />
-
       <section className="rounded-card border border-[var(--border)] bg-[var(--card)] p-6 mt-5" data-testid="lecture-contents">
-        <div role="group" aria-label="Lecture contents" className="mb-4 grid grid-cols-2 gap-2">
-          <button type="button" aria-pressed={!showTranscript} onClick={() => setShowTranscript(false)}
-            className={`${showTranscript ? filterOff : filterOn} justify-center text-center`}>
-            Dataset
-          </button>
-          <button type="button" aria-pressed={showTranscript} onClick={() => setShowTranscript(true)}
-            className={`${showTranscript ? filterOn : filterOff} justify-center text-center`}>
-            Transcript
-          </button>
-        </div>
-        {showTranscript ? (
-          <TranscriptContents key={`${lecture.id}:${transcriptRevision}`} lectureId={Number(lecture.id)} />
-        ) : lecture.status === 'READY' ? (
+        {lecture.status === 'READY' ? (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
               <div>

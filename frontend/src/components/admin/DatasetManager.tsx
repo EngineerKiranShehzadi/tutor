@@ -205,7 +205,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    if (!/\.(xlsx|pdf|docx|ppt|pptx|txt|html|htm)$/i.test(f.name)) { setError('Use .xlsx, .pdf, .docx, .ppt, .pptx, .txt or .html files.'); return; }
+    if (!/\.(xlsx|pdf|docx|ppt|pptx|txt|html|htm|srt|vtt)$/i.test(f.name)) { setError('Choose a supported lecture document or transcript.'); return; }
     if (!f.size) { setError('File is empty. Please select a non-empty file.'); return; }
     setFile(f);
     void analyse(f, mode);
@@ -394,7 +394,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
         <>
         <p className="text-caption text-[var(--muted)] leading-relaxed max-w-[78ch]">
           A spreadsheet of questions and answers, or lecture notes as PDF, Word, PowerPoint,
-          text or HTML. Students keep using the current material until the new one is ready.
+          text or HTML. Lecture transcripts can be TXT, SRT or VTT. Students keep using the current material until the new one is ready.
           <br />
           To correct something already in there, press Export for Editing, change that file and
           upload it back. Leave the <code className="font-mono bg-[var(--surface)] px-1 rounded">qa_id</code> column
@@ -425,15 +425,20 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
         {/* File picker */}
         <p className="text-label font-semibold text-[var(--text)]">Step 2. Choose the file</p>
         <div className="flex items-center gap-4 flex-wrap -mt-2">
-          <input ref={fileRef} type="file" accept=".xlsx,.pdf,.docx,.ppt,.pptx,.txt,.html,.htm" className="hidden" onChange={onFile} data-testid="dataset-file-input" />
+          <input ref={fileRef} type="file" accept=".xlsx,.pdf,.docx,.ppt,.pptx,.txt,.html,.htm,.srt,.vtt" className="hidden" onChange={onFile} data-testid="dataset-file-input" />
           <button
             onClick={() => fileRef.current?.click()}
             disabled={busy}
             data-testid="dataset-choose-file"
             className="flex items-center gap-2 px-5 py-2.5 bg-[var(--accent)] text-white rounded-control text-label font-semibold hover:bg-[var(--accent-deep)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
           >
-            <i className="fas fa-cloud-arrow-up" /> {hasDataset ? 'Choose File' : 'Choose File'}
+            <i className="fas fa-cloud-arrow-up" /> Choose File
           </button>
+          <label className="relative inline-flex cursor-pointer items-center rounded-control px-4 py-2 text-label font-semibold text-[var(--accent)] focus-within:outline">
+            <input type="file" accept=".txt,.srt,.vtt" disabled={busy} className="sr-only"
+              onChange={onFile} data-testid="transcript-file-input" />
+            Add Lecture Transcript
+          </label>
           {file && <span className="text-label text-[var(--muted)] font-mono">{file.name}</span>}
           {phase === 'analysing' && (
             <span className="flex items-center gap-2 text-label text-[var(--muted)]"><span className="w-4 h-4 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" /> Checking the file against the live dataset…</span>

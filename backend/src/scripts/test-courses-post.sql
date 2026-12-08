@@ -15,8 +15,8 @@ BEGIN
   IF EXISTS (SELECT 1 FROM lectures WHERE course_id <> default_id OR course_id IS NULL) THEN
     RAISE EXCEPTION 'Legacy lecture mapping incorrect';
   END IF;
-  IF (SELECT COUNT(DISTINCT youtube_video_id) FROM lectures) != 7 THEN
-    RAISE EXCEPTION 'YouTube IDs were changed';
+  IF (SELECT COUNT(DISTINCT title) FROM lectures) != 7 THEN
+    RAISE EXCEPTION 'Legacy lecture titles were changed';
   END IF;
   INSERT INTO courses (title, subtitle) VALUES ('Python Programming','Learn Python')
     RETURNING id INTO other_id;

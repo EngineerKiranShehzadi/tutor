@@ -42,7 +42,7 @@ import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
 import type { OutputGuardrailResult } from '../rag/guardrails/output/answer-verification.types';
 import { runOutputGuardrail, type OutputGuardrailParams } from '../rag/guardrails/output/output-guardrail.service';
 import type { FinishedTrace } from '../observability/types';
-import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
+import { INSTRUCTIONS_BY_LECTURE_NUMBER } from './seed-agent-profiles';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -58,12 +58,12 @@ const QUESTION = 'Who is the instructor of this course?';
 const VERSION_ID = 7;
 const EMB = [0.1, 0.2, 0.3];
 
-const profileRow = (lectureId: number, name: string, videoId: string, isActive = true): LectureAgentProfile => ({
-  lecture_id: lectureId, agent_name: name, instructions: INSTRUCTIONS_BY_VIDEO_ID[videoId], is_active: isActive,
+const profileRow = (lectureId: number, name: string, lectureNumber: string, isActive = true): LectureAgentProfile => ({
+  lecture_id: lectureId, agent_name: name, instructions: INSTRUCTIONS_BY_LECTURE_NUMBER[lectureNumber], is_active: isActive,
   created_at: new Date('2026-10-11T00:00:00Z'), updated_at: new Date('2026-10-11T00:00:00Z'),
 });
 
-const lectureRow = (id: number, title: string, status = 'READY') => ({ id, title, status, youtube_video_id: null });
+const lectureRow = (id: number, title: string, status = 'READY') => ({ id, title, status });
 
 interface MemRow {
   id: number; student_id: string; lecture_id: number; normalized_query: string; dataset_version_id: number;
@@ -93,9 +93,9 @@ const newWorld = (over: Partial<World> = {}): World => ({
     lectureRow(7, 'Lecture still processing', 'PROCESSING'),
   ],
   profiles: [
-    profileRow(4, 'Nova', 'pCNit2x2gjY'),
-    profileRow(2, 'Clarity', '1mi-gFalmSQ'),
-    profileRow(8, 'Dormant', '0YM7Cfp8dIQ', false),
+    profileRow(4, 'Nova', '0'),
+    profileRow(2, 'Clarity', '2'),
+    profileRow(8, 'Dormant', '1', false),
   ],
   memory: [], history: [], studentQuestions: [], stmts: [],
   storedSummaries: [{ lectureId: 4, versionId: VERSION_ID, summary: 'LECTURE SUMMARY TEXT' }],
@@ -296,7 +296,7 @@ cases.push({
     const w = newWorld(); const { deps, spies } = makeDeps();
     await inWorld(w, () => ask(4, deps));
     const p = profileArg(spies);
-    return { pass: spies.generate.length === 1 && p?.agent_name === 'Nova' && p.lecture_id === 4 && p.instructions === INSTRUCTIONS_BY_VIDEO_ID['pCNit2x2gjY'],
+    return { pass: spies.generate.length === 1 && p?.agent_name === 'Nova' && p.lecture_id === 4 && p.instructions === INSTRUCTIONS_BY_LECTURE_NUMBER['0'],
       detail: `agent=${p?.agent_name}, lecture=${p?.lecture_id}` };
   },
 });
@@ -307,7 +307,7 @@ cases.push({
     const w = newWorld(); const { deps, spies } = makeDeps();
     await inWorld(w, () => ask(2, deps));
     const p = profileArg(spies);
-    return { pass: p?.agent_name === 'Clarity' && p.lecture_id === 2 && p.instructions === INSTRUCTIONS_BY_VIDEO_ID['1mi-gFalmSQ'],
+    return { pass: p?.agent_name === 'Clarity' && p.lecture_id === 2 && p.instructions === INSTRUCTIONS_BY_LECTURE_NUMBER['2'],
       detail: `agent=${p?.agent_name}` };
   },
 });
@@ -414,7 +414,7 @@ cases.push({
   label: 'I. The exact profile object returned by the selection step is what reaches generateAnswer (and the lecture title is unchanged)',
   run: async () => {
     const w = newWorld();
-    const novaObject = profileRow(4, 'Nova', 'pCNit2x2gjY');
+    const novaObject = profileRow(4, 'Nova', '0');
     const seam: string[] = [];
     const { deps, spies } = makeDeps({ extra: { getAgentProfile: async id => { seam.push(`lookup:${id}`); return { status: 'FOUND', profile: novaObject }; } } });
     await inWorld(w, () => ask(4, deps));
@@ -596,7 +596,7 @@ cases.push({
   label: 'O. A profile belonging to another lecture is rejected (defence in depth) and never reaches generation',
   run: async () => {
     const w = newWorld();
-    const wrong = profileRow(2, 'Clarity', '1mi-gFalmSQ');
+    const wrong = profileRow(2, 'Clarity', '2');
     const { deps, spies } = makeDeps({ extra: { getAgentProfile: async () => ({ status: 'FOUND', profile: wrong }) } });
     const err = await inWorld(w, () => rejects(ask(4, deps)));
     return { pass: err instanceof Error && /returned for lecture #4/.test(err.message) && spies.generate.length === 0 && w.history.length === 0, detail: (err as Error)?.message };
@@ -1078,8 +1078,8 @@ cases.push({
       'Layer 3: Become Best Student of Your City',
       'Layer 4: Become a benchmark in Wildlife Conservation within Your Region',
     ].join('\n');
-    const request = { retrievalQuery: 'goal setting in life', scenario: '', playback: { previousExample: 'photography' } };
-    const result = applySourceFramework(request, [framework], ['Previously we used community gardening.']);
+    const request = { retrievalQuery: 'goal setting in life', scenario: '' };
+    const result = applySourceFramework(request, [framework], ['Previously we used community gardening and photography.']);
     return {
       pass: !!result && result.includes('A goal in robotics')
         && (result.match(/^\d+\. /gm) ?? []).length === 4
@@ -1092,14 +1092,14 @@ cases.push({
 });
 
 cases.push({
-  label: 'Advice, external video requests and generic examples stay in the grounded route',
+  label: 'Advice, unrelated requests and generic examples stay in the grounded route',
   run: async () => {
     const { deps, spies } = makeDeps({
       outputVerified: false,
       extra: { planConceptApplication: async () => { throw new Error('An ordinary question reached the example planner'); } },
     });
     const world = newWorld();
-    const questions = ['What should my career goal be as a designer?', 'Recommend a video about the weather in London.', 'Give me an example of risk assessment.'];
+    const questions = ['What should my career goal be as a designer?', 'What is the weather in London?', 'Give me an example of risk assessment.'];
     const answers = await inWorld(world, async () => {
       const replies = [];
       for (const question of questions) replies.push(await ask(4, deps, question));

@@ -32,7 +32,7 @@ export function applySourceFramework(
   recentAnswers: readonly string[] = [],
 ): string | null {
   if (application.scenario) return null;
-  const recentText = [...evidenceTexts, ...recentAnswers, application.playback?.previousExample ?? ''].join('\n').toLowerCase();
+  const recentText = [...evidenceTexts, ...recentAnswers].join('\n').toLowerCase();
   const field = EXAMPLE_FIELDS.find(candidate => !recentText.includes(candidate));
   if (!field) return null;
 

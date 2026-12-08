@@ -8,14 +8,14 @@
  * Other course agent profiles are configured through the admin workflow.
  *
  * Safety properties:
- *  - Lectures are matched by youtube_video_id only — never by assuming
+ *  - Lectures are matched by their exact title — never by assuming
  *    database ids line up with lecture numbers.
  *  - Never creates lecture rows; a lecture missing from the database is
  *    skipped and reported.
  *  - Never overwrites: an existing profile (active or not) is skipped, and
  *    the insert itself is ON CONFLICT DO NOTHING so even a race cannot
  *    overwrite one. There is deliberately no update/overwrite mode.
- *  - A video id matching more than one database lecture is ambiguous (the
+ *  - A lecture title matching more than one database lecture is ambiguous (the
  *    column has no UNIQUE constraint): skipped and reported, never guessed.
  *  - Re-running is safe; already-seeded lectures are reported as skipped.
  *
@@ -33,29 +33,28 @@ export const MAX_INSTRUCTIONS_CHARS = 4000;
 export interface SeededLecture {
   num: number;
   title: string;
-  videoId: string;
   agentName: string;
 }
 
 export const SEEDED_LECTURES: SeededLecture[] = [
-  { num: 0, title: 'Introductory Lecture — Introduction to Course, Instructor & ChatGPT-4', videoId: 'pCNit2x2gjY', agentName: 'Nova' },
-  { num: 1, title: 'Lecture 1 — Introduction to Generative AI & Prompt Engineering | FQKII', videoId: '0YM7Cfp8dIQ', agentName: 'Sage' },
-  { num: 2, title: 'Lecture 2 — Fundamentals of Crafting Simple, Fast & Accurate Prompts | FQKII', videoId: '1mi-gFalmSQ', agentName: 'Clarity' },
-  { num: 3, title: 'Lecture 3 — Prompt Formulation Process | FQKII', videoId: 'CIkEryaQ7ok', agentName: 'Craft' },
-  { num: 4, title: 'Lecture 4 — Prompt Engineering Techniques for Text Generation | FQKII', videoId: 'IQNZNTdZhZg', agentName: 'Prism' },
-  { num: 5, title: 'Lecture 5 — Prompt Engineering for Question Answering QA | FQKII', videoId: 'Hv8judoCF0g', agentName: 'Oracle' },
-  { num: 6, title: 'Lecture 6 — Evaluation, Ethics & Future of Prompt Engineering | FQKII', videoId: 'jGsf0ppO3Js', agentName: 'Virtue' },
+  { num: 0, title: 'Introductory Lecture — Introduction to Course, Instructor & ChatGPT-4', agentName: 'Nova' },
+  { num: 1, title: 'Lecture 1 — Introduction to Generative AI & Prompt Engineering | FQKII', agentName: 'Sage' },
+  { num: 2, title: 'Lecture 2 — Fundamentals of Crafting Simple, Fast & Accurate Prompts | FQKII', agentName: 'Clarity' },
+  { num: 3, title: 'Lecture 3 — Prompt Formulation Process | FQKII', agentName: 'Craft' },
+  { num: 4, title: 'Lecture 4 — Prompt Engineering Techniques for Text Generation | FQKII', agentName: 'Prism' },
+  { num: 5, title: 'Lecture 5 — Prompt Engineering for Question Answering QA | FQKII', agentName: 'Oracle' },
+  { num: 6, title: 'Lecture 6 — Evaluation, Ethics & Future of Prompt Engineering | FQKII', agentName: 'Virtue' },
 ];
 
-// ── Lecture-specific instruction texts (keyed by YouTube video id) ───────
+// ── Lecture-specific instruction texts (keyed by lecture number) ───────
 // Provenance: course structure (six lectures, Week 1 = Lectures 1-3,
 // Week 2 = Lectures 4-6) and the Introductory Lecture's scope come from the
 // Introductory Lecture's own dataset (slide 39 and related Q&A). Lectures
 // 1, 2, 4, 5, 6 have no dataset yet: their scope is title-based only.
 
-export const INSTRUCTIONS_BY_VIDEO_ID: Record<string, string> = {
+export const INSTRUCTIONS_BY_LECTURE_NUMBER: Record<string, string> = {
   // Nova — Introductory Lecture
-  'pCNit2x2gjY':
+  '0':
     'Lecture scope: the Introductory Lecture of the course: the institution presenting the course and its purpose, ' +
     "the instructor's background, how the course is organised and taught, the course goals and learning outcomes, " +
     'the TODO and Your Turn tasks, and the first hands-on use of ChatGPT shown in the lecture. ' +
@@ -63,41 +62,41 @@ export const INSTRUCTIONS_BY_VIDEO_ID: Record<string, string> = {
     'When the retrieved context refers to a specific slide or task, mention it so the student can find it in the lecture.',
 
   // Sage — Lecture 1
-  '0YM7Cfp8dIQ':
+  '1':
     'Lecture scope: Lecture 1 (Week 1), "Introduction to Generative AI and Prompt Engineering": the introductory ideas of ' +
     'generative AI and prompt engineering that this lecture presents. ' +
     'Explain the retrieved information in clear, natural wording, keeping the facts and the lecture\'s terminology accurate.',
 
   // Clarity — Lecture 2
-  '1mi-gFalmSQ':
+  '2':
     'Lecture scope: Lecture 2 (Week 1), "Fundamentals of Crafting Simple, Fast, and Accurate Prompts": the guidance this ' +
     'lecture gives for writing prompts that are simple, fast and accurate. ' +
     'Explain the retrieved information in clear, natural wording, keeping the facts and the lecture\'s terminology accurate. ' +
     'When the retrieved context includes example prompts, use them to illustrate your explanation.',
 
   // Craft — Lecture 3
-  'CIkEryaQ7ok':
+  '3':
     'Lecture scope: Lecture 3 (Week 1), "Prompt Formulation Process": the systematic, step-by-step process for ' +
     'constructing an effective prompt. ' +
     'Explain the retrieved information in clear, natural wording, keeping the facts and the lecture\'s terminology accurate. ' +
     'When the retrieved context describes steps of the process, present them in the order the lecture gives them.',
 
   // Prism — Lecture 4
-  'IQNZNTdZhZg':
+  '4':
     'Lecture scope: Lecture 4 (Week 2), "Prompt Engineering Techniques for Text Generation": the prompting techniques this ' +
     'lecture presents for generating text. ' +
     'Explain the retrieved information in clear, natural wording, keeping the facts and the lecture\'s terminology accurate. ' +
     'Use each technique\'s name as the lecture gives it, together with the lecture\'s own description and examples.',
 
   // Oracle — Lecture 5
-  'Hv8judoCF0g':
+  '5':
     'Lecture scope: Lecture 5 (Week 2), "Prompt Engineering for Question Answering (QA)": how this lecture applies prompt ' +
     'engineering to question-answering tasks. ' +
     'Explain the retrieved information in clear, natural wording, keeping the facts and the lecture\'s terminology accurate. ' +
     'Use the lecture\'s own examples wherever the retrieved context provides them.',
 
   // Virtue — Lecture 6
-  'jGsf0ppO3Js':
+  '6':
     'Lecture scope: Lecture 6 (Week 2), "Evaluation, Ethics, and Future of Prompt Engineering": how this lecture treats ' +
     'evaluation, ethics and the future of prompt engineering. ' +
     'Explain the retrieved information in clear, natural wording, keeping the facts and the lecture\'s terminology accurate. ' +
@@ -107,7 +106,6 @@ export const INSTRUCTIONS_BY_VIDEO_ID: Record<string, string> = {
 // ── Seed configuration (lecture mapping + instruction text) ──────────────
 
 export interface SeedConfig {
-  videoId: string;
   agentName: string;
   lectureNum: number;
   lectureTitle: string;
@@ -118,40 +116,39 @@ export interface SeedConfig {
 // Throws (so the caller aborts before any read or write) on any problem.
 export function buildSeedConfigs(
   seededLectures: SeededLecture[] = SEEDED_LECTURES,
-  instructionsByVideoId: Record<string, string> = INSTRUCTIONS_BY_VIDEO_ID
+  instructionsByLectureNumber: Record<string, string> = INSTRUCTIONS_BY_LECTURE_NUMBER
 ): SeedConfig[] {
   const problems: string[] = [];
 
-  const videoIds = seededLectures.map(l => l.videoId);
+  const lectureNumbers = seededLectures.map(l => String(l.num));
   const agentNames = seededLectures.map(l => l.agentName);
-  if (new Set(videoIds).size !== videoIds.length) problems.push('duplicate lecture video id in seed list');
+  if (new Set(lectureNumbers).size !== lectureNumbers.length) problems.push('duplicate lecture number in seed list');
   if (new Set(agentNames).size !== agentNames.length) problems.push('duplicate agent name in seed list');
 
   for (const l of seededLectures) {
-    const text = instructionsByVideoId[l.videoId];
-    if (text === undefined) { problems.push(`no instructions defined for ${l.agentName} (${l.videoId})`); continue; }
+    const text = instructionsByLectureNumber[String(l.num)];
+    if (text === undefined) { problems.push(`no instructions defined for ${l.agentName} (${String(l.num)})`); continue; }
     if (!/\S/.test(text)) problems.push(`instructions for ${l.agentName} are blank`);
     if (text.length > MAX_INSTRUCTIONS_CHARS) problems.push(`instructions for ${l.agentName} are ${text.length} chars (max ${MAX_INSTRUCTIONS_CHARS})`);
-    if (!/\S/.test(l.agentName)) problems.push(`blank agentName for ${l.videoId}`);
+    if (!/\S/.test(l.agentName)) problems.push(`blank agentName for ${String(l.num)}`);
   }
-  for (const id of Object.keys(instructionsByVideoId)) {
-    if (!videoIds.includes(id)) problems.push(`instructions defined for ${id}, which is not in the seed list`);
+  for (const id of Object.keys(instructionsByLectureNumber)) {
+    if (!lectureNumbers.includes(id)) problems.push(`instructions defined for ${id}, which is not in the seed list`);
   }
 
   if (problems.length > 0) throw new Error(`Seed configuration invalid:\n  - ${problems.join('\n  - ')}`);
 
   return seededLectures.map(l => ({
-    videoId: l.videoId,
     agentName: l.agentName,
     lectureNum: l.num,
     lectureTitle: l.title,
-    instructions: instructionsByVideoId[l.videoId],
+    instructions: instructionsByLectureNumber[String(l.num)],
   }));
 }
 
 // ── Planning (pure) ──────────────────────────────────────────────────────
 
-export interface DbLectureRow { id: number; title: string; youtube_video_id: string | null; status: string }
+export interface DbLectureRow { id: number; title: string; status: string }
 export interface ExistingProfileRow { lecture_id: number; agent_name: string; is_active: boolean }
 
 export type SeedAction =
@@ -173,15 +170,15 @@ export function planSeed(
   existingProfiles: ExistingProfileRow[]
 ): SeedPlanItem[] {
   return configs.map((config): SeedPlanItem => {
-    const matches = dbLectures.filter(l => l.youtube_video_id === config.videoId);
+    const matches = dbLectures.filter(l => l.title === config.lectureTitle);
 
     if (matches.length === 0) {
-      return { config, action: 'SKIP_LECTURE_NOT_IN_DB', detail: 'no lecture with this youtube_video_id in the database' };
+      return { config, action: 'SKIP_LECTURE_NOT_IN_DB', detail: 'no lecture with this title in the database' };
     }
     if (matches.length > 1) {
       return {
         config, action: 'SKIP_AMBIGUOUS_LECTURE',
-        detail: `${matches.length} database lectures share this youtube_video_id (ids ${matches.map(m => m.id).join(', ')}) — not guessing`,
+        detail: `${matches.length} database lectures share this title (ids ${matches.map(m => m.id).join(', ')}) — not guessing`,
       };
     }
 
@@ -216,8 +213,9 @@ export async function runSeed(
   const run = opts.query ?? defaultQuery;
 
   const { rows: lectureRows } = await run(
-    `SELECT id, title, youtube_video_id, status FROM lectures WHERE youtube_video_id = ANY($1)`,
-    [configs.map(c => c.videoId)]
+    `SELECT l.id, l.title, l.status FROM lectures l JOIN courses c ON c.id = l.course_id
+     WHERE c.legacy_key = 'original-playlist' AND l.archived_at IS NULL AND l.title = ANY($1)`,
+    [configs.map(c => c.lectureTitle)]
   );
   const dbLectures = lectureRows as unknown as DbLectureRow[];
 
@@ -269,7 +267,7 @@ function report(result: SeedResult): void {
   console.log(`\nMode: ${result.apply ? 'APPLY (writes enabled)' : 'DRY-RUN (no writes) — pass --apply to insert'}\n`);
   for (const item of result.plan) {
     const verb = result.apply && item.action === 'INSERT' ? 'INSERTED' : LABEL[item.action].trim();
-    console.log(`  ${verb.padEnd(8)} ${item.config.agentName.padEnd(8)} ${item.config.videoId}  ${item.config.lectureTitle}`);
+    console.log(`  ${verb.padEnd(8)} ${item.config.agentName.padEnd(8)} ${item.config.lectureTitle}`);
     console.log(`           -> ${item.detail} [${item.config.instructions.length} chars]`);
   }
   const count = (a: SeedAction) => result.plan.filter(p => p.action === a).length;

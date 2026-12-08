@@ -386,7 +386,7 @@ async function withFakeDb<T>(fn: (db: FakeDb) => Promise<T>): Promise<{ value: T
     const t = text.replace(/\s+/g, ' ').trim();
     const ok = (rows: unknown[] = [], rowCount = rows.length) => ({ rows, rowCount });
     if (/^SELECT l\.\*, ap\.agent_name FROM lectures l LEFT JOIN lecture_agent_profiles ap ON ap\.lecture_id = l\.id WHERE l\.id = \$1$/.test(t)) {
-      return ok(params[0] === LECTURE_ID ? [{ id: LECTURE_ID, title: 'Lecture', status: 'READY', youtube_video_id: null, agent_name: 'Nova' }] : []);
+      return ok(params[0] === LECTURE_ID ? [{ id: LECTURE_ID, title: 'Lecture', status: 'READY', agent_name: 'Nova' }] : []);
     }
     if (/^SELECT 1 AS ok FROM chat_sessions/.test(t)) return ok([{ ok: 1 }]);
     if (/^INSERT INTO student_questions/.test(t)) { db.studentQuestions++; return ok([], 1); }

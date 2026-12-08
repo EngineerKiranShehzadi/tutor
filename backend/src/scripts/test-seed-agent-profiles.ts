@@ -12,7 +12,7 @@
 import * as fs from 'fs';
 import {
   SEEDED_LECTURES,
-  INSTRUCTIONS_BY_VIDEO_ID,
+  INSTRUCTIONS_BY_LECTURE_NUMBER,
   MAX_INSTRUCTIONS_CHARS,
   buildSeedConfigs,
   runSeed,
@@ -27,19 +27,19 @@ interface Case { label: string; run: () => Promise<CaseResult> }
 const cases: Case[] = [];
 
 const EXPECTED_AGENTS: Record<string, string> = {
-  'pCNit2x2gjY': 'Nova',
-  '0YM7Cfp8dIQ': 'Sage',
-  '1mi-gFalmSQ': 'Clarity',
-  'CIkEryaQ7ok': 'Craft',
-  'IQNZNTdZhZg': 'Prism',
-  'Hv8judoCF0g': 'Oracle',
-  'jGsf0ppO3Js': 'Virtue',
+  '0': 'Nova',
+  '1': 'Sage',
+  '2': 'Clarity',
+  '3': 'Craft',
+  '4': 'Prism',
+  '5': 'Oracle',
+  '6': 'Virtue',
 };
 
 const realConfigs = (): SeedConfig[] => buildSeedConfigs();
 
-const lec = (id: number, videoId: string | null, status = 'READY'): DbLectureRow =>
-  ({ id, title: `db lecture ${id}`, youtube_video_id: videoId, status });
+const lec = (id: number, lectureNumber: string | null, status = 'READY'): DbLectureRow =>
+  ({ id, title: SEEDED_LECTURES.find(lecture => String(lecture.num) === lectureNumber)?.title ?? `db lecture ${id}`, status });
 
 // In-memory fake database; records every statement it receives.
 function fakeDb(lectures: DbLectureRow[], profiles: ExistingProfileRow[] = []) {
@@ -48,7 +48,7 @@ function fakeDb(lectures: DbLectureRow[], profiles: ExistingProfileRow[] = []) {
     calls.push({ text, params });
     if (/^\s*SELECT[\s\S]+FROM\s+lectures\b/i.test(text)) {
       const ids = params![0] as string[];
-      const rows = lectures.filter(l => l.youtube_video_id !== null && ids.includes(l.youtube_video_id));
+      const rows = lectures.filter(l => ids.includes(l.title));
       return { rows: rows as unknown as Record<string, unknown>[], rowCount: rows.length };
     }
     if (/^\s*SELECT[\s\S]+FROM\s+lecture_agent_profiles\b/i.test(text)) {
@@ -69,12 +69,12 @@ function fakeDb(lectures: DbLectureRow[], profiles: ExistingProfileRow[] = []) {
 }
 
 cases.push({
-  label: '1. Seed list contains exactly 7 lectures with the approved agent names and video ids',
+  label: '1. Seed list contains exactly 7 lectures with the approved agent names and lecture numbers',
   run: async () => {
     const parsed = SEEDED_LECTURES;
-    const got = Object.fromEntries(parsed.map(l => [l.videoId, l.agentName]));
+    const got = Object.fromEntries(parsed.map(l => [l.num, l.agentName]));
     const pass = parsed.length === 7 && JSON.stringify(got) === JSON.stringify(EXPECTED_AGENTS);
-    return { pass, detail: parsed.map(l => `${l.agentName}:${l.videoId}`).join(', ') };
+    return { pass, detail: parsed.map(l => `${l.agentName}:${l.num}`).join(', ') };
   },
 });
 
@@ -85,7 +85,7 @@ cases.push({
     const lengths = configs.map(c => `${c.agentName}=${c.instructions.length}`);
     const ok = configs.length === 7
       && configs.every(c => /\S/.test(c.instructions) && c.instructions.length <= MAX_INSTRUCTIONS_CHARS)
-      && Object.keys(INSTRUCTIONS_BY_VIDEO_ID).length === 7;
+      && Object.keys(INSTRUCTIONS_BY_LECTURE_NUMBER).length === 7;
     return { pass: ok, detail: lengths.join(', ') };
   },
 });
@@ -97,7 +97,7 @@ cases.push({
     const offenders: string[] = [];
     for (const c of configs) {
       for (const other of configs) {
-        if (other.videoId === c.videoId) continue;
+        if (other.lectureNum === c.lectureNum) continue;
         // Whole-word match: "Craft" must not match "Crafting" in Lecture 2's title.
         if (new RegExp(`\\b${other.agentName}\\b`).test(c.instructions)) {
           offenders.push(`${c.agentName} mentions agent ${other.agentName}`);
@@ -116,11 +116,11 @@ cases.push({
   label: '4. Invalid configuration aborts before any database access (blank / oversize / missing / unknown id)',
   run: async () => {
     const lectures = SEEDED_LECTURES;
-    const base = { ...INSTRUCTIONS_BY_VIDEO_ID };
+    const base = { ...INSTRUCTIONS_BY_LECTURE_NUMBER };
     const variants: Record<string, Record<string, string>> = {
-      blank: { ...base, 'pCNit2x2gjY': '   \n ' },
-      oversize: { ...base, '0YM7Cfp8dIQ': 'x'.repeat(MAX_INSTRUCTIONS_CHARS + 1) },
-      missing: Object.fromEntries(Object.entries(base).filter(([k]) => k !== 'jGsf0ppO3Js')),
+      blank: { ...base, '0': '   \n ' },
+      oversize: { ...base, '1': 'x'.repeat(MAX_INSTRUCTIONS_CHARS + 1) },
+      missing: Object.fromEntries(Object.entries(base).filter(([k]) => k !== '6')),
       unknown: { ...base, 'NOT-A-REAL-ID': 'text' },
     };
     const results: string[] = [];
@@ -129,7 +129,7 @@ cases.push({
       try { buildSeedConfigs(lectures, map); } catch { threw = true; }
       results.push(`${name}:${threw ? 'rejected' : 'ACCEPTED(BAD)'}`);
     }
-    const boundary = { ...base, 'pCNit2x2gjY': 'x'.repeat(MAX_INSTRUCTIONS_CHARS) };
+    const boundary = { ...base, '0': 'x'.repeat(MAX_INSTRUCTIONS_CHARS) };
     let boundaryOk = true;
     try { buildSeedConfigs(lectures, boundary); } catch { boundaryOk = false; }
     results.push(`4000-char boundary:${boundaryOk ? 'accepted' : 'REJECTED(BAD)'}`);
@@ -138,12 +138,12 @@ cases.push({
 });
 
 cases.push({
-  label: '5. Matches by youtube_video_id, not by id/number: shuffled DB ids still bind each agent to the right lecture',
+  label: '5. Matches by title, not by id/number: shuffled DB ids still bind each agent to the right lecture',
   run: async () => {
     // DB ids deliberately unrelated to lecture numbers (and reversed).
     const db = fakeDb([
-      lec(70, 'jGsf0ppO3Js'), lec(60, 'Hv8judoCF0g'), lec(50, 'IQNZNTdZhZg'),
-      lec(40, 'CIkEryaQ7ok'), lec(30, '1mi-gFalmSQ'), lec(20, '0YM7Cfp8dIQ'), lec(10, 'pCNit2x2gjY'),
+      lec(70, '6'), lec(60, '5'), lec(50, '4'),
+      lec(40, '3'), lec(30, '2'), lec(20, '1'), lec(10, '0'),
     ]);
     await runSeed(realConfigs(), { apply: true, query: db.fn });
     const byLecture = Object.fromEntries(db.profiles.map(p => [p.lecture_id, p.agent_name]));
@@ -155,7 +155,7 @@ cases.push({
 cases.push({
   label: '6. Current database (lectures #2 and #4 only): inserts Nova->4 and Clarity->2, skips the other five as not in DB',
   run: async () => {
-    const db = fakeDb([lec(2, '1mi-gFalmSQ', 'NO_DATASET'), lec(4, 'pCNit2x2gjY', 'READY')]);
+    const db = fakeDb([lec(2, '2', 'NO_DATASET'), lec(4, '0', 'READY')]);
     const result = await runSeed(realConfigs(), { apply: false, query: db.fn });
     const inserts = result.plan.filter(p => p.action === 'INSERT').map(p => `${p.config.agentName}->${p.lectureId}`).sort();
     const missing = result.plan.filter(p => p.action === 'SKIP_LECTURE_NOT_IN_DB').map(p => p.config.agentName).sort();
@@ -180,7 +180,7 @@ cases.push({
   label: '8. Existing profiles (active or inactive) are skipped and never overwritten',
   run: async () => {
     const db = fakeDb(
-      [lec(4, 'pCNit2x2gjY'), lec(2, '1mi-gFalmSQ', 'NO_DATASET')],
+      [lec(4, '0'), lec(2, '2', 'NO_DATASET')],
       [
         { lecture_id: 4, agent_name: 'ManuallyEdited', is_active: true },
         { lecture_id: 2, agent_name: 'DisabledOne', is_active: false },
@@ -199,9 +199,9 @@ cases.push({
 });
 
 cases.push({
-  label: '9. Duplicate handling: a video id matching two database lectures is ambiguous — skipped, not guessed',
+  label: '9. Duplicate handling: a lecture title matching two database lectures is ambiguous — skipped, not guessed',
   run: async () => {
-    const db = fakeDb([lec(11, 'pCNit2x2gjY'), lec(12, 'pCNit2x2gjY'), lec(2, '1mi-gFalmSQ', 'NO_DATASET')]);
+    const db = fakeDb([lec(11, '0'), lec(12, '0'), lec(2, '2', 'NO_DATASET')]);
     const result = await runSeed(realConfigs(), { apply: true, query: db.fn });
     const nova = result.plan.find(p => p.config.agentName === 'Nova')!;
     const novaInserted = db.profiles.some(p => p.agent_name === 'Nova');
@@ -214,7 +214,7 @@ cases.push({
 cases.push({
   label: '10. Idempotent: a second --apply run inserts nothing and reports everything as skipped',
   run: async () => {
-    const db = fakeDb([lec(2, '1mi-gFalmSQ', 'NO_DATASET'), lec(4, 'pCNit2x2gjY')]);
+    const db = fakeDb([lec(2, '2', 'NO_DATASET'), lec(4, '0')]);
     const first = await runSeed(realConfigs(), { apply: true, query: db.fn });
     const second = await runSeed(realConfigs(), { apply: true, query: db.fn });
     const pass = first.inserted === 2 && second.inserted === 0 && db.profiles.length === 2
@@ -227,7 +227,7 @@ cases.push({
 cases.push({
   label: '11. Dry-run (default) is read-only: plans inserts but issues no write statement',
   run: async () => {
-    const db = fakeDb([lec(2, '1mi-gFalmSQ', 'NO_DATASET'), lec(4, 'pCNit2x2gjY')]);
+    const db = fakeDb([lec(2, '2', 'NO_DATASET'), lec(4, '0')]);
     const result = await runSeed(realConfigs(), { apply: false, query: db.fn });
     const pass = result.inserted === 0 && db.writes().length === 0 && db.profiles.length === 0
       && result.plan.filter(p => p.action === 'INSERT').length === 2;
@@ -238,11 +238,11 @@ cases.push({
 cases.push({
   label: '12. Insert binds (lecture_id, agent_name, instructions) as parameters; stored text equals the approved text',
   run: async () => {
-    const db = fakeDb([lec(4, 'pCNit2x2gjY')]);
+    const db = fakeDb([lec(4, '0')]);
     await runSeed(realConfigs(), { apply: true, query: db.fn });
     const insert = db.calls.find(c => /INSERT/i.test(c.text))!;
     const [id, name, text] = insert.params as [number, string, string];
-    const pass = id === 4 && name === 'Nova' && text === INSTRUCTIONS_BY_VIDEO_ID['pCNit2x2gjY']
+    const pass = id === 4 && name === 'Nova' && text === INSTRUCTIONS_BY_LECTURE_NUMBER['0']
       && !insert.text.includes('Nova') && !insert.text.includes(text.slice(0, 30));
     return { pass, detail: `params=[${id}, ${name}, <${text.length} chars>]` };
   },

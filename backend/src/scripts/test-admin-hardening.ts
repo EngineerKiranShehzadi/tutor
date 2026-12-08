@@ -415,7 +415,7 @@ const run = async () => {
         && !!bad && /003_bad\.sql/.test(bad.message) && values === '1,2,3' && ledger === '001_a.sql,002_b.sql',
       `run1=${r1.applied} run2 skipped=${r2.skipped.length} run3 reapplied=${r3.reapplied} bad="${bad?.message.slice(0, 60)}" rows=${values} ledger=${ledger}`);
 
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[a10] backfill', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[a10] backfill', '') RETURNING id`)).rows[0].id;
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('A10', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`a10-${Date.now()}@example.test`])).rows[0].id;
     // An empty duplicate "Previous Chats" (what old re-runs left) plus an orphaned chat row.
     await query(`INSERT INTO chat_sessions (student_id, lecture_id, title) VALUES ($1, $2, 'Previous Chats'), ($1, $2, 'Previous Chats')`, [stu, lec]);
@@ -434,7 +434,7 @@ const run = async () => {
 
   // ── A11: student questions are served a page at a time ───────────────
   {
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[a11] questions', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[a11] questions', '') RETURNING id`)).rows[0].id;
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('A11 Student', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`a11-${Date.now()}@example.test`])).rows[0].id;
     const session = (await query<{ id: number }>(
       `INSERT INTO chat_sessions (student_id, lecture_id, title) VALUES ($1, $2, 'A11 paging') RETURNING id`, [stu, lec]
@@ -515,7 +515,7 @@ const run = async () => {
 
   // ── A15: dead NULL-version cached answers are deleted ────────────────
   {
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[a15] memory', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[a15] memory', '') RETURNING id`)).rows[0].id;
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('A15', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`a15-${Date.now()}@example.test`])).rows[0].id;
     const chunk = (await query<{ id: number }>(`INSERT INTO lecture_qna_chunks (lecture_id, question, answer, chunk_text) VALUES ($1, 'q', 'a', 'Question: q') RETURNING id`, [lec])).rows[0].id;
     const ver = (await query<{ id: number }>(
@@ -536,7 +536,7 @@ const run = async () => {
   // ── A16: upload rejections are 413/400, never 500 ────────────────────
   {
     const admin = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('A16 Admin', $1, 'x', TRUE, 'ADMIN') RETURNING id`, [`a16-${Date.now()}@example.test`])).rows[0].id;
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[a16] upload', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[a16] upload', '') RETURNING id`)).rows[0].id;
     const app = express();
     app.use(express.json());
     app.use('/datasets', datasetRoutes);
@@ -706,7 +706,7 @@ const run = async () => {
 
   // ── AD3: a cancel that lands during the embedding pass keeps its reason ──
   {
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[ad3] cancel', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[ad3] cancel', '') RETURNING id`)).rows[0].id;
     const chunkIds: number[] = [];
     for (const q of ['q1', 'q2']) {
       chunkIds.push((await query<{ id: number }>(`INSERT INTO lecture_qna_chunks (lecture_id, question, answer, chunk_text) VALUES ($1, $2, 'a', $2) RETURNING id`, [lec, q])).rows[0].id);
@@ -737,7 +737,7 @@ const run = async () => {
 
   // ── AD4: Content Gaps separates a real gap from an off-topic question ─
   {
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id, status) VALUES ('[ad4] gaps', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx', 'READY') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, status) VALUES ('[ad4] gaps', '', 'READY') RETURNING id`)).rows[0].id;
     // A published dataset (Content Gaps skips a lecture without one, AD-N6).
     const ver = (await query<{ id: number }>(
       `INSERT INTO dataset_versions (lecture_id, version_no, status, mode, embedding_model_version, chunking_config_version, stats)
@@ -803,7 +803,7 @@ const run = async () => {
 
   // ── AD5: student stats rank by number, not by text ──────────────────
   {
-    const mk = async (title: string) => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ($1, 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`, [title])).rows[0].id;
+    const mk = async (title: string) => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ($1, '') RETURNING id`, [title])).rows[0].id;
     const ten = await mk('[ad5] ten questions');
     const nine = await mk('[ad5] nine questions');
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('AD5', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`ad5-${Date.now()}@example.test`])).rows[0].id;
@@ -825,7 +825,7 @@ const run = async () => {
 
   // ── AD6: admin lists are paged (limit clamped to 100, totals exact) ───
   {
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[ad6] paging', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[ad6] paging', '') RETURNING id`)).rows[0].id;
     const ver = (await query<{ id: number }>(
       `INSERT INTO dataset_versions (lecture_id, version_no, status, mode, embedding_model_version, chunking_config_version, stats)
        VALUES ($1, 1, 'ACTIVE', 'MERGE', 'm', 'c', '{}'::jsonb) RETURNING id`, [lec])).rows[0].id;
@@ -890,7 +890,7 @@ const run = async () => {
   // ── S16: the SSE heartbeat stops when the client goes away ───────────
   {
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('S16', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`s16-${Date.now()}@example.test`])).rows[0].id;
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[s16] slow lookup', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[s16] slow lookup', '') RETURNING id`)).rows[0].id;
     const session = (await query<{ id: number }>(`INSERT INTO chat_sessions (student_id, lecture_id, title) VALUES ($1, $2, 'S16') RETURNING id`, [stu, lec])).rows[0].id;
     const chat = env.CHAT as { RATE_LIMIT_PER_MINUTE: number; DAILY_QUESTION_LIMIT: number };
     const savedChat = { ...chat };
@@ -955,7 +955,7 @@ const run = async () => {
       const key = `raw/${String(lectureId)}/${Date.now()}-${String(name)}`; uploads.push(key); return { bucket: 'test-bucket', key };
     };
     const admin = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('AD7 Admin', $1, 'x', TRUE, 'ADMIN') RETURNING id`, [`ad7-${Date.now()}@example.test`])).rows[0].id;
-    const mkLecture = async (t: string) => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ($1, 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`, [t])).rows[0].id;
+    const mkLecture = async (t: string) => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ($1, '') RETURNING id`, [t])).rows[0].id;
     const busy = await mkLecture('[ad7] build in flight');
     const free = await mkLecture('[ad7] free');
     // Another update is already building for `busy`: a new build is refused with 409.
@@ -1017,7 +1017,7 @@ const run = async () => {
 
   // ── AD9: rollback validates inside its own transaction ───────────────
   {
-    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[ad9] rollback', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[ad9] rollback', '') RETURNING id`)).rows[0].id;
     const mkVersion = async (no: number, status: string) => (await query<{ id: number }>(
       `INSERT INTO dataset_versions (lecture_id, version_no, status, mode, embedding_model_version, chunking_config_version, stats)
        VALUES ($1, $2, $3, 'MERGE', $4, 'c', '{}'::jsonb) RETURNING id`, [lec, no, status, EMBEDDING_MODEL_VERSION])).rows[0].id;
@@ -1097,7 +1097,7 @@ const run = async () => {
   // ── AD-N1: one lock order (lecture, then version) — Cancel/activate never deadlock with cleanup ──
   {
     // One in-flight version per lecture, so each race gets its own lecture.
-    const mkLecture = async () => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[adn1] locks', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const mkLecture = async () => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[adn1] locks', '') RETURNING id`)).rows[0].id;
     const mkVersion = async (lec: number, status: string) => (await query<{ id: number }>(
       `INSERT INTO dataset_versions (lecture_id, version_no, status, mode, embedding_model_version, chunking_config_version, stats)
        VALUES ($1, 1, $2, 'MERGE', $3, 'c', '{}'::jsonb) RETURNING id`, [lec, status, EMBEDDING_MODEL_VERSION])).rows[0].id;
@@ -1171,7 +1171,7 @@ const run = async () => {
   // ── AD-N3: a first upload stuck in a processing status is repaired ────
   {
     const mkLecture = async (status: string) => (await query<{ id: number }>(
-      `INSERT INTO lectures (title, youtube_url, youtube_video_id, status) VALUES ('[adn3] stuck', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx', $1) RETURNING id`, [status])).rows[0].id;
+      `INSERT INTO lectures (title, youtube_url, status) VALUES ('[adn3] stuck', '', $1) RETURNING id`, [status])).rows[0].id;
     const addBuilding = (lec: number, run: (sql: string, p: unknown[]) => Promise<unknown>) => run(
       `INSERT INTO dataset_versions (lecture_id, version_no, status, mode, embedding_model_version, chunking_config_version, stats)
        VALUES ($1, 1, 'BUILDING', 'MERGE', 'm', 'c', '{}'::jsonb)`, [lec]);
@@ -1211,7 +1211,7 @@ const run = async () => {
   {
     const mk = async () => {
       const lec = (await query<{ id: number }>(
-        `INSERT INTO lectures (title, youtube_url, youtube_video_id, status) VALUES ('[r7] stale', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx', 'PROCESSING') RETURNING id`)).rows[0].id;
+        `INSERT INTO lectures (title, youtube_url, status) VALUES ('[r7] stale', '', 'PROCESSING') RETURNING id`)).rows[0].id;
       const v = (await query<{ id: number }>(
         `INSERT INTO dataset_versions (lecture_id, version_no, status, mode, embedding_model_version, chunking_config_version, stats)
          VALUES ($1, 1, 'ACTIVE', 'MERGE', 'm', 'c', '{}'::jsonb) RETURNING id`, [lec])).rows[0].id;
@@ -1288,7 +1288,7 @@ const run = async () => {
     s3.isS3Configured = () => true;
     s3.uploadRawDataset = async () => { if (s3Fails) throw new Error(RAW); return { bucket: 'test-bucket', key: 'raw/adn4.xlsx' }; };
     const admin = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('ADN4 Admin', $1, 'x', TRUE, 'ADMIN') RETURNING id`, [`adn4-${Date.now()}@example.test`])).rows[0].id;
-    const mkLecture = async () => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id) VALUES ('[adn4] upload', 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`)).rows[0].id;
+    const mkLecture = async () => (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url) VALUES ('[adn4] upload', '') RETURNING id`)).rows[0].id;
     const app = express(); app.use(express.json()); app.use('/datasets', datasetRoutes); app.use(errorHandler);
     const srv = app.listen(0, '127.0.0.1');
     await new Promise<void>(r => srv.once('listening', () => r()));
@@ -1328,7 +1328,7 @@ const run = async () => {
     const stu = (await query<{ id: string }>(`INSERT INTO users (name, email, password_hash, is_verified, role) VALUES ('ADN6', $1, 'x', TRUE, 'STUDENT') RETURNING id`, [`adn6-${Date.now()}@example.test`])).rows[0].id;
     // pieces[i] = how many pieces Q&A i is stored as.
     const mkLecture = async (word: string, pieces: number[] | null) => {
-      const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, youtube_video_id, status) VALUES ($1, 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx', 'READY') RETURNING id`, [`[adn6] ${word}`])).rows[0].id;
+      const lec = (await query<{ id: number }>(`INSERT INTO lectures (title, youtube_url, status) VALUES ($1, '', 'READY') RETURNING id`, [`[adn6] ${word}`])).rows[0].id;
       await query(`INSERT INTO student_questions (student_id, lecture_id, question) VALUES ($1, $2, $3)`, [stu, lec, `what is ${word}zz?`]);
       if (!pieces) return lec; // legacy READY lecture with no published dataset
       const ver = (await query<{ id: number }>(

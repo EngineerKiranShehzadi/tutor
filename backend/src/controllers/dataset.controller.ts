@@ -11,7 +11,7 @@ import { sendSuccess, sendError } from '../utils/response';
 import { logger } from '../utils/logger';
 import { supportedDatasetExtension, runDocumentExtractor, documentToRows, applyVisualReviewDecisions } from '../services/datasets/document-ingestion.service';
 import type { DocumentRowsResult } from '../services/datasets/document-ingestion.service';
-import { isSubtitleExtension, subtitleToRows } from '../services/transcripts/subtitle-ingestion.service';
+import { isSubtitleExtension, subtitleToRows, timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
 
 // Parse the lecture ID.
 const parseLectureId = (req: AuthenticatedRequest): number => parseInt(req.params['lectureId'] ?? '', 10);
@@ -59,10 +59,6 @@ export const uploadDataset = async (
   }
 
   const body = (req.body ?? {}) as Record<string, string | undefined>;
-  if (body['materialKind'] === 'TRANSCRIPT') {
-    sendError(res, 'Refresh the lecture page and upload from the Lecture Transcript panel.', 409);
-    return;
-  }
   const mode = (body['mode'] ?? 'MERGE').toUpperCase() as DatasetMode;
   const dryRun = body['dryRun'] === 'true';
   const confirmRemovals = body['confirmRemovals'] !== undefined && body['confirmRemovals'] !== ''
@@ -89,7 +85,8 @@ export const uploadDataset = async (
       ? null
       : isSubtitleExtension(extension)
         ? subtitleToRows(file.originalname, file.buffer, extension)
-        : await documentToRows(file.originalname, await runDocumentExtractor(file.buffer, extension));
+        : (extension === '.txt' ? timestampedTextToRows(file.originalname, file.buffer) : null)
+          ?? await documentToRows(file.originalname, await runDocumentExtractor(file.buffer, extension));
     // Subtitle rows do not carry visual review metadata; document rows do.
     const documentRows = isDocumentRowsResult(document) ? document : null;
     const visualReviewPages = documentRows?.visualReviewPages ?? [];

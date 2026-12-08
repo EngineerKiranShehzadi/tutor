@@ -9,7 +9,6 @@ import { MessageBubble }  from '@/components/chat/MessageBubble';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 import { ChatInput }       from '@/components/chat/ChatInput';
 import { ChatSidebar }     from '@/components/chat/ChatSidebar';
-import { LectureVideoPlayer, type LectureVideoHandle } from '@/components/chat/LectureVideoPlayer';
 import { useChat }         from '@/hooks/useChat';
 import { useAvatarSpeech } from '@/hooks/useAvatarSpeech';
 import { TeacherAvatarPanel } from '@/components/avatar/TeacherAvatarPanel';
@@ -62,7 +61,6 @@ export default function LecturePage({ params }: Props) {
   const [avatarVisible, setAvatarVisible] = useState(true);
   const [avatarError, setAvatarError]     = useState(false);
   const avatarSpeaksRef = useRef(false);
-  const playerRef = useRef<LectureVideoHandle>(null);
   avatarSpeaksRef.current = avatarVisible && speech.supported;
 
   useEffect(() => {
@@ -74,7 +72,6 @@ export default function LecturePage({ params }: Props) {
     lectureId,
     agentName,
     {
-      getPausedPlayback: () => playerRef.current?.getPausedPlayback(),
       // Returning true tells useChat the avatar speaks this answer, so the
       // built-in auto-speak is skipped (never two voices).
       //
@@ -196,21 +193,10 @@ export default function LecturePage({ params }: Props) {
 
   return (
     <div className="px-4 py-5">
-      <div className="flex gap-5 items-start">
+      <div className="flex flex-col gap-5 items-stretch lg:flex-row lg:items-start">
 
-        {/* ── LEFT: Video + info (55%) ─────────────── */}
-        <div className="w-[55%] shrink-0 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 100px)' }}>
-          {/* Player */}
-          <div className="relative w-full aspect-video rounded-card overflow-hidden bg-black shadow-md">
-            {lecture.youtubeVideoId ? (
-              <LectureVideoPlayer ref={playerRef} videoId={lecture.youtubeVideoId} />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-white">
-                <i className="fas fa-video-slash text-4xl" />
-              </div>
-            )}
-          </div>
-
+        {/* ── LEFT: Lecture information (55%) ─────────────── */}
+        <div className="w-full lg:w-[38%] shrink-0 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 100px)' }}>
           {/* Title */}
           <h1 className="text-[22px] font-bold leading-snug mt-4 mb-3">{lecture.title}</h1>
 
@@ -260,26 +246,9 @@ export default function LecturePage({ params }: Props) {
                     >
                       <span className="w-5 text-[12px] font-bold text-[var(--muted)] shrink-0 mt-1 text-center">
                         {isActive
-                          ? <i className="fas fa-play text-[10px] text-[var(--accent)]" />
+                          ? <i className="fas fa-book-open text-[10px] text-[var(--accent)]" />
                           : i + 1}
                       </span>
-                      {lec.youtubeVideoId ? (
-                        <div className="w-[76px] shrink-0 aspect-video rounded-control overflow-hidden bg-black border border-[var(--border)]">
-                          {/* Held slightly muted until the row is hovered, for
-                              the same reason as the lecture list: the artwork
-                              belongs to the video, not to our palette. */}
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`https://i.ytimg.com/vi/${lec.youtubeVideoId}/hqdefault.jpg`}
-                            alt={lec.title}
-                            className="w-full h-full object-cover saturate-[.7] opacity-90 transition duration-200 group-hover:saturate-100 group-hover:opacity-100"
-                          />
-                        </div>
-                      ) : (
-                        <div className="w-[76px] shrink-0 aspect-video rounded-control bg-[var(--surface)] border border-[var(--border)] flex items-center justify-center">
-                          <i className="fas fa-video text-[var(--muted)]" />
-                        </div>
-                      )}
                       <div className="flex-1 min-w-0">
                         <p className={cn('text-[14px] font-semibold line-clamp-2 leading-snug', isActive && 'text-[var(--accent)]')}>
                           {lec.title}

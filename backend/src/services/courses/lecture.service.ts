@@ -5,32 +5,6 @@ import { Lecture } from '../../types';
 import { logger } from '../../utils/logger';
 import { defaultCourseId, getCourse } from './course.service';
 
-// Extract the video ID.
-// ── HELPERS ────────────────────────────────────────────────────
-function extractVideoId(youtubeUrl: string): string | null {
-  try {
-    const url = new URL(youtubeUrl);
-    // youtube.com/watch?v=ID
-    if (url.hostname.includes('youtube.com')) {
-      return url.searchParams.get('v');
-    }
-    // youtu.be/ID
-    if (url.hostname === 'youtu.be') {
-      return url.pathname.slice(1);
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-// Validate the youtube URL.
-function validateYoutubeUrl(url: string): string {
-  const videoId = extractVideoId(url);
-  if (!videoId) throw new AppError('Invalid YouTube URL. Use youtube.com/watch?v=ID or youtu.be/ID format.', 400);
-  return videoId;
-}
-
 // ── CREATE ─────────────────────────────────────────────────────
 const MAX_AGENT_INSTRUCTIONS_CHARS = 4000;
 
@@ -38,12 +12,11 @@ const MAX_AGENT_INSTRUCTIONS_CHARS = 4000;
 export const createLecture = async (input: {
   title: string;
   description?: string;
-  youtubeUrl?: string;
   agentName: string;
   agentInstructions: string;
   courseId?: number;
 }): Promise<Lecture> => {
-  const { title, description, youtubeUrl } = input;
+  const { title, description } = input;
   const agentName = input.agentName?.trim() ?? '';
   const agentInstructions = input.agentInstructions?.trim() ?? '';
   if (!title.trim()) throw new AppError('Lecture title is required', 400);
@@ -54,7 +27,6 @@ export const createLecture = async (input: {
     throw new AppError(`AI agent instructions must be at most ${MAX_AGENT_INSTRUCTIONS_CHARS} characters`, 400);
   }
 
-  const videoId = youtubeUrl?.trim() ? validateYoutubeUrl(youtubeUrl) : null;
   const courseId = input.courseId ?? await defaultCourseId();
   await getCourse(courseId);
 
@@ -62,19 +34,19 @@ export const createLecture = async (input: {
   // atomically — a lecture can never exist without its profile.
   const { rows } = await query<Lecture>(
     `WITH new_lecture AS (
-       INSERT INTO lectures (title, description, youtube_url, youtube_video_id, course_id)
-       VALUES ($1, $2, $3, $4, $7)
+       INSERT INTO lectures (title, description, course_id)
+       VALUES ($1, $2, $5)
        RETURNING *
      ), new_profile AS (
        INSERT INTO lecture_agent_profiles (lecture_id, agent_name, instructions)
-       SELECT id, $5, $6 FROM new_lecture
+       SELECT id, $3, $4 FROM new_lecture
      )
      SELECT * FROM new_lecture`,
-    [title.trim(), description?.trim() ?? null, youtubeUrl?.trim() ?? '', videoId, agentName, agentInstructions, courseId]
+    [title.trim(), description?.trim() ?? null, agentName, agentInstructions, courseId]
   );
 
   const lecture = rows[0];
-  logger.info(`[LECTURE] ✅ Created lecture #${lecture.id}: "${lecture.title}" (videoId=${videoId})`);
+  logger.info(`[LECTURE] ✅ Created lecture #${lecture.id}: "${lecture.title}"`);
 
   // Tell every student the lecture exists. Its tutor is not ready yet — that
   // is a second notification, sent from dataset-version.service once a version
@@ -117,14 +89,12 @@ export const getLectureById = async (id: number): Promise<Lecture> => {
 // ── UPDATE ─────────────────────────────────────────────────────
 export const updateLecture = async (
   id: number,
-  input: { title?: string; description?: string; youtubeUrl?: string; courseId?: number }
+  input: { title?: string; description?: string; courseId?: number }
 ): Promise<Lecture> => {
   const existing = await getLectureById(id);
 
   const title       = input.title?.trim()       ?? existing.title;
   const description = input.description?.trim()  ?? existing.description;
-  const youtubeUrl  = input.youtubeUrl?.trim()   ?? existing.youtube_url;
-  const videoId     = input.youtubeUrl ? validateYoutubeUrl(youtubeUrl) : existing.youtube_video_id;
   const courseId = input.courseId ?? existing.course_id;
   const target = await getCourse(courseId);
   // Moving a lecture into a withdrawn course would hide it with no sign of why.
@@ -134,10 +104,10 @@ export const updateLecture = async (
 
   const { rows } = await query<Lecture>(
     `UPDATE lectures
-     SET title = $1, description = $2, youtube_url = $3, youtube_video_id = $4, course_id = $6, updated_at = NOW()
-     WHERE id = $5
+     SET title = $1, description = $2, course_id = $4, updated_at = NOW()
+     WHERE id = $3
      RETURNING *`,
-    [title, description, youtubeUrl, videoId, id, courseId]
+    [title, description, id, courseId]
   );
 
   logger.info(`[LECTURE] ✅ Updated lecture #${id}`);

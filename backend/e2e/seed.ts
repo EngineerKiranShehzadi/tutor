@@ -17,8 +17,8 @@ if (!/(localhost|127\.0\.0\.1)/.test(dbUrl) || !/(test|pipe)/i.test(dbUrl.split(
   const student = await mk('E2E Student', 'e2e-student@test.local', 'STUDENT');
   const student2 = await mk('E2E Student Two', 'e2e-student2@test.local', 'STUDENT');
   const lec = (await query<{ id: number }>(
-    `INSERT INTO lectures (title, description, youtube_url, youtube_video_id)
-     VALUES ('Prompt Engineering Basics (e2e)', 'Browser e2e lecture', 'https://youtu.be/e2e00000001', 'e2e00000001') RETURNING id`)).rows[0].id;
+    `INSERT INTO lectures (title, description)
+     VALUES ('Prompt Engineering Basics (e2e)', 'Browser e2e lecture') RETURNING id`)).rows[0].id;
   await query(`INSERT INTO lecture_agent_profiles (lecture_id, agent_name, instructions) VALUES ($1,'Nova','Explain simply, only from the lecture.')`, [lec]);
   console.log(JSON.stringify({
     lectureId: lec, studentId: student,

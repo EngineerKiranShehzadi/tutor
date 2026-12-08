@@ -54,8 +54,6 @@ export const typeDefs = `#graphql
     agentName:       String
     title:           String!
     description:     String
-    youtubeUrl:      String!
-    youtubeVideoId:  String
     status:          String!
     # Set when the lecture has been withdrawn; null while it is active.
     archivedAt:      String
@@ -68,7 +66,6 @@ export const typeDefs = `#graphql
   input CreateLectureInput {
     title:       String!
     description: String
-    youtubeUrl:  String
     # The lecture's AI agent profile is created together with the lecture
     # (see lecture.service.ts createLecture); chat serves it once the
     # dataset reaches READY.
@@ -80,22 +77,15 @@ export const typeDefs = `#graphql
   input UpdateLectureInput {
     title:       String
     description: String
-    youtubeUrl:  String
     courseId:    Int
   }
 
   # ── Chat / RAG ────────────────────────────────────────
-  input LecturePlaybackInput {
-    videoId: String!
-    positionMs: Int!
-  }
-
   input AskLectureAgentInput {
     lectureId: Int!
     question:  String!
     sessionId: Int!
     tutoringMode: String
-    playback: LecturePlaybackInput
   }
 
   type ChatSession {
@@ -108,11 +98,9 @@ export const typeDefs = `#graphql
   }
 
   type ChunkSource {
-    id:        Int!
-    topic:     String
-    question:  String!
-    startTime: String
-    endTime:   String
+    id: Int!
+    lectureId: Int!
+    locator: String
   }
 
   type ChatAnswerResponse {

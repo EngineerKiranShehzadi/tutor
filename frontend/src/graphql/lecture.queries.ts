@@ -10,8 +10,6 @@ export const GET_LECTURES = gql`
       agentName
       title
       description
-      youtubeUrl
-      youtubeVideoId
       status
       archivedAt
       createdAt
@@ -28,8 +26,6 @@ export const GET_LECTURE = gql`
       agentName
       title
       description
-      youtubeUrl
-      youtubeVideoId
       status
       archivedAt
       progressCurrent
@@ -60,7 +56,6 @@ export const UPDATE_LECTURE_MUTATION = gql`
       agentName
       title
       description
-      youtubeUrl
     }
   }
 `;

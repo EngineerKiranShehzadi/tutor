@@ -68,24 +68,6 @@ export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Prop
     }
   };
 
-  // Document references only (file name plus page or slide), shown as separate
-  // UI and never read aloud.
-  //
-  // Video timestamps are withheld until the stored timing is verified against
-  // the current lecture source; document page and slide references remain.
-  const isDocumentRef = (value: string | null | undefined) =>
-    /(?:\.pdf|\.docx?|\.pptx?|\.txt|\.html?)\b/i.test(value ?? '');
-  const timestampedSources = Array.from(
-    new Map(
-      (message.sources ?? [])
-        .filter(s => s.startTime && isDocumentRef(s.startTime))
-        .map(s => [`${s.startTime}-${s.endTime}`, s])
-    ).values()
-  );
-
-  // Temporarily hide answer reference chips. Set to true to restore.
-  const SHOW_SOURCES = false;
-
   return (
     <div className={`flex gap-3 items-end ${isUser ? 'flex-row-reverse' : ''}`}>
       {/* Only the tutor gets a face. A student's own messages are already
@@ -124,20 +106,17 @@ export const MessageBubble = ({ message, onSpeak, isSpeaking, onAskAgain }: Prop
           )}
         </div>
 
-        {/* Lecture timestamps or document page/slide references — visual only, never spoken. */}
-        {SHOW_SOURCES && !isUser && !message.isStreaming && timestampedSources.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mt-0.5">
-            {timestampedSources.map((src, i) => (
-              <span
-                key={i}
+        {!isUser && !message.isStreaming && Boolean(message.sources?.length) && (
+          <ul aria-label="Lecture sources" className="flex flex-wrap gap-1.5 mt-0.5">
+            {message.sources?.map(source => (
+              <li key={source.id}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-control bg-[var(--gold-soft)] border border-[#e6dcc0] text-[var(--gold)] text-[12px] font-semibold"
-                title={src.topic ?? (/(?:\.pdf|\.docx|\.pptx|\.txt|\.html|\.htm)\b/i.test(src.startTime ?? '') ? 'Document reference' : 'Lecture segment')}
-              >
-                <i className={`fas ${/(?:\.pdf|\.docx|\.pptx|\.txt|\.html|\.htm)\b/i.test(src.startTime ?? '') ? 'fa-file-lines' : 'fa-film'} text-[10px]`} />
-                {src.startTime}{src.endTime ? ` – ${src.endTime}` : ''}
-              </span>
+                title={`Lecture chunk ${source.id}`}>
+                <i aria-hidden="true" className="fas fa-file-lines text-[10px]" />
+                {source.locator ?? `Chunk ${source.id}`}
+              </li>
             ))}
-          </div>
+          </ul>
         )}
 
         {/* Answer actions */}

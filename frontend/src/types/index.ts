@@ -39,8 +39,6 @@ export interface DBLecture {
   title:           string;
   agentName?:      string | null;
   description?:    string;
-  youtubeUrl:      string;
-  youtubeVideoId?: string;
   status:          'NO_DATASET' | 'DATASET_UPLOADED' | 'PROCESSING' | 'EMBEDDING' | 'READY' | 'FAILED';
   /** Set once the lecture has been withdrawn from students; null while active. */
   archivedAt?:     string | null;
@@ -56,11 +54,9 @@ export type MessageRole = 'user' | 'ai';
 export type MessageType = 'text' | 'voice';
 
 export interface ChunkSource {
-  id:        number;
-  topic?:    string;
-  question:  string;
-  startTime?: string;
-  endTime?:   string;
+  id: number;
+  lectureId: number;
+  locator?: string | null;
 }
 
 export interface ChatMessage {
@@ -71,7 +67,6 @@ export interface ChatMessage {
   // Optional formatted rendering of `content`, built as React elements (never an
   // HTML string). `content` stays the plain text used for speech and copying.
   richContent?: ReactNode;
-  citation?:   string;
   timestamp:   Date;
   sources?:    ChunkSource[];
   isStreaming?: boolean; // true while the typewriter animation is in progress

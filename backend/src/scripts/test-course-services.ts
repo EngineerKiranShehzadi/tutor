@@ -36,8 +36,6 @@ async function run() {
     agentInstructions: 'Use only the lecture learning material to answer questions.',
   });
   assert.equal(lecture.course_id, course.id);
-  assert.equal(lecture.youtube_url, '');
-  assert.equal(lecture.youtube_video_id, null);
   assert.equal((await getLectureById(lecture.id)).agent_name, 'Array Tutor');
 
   const isolated = await getLectures(course.id);

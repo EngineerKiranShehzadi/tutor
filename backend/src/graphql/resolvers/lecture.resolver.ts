@@ -39,8 +39,6 @@ function toGql(lecture: import('../../types').Lecture) {
     courseId: String(lecture.course_id),
     agentName: lecture.agent_name ?? null,
     description: lecture.description ?? null,
-    youtubeUrl: lecture.youtube_url,
-    youtubeVideoId: lecture.youtube_video_id ?? null,
     status: lecture.status,
     archivedAt: lecture.archived_at ? lecture.archived_at.toISOString() : null,
     progressCurrent: lecture.progress_current ?? 0,
@@ -94,7 +92,7 @@ export const lectureResolvers = {
     // Create the lecture.
     createLecture: (
       _: unknown,
-      { input }: { input: { title: string; description?: string; youtubeUrl: string; agentName: string; agentInstructions: string; courseId?: number } },
+      { input }: { input: { title: string; description?: string; agentName: string; agentInstructions: string; courseId?: number } },
       ctx: GraphQLContext
     ) =>
       wrap(async () => {
@@ -108,7 +106,7 @@ export const lectureResolvers = {
     // Update the lecture.
     updateLecture: (
       _: unknown,
-      { id, input }: { id: string; input: { title?: string; description?: string; youtubeUrl?: string; courseId?: number } },
+      { id, input }: { id: string; input: { title?: string; description?: string; courseId?: number } },
       ctx: GraphQLContext
     ) =>
       wrap(async () => {

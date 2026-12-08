@@ -12,11 +12,6 @@ import { btnPrimary, btnRow } from '@/components/admin/buttons';
 const FIELD_CLASS = 'w-full h-10 px-3 bg-[var(--surface)] border border-[var(--border)] rounded-control text-label text-[var(--text)] outline-none focus:border-[var(--accent)] focus:bg-[var(--card)] transition-colors placeholder:text-[var(--muted2)]';
 const AREA_CLASS = 'w-full px-3 py-2 bg-[var(--surface)] border border-[var(--border)] rounded-control text-label text-[var(--text)] outline-none focus:border-[var(--accent)] focus:bg-[var(--card)] transition-colors placeholder:text-[var(--muted2)] resize-none';
 
-// The formats the dataset pipeline accepts, stated once. The page used to
-// carry two lists of these, in two places, and they disagreed: the hint under
-// the video field left out Excel, the format the pipeline was built around.
-const MATERIAL_FORMATS = 'Excel, PDF, Word, PowerPoint, text or HTML';
-
 /**
  * One rule for every label: required fields carry a muted asterisk, optional
  * ones say "Optional". Gold is the colour this admin uses for something
@@ -48,7 +43,7 @@ function Field({ id, label, required, hint, span = 1, children }: {
 // Render the create lecture page.
 export default function CreateLecturePage() {
   const router = useRouter();
-  const [form, setForm] = useState({ title: '', description: '', youtubeUrl: '', agentName: '', agentInstructions: '' });
+  const [form, setForm] = useState({ title: '', description: '', agentName: '', agentInstructions: '' });
   const [error, setError] = useState('');
   const [courseId, setCourseId] = useState('');
   const { data: coursesData, loading: coursesLoading, error: coursesError } = useQuery(GET_COURSES);
@@ -83,7 +78,6 @@ export default function CreateLecturePage() {
             title:       form.title.trim(),
             courseId: Number(courseId),
             description: form.description.trim() || undefined,
-            youtubeUrl:  form.youtubeUrl.trim() || undefined,
             agentName:         form.agentName.trim(),
             agentInstructions: form.agentInstructions.trim(),
           },
@@ -143,22 +137,6 @@ export default function CreateLecturePage() {
               value={form.title}
               onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
               placeholder="e.g. Lecture 1 — Introduction"
-              className={FIELD_CLASS}
-            />
-          </Field>
-
-          <Field
-            id="youtubeUrl"
-            label="YouTube URL"
-            span={2}
-            hint={`Leave empty for a lecture built from ${MATERIAL_FORMATS} material.`}
-          >
-            <input
-              id="youtubeUrl"
-              type="url"
-              value={form.youtubeUrl}
-              onChange={(e) => setForm((f) => ({ ...f, youtubeUrl: e.target.value }))}
-              placeholder="https://www.youtube.com/watch?v=…"
               className={FIELD_CLASS}
             />
           </Field>

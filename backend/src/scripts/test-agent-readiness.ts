@@ -171,8 +171,8 @@ async function withScratch(fn: (s: Scratch, ids: Record<string, number>) => Prom
     const ids: Record<string, number> = {};
     for (const [key, [status, profile, chunks]] of Object.entries(FIXTURE)) {
       const { rows } = await scratch.client.query(
-        `INSERT INTO lectures (title, youtube_url, youtube_video_id, status) VALUES ($1, $2, $3, $4) RETURNING id`,
-        [key, `https://youtu.be/${key}`, key, status]
+        `INSERT INTO lectures (title, youtube_url, status) VALUES ($1, '', $2) RETURNING id`,
+        [key, status]
       );
       ids[key] = rows[0].id;
       if (profile !== 'none') {

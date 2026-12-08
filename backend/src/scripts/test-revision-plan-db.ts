@@ -14,7 +14,7 @@ async function main(){
    ($1,'A','revision-a@example.invalid','offline'),($2,'B','revision-b@example.invalid','offline')`,[a,b]);
   await query('INSERT INTO courses(id,title) VALUES($1,$2)',[course,'Revision test']);
   await query('INSERT INTO lectures(id,course_id,title,youtube_url,status) VALUES($1,$2,$3,$4,$5)',
-    [lecture,course,'Source Evidence','https://www.youtube.com/watch?v=abc123def45','READY']);
+    [lecture,course,'Source Evidence','','READY']);
   await query('INSERT INTO course_learning_outcomes(id,course_id,code,description) VALUES($1,$2,$3,$4)',
     [outcome,course,'CLO1','Explain a faculty-approved revision topic']);
   await query('INSERT INTO lecture_learning_outcomes(lecture_id,outcome_id) VALUES($1,$2)',[lecture,outcome]);

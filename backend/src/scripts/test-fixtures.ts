@@ -50,8 +50,8 @@ const fakeEmbed = async (text: string): Promise<number[]> => {
 export async function createReadyLecture(chunkCount = 3): Promise<number> {
   assertThrowawayDb('test-fixtures');
   const { rows } = await query<{ id: number }>(
-    `INSERT INTO lectures (title, youtube_url, youtube_video_id)
-     VALUES ($1, 'https://youtu.be/xxxxxxxxxxx', 'xxxxxxxxxxx') RETURNING id`,
+    `INSERT INTO lectures (title, youtube_url)
+     VALUES ($1, '') RETURNING id`,
     [`[fixture] ${uniq()}`],
   );
   const lectureId = rows[0].id;

@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { GraphQLContext } from '../context';
-import { AuthenticatedRequest, QnaChunk } from '../../types';
+import { AuthenticatedRequest } from '../../types';
 import {
   askLectureAgent,
   getChatHistory,
@@ -19,24 +19,13 @@ import { AppError } from '../../middleware/errorHandler';
 import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-quota.service';
 import { logger } from '../../utils/logger';
 import { logSafeText } from '../../observability/sanitize';
-import { readPlaybackPosition } from '../../services/transcripts/lecture-transcript.service';
+import { toChatSource, type ChatSourceRow } from '../../services/chat/chat-source';
 
 // Read the student.
 function getStudent(ctx: GraphQLContext) {
   const user = (ctx.req as AuthenticatedRequest).user;
   if (!user) throw new GraphQLError('Unauthorized', { extensions: { code: 'UNAUTHENTICATED' } });
   return user;
-}
-
-// Convert the evidence chunk to its API response shape.
-function chunkToGql(c: QnaChunk) {
-  return {
-    id:        c.id,
-    topic:     c.topic ?? null,
-    question:  c.question,
-    startTime: c.start_time ?? null,
-    endTime:   c.end_time   ?? null,
-  };
 }
 
 // Run the operation and translate errors for the caller.
@@ -58,22 +47,13 @@ function wrap(fn: () => Promise<unknown>) {
 
 // Shared mapper: DB row → GraphQL ChatHistoryEntry
 function mapEntry(e: Record<string, unknown>) {
-  const detail = (e.sources_detail ?? []) as Array<{
-    id: number; topic: string | null; question: string; start_time: string | null; end_time: string | null;
-  }>;
   return {
     id:           e.id as number,
     question:     e.question as string,
     answer:       e.answer as string,
     createdAt:    (e.created_at as Date).toISOString(),
     displayLabel: (e.display_label as string) ?? null,
-    sources:      detail.map(s => ({
-      id:        s.id,
-      topic:     s.topic     ?? null,
-      question:  s.question,
-      startTime: s.start_time ?? null,
-      endTime:   s.end_time   ?? null,
-    })),
+    sources: ((e.sources_detail ?? []) as ChatSourceRow[]).map(toChatSource),
   };
 }
 
@@ -184,7 +164,7 @@ export const chatResolvers = {
     // ── Core AI mutation ──────────────────────────────────────
     askLectureAgent: (
       _: unknown,
-      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string; playback?: unknown } },
+      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string } },
       ctx: GraphQLContext
     ) =>
       wrap(async () => {
@@ -192,7 +172,6 @@ export const chatResolvers = {
         if (!input.question.trim()) {
           throw new GraphQLError('Question cannot be empty', { extensions: { code: 'BAD_REQUEST' } });
         }
-        const playback = readPlaybackPosition(input.playback);
         await enforceAskQuota(student.id);
         logger.info(`[CHAT] "${student.email}" → session #${input.sessionId}: "${logSafeText(input.question, 80)}"`);
         const { answer, sources } = await askLectureAgent({
@@ -201,9 +180,8 @@ export const chatResolvers = {
           question:  input.question.trim(),
           sessionId: input.sessionId,
           tutoringMode: input.tutoringMode,
-          playback,
         });
-        return { answer, sources: sources.map(chunkToGql) };
+        return { answer, sources: sources.map(toChatSource) };
       }),
 
     // Clear the chat.

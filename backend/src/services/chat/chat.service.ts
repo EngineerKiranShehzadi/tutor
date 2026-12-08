@@ -6,14 +6,13 @@ import { AppError } from '../../middleware/errorHandler';
 import { ChatHistoryEntry, QnaChunk, LectureAgentProfile } from '../../types';
 import { getLectureById } from '../courses/lecture.service';
 import { getLectureReadiness, LectureReadiness } from '../datasets/dataset-version.service';
-import { getPlaybackTopicContext, type PlaybackPosition } from '../transcripts/lecture-transcript.service';
 import { logger } from '../../utils/logger';
 import { EMBEDDING_MODEL_VERSION } from '../retrieval/embedding.service';
 import { RERANKER_MODEL_VERSION, DEFAULT_MIN_RERANK_SCORE } from '../retrieval/rerank.service';
 import { SIMILARITY_THRESHOLD } from '../retrieval/vector-search.service';
 import { ANSWER_PROMPT_VERSION, buildHistoryBlock } from './answer-generation.service';
 import {
-  CONCEPT_APPLICATION_CLARIFICATION, isConceptApplicationCandidate, isPlaybackExampleRequest, planConceptApplication,
+  CONCEPT_APPLICATION_CLARIFICATION, isConceptApplicationCandidate, planConceptApplication,
   standaloneExampleApplication,
 } from '../tutoring/concept-application.service';
 import { RequestTrace, recordTrace } from '../../observability/tracer';
@@ -88,7 +87,6 @@ export interface AskLectureAgentDeps {
   resolveRetrievalQuery?:  (question: string, history: ConversationTurn[]) => Promise<RetrievalQueryResult>;
   classifyRoute?:          (question: string) => Promise<RouteClassification>;
   planConceptApplication?: typeof planConceptApplication;
-  getPlaybackTopicContext?: typeof getPlaybackTopicContext;
   generateGreeting?:       (message: string, lectureTitle: string, history?: ConversationTurn[]) => Promise<string>;
   decomposeQuery?:         (effectiveQuery: string) => Promise<SubqueryDecompositionResult>;
   runAdaptiveRetrieval?:   (params: AdaptiveRetrievalParams, deps: SubqueryRetrievalDeps) => Promise<AdaptiveRetrievalResult>;
@@ -116,11 +114,10 @@ function mapRoutingMethod(source: RouteClassification['source']): 'DETERMINISTIC
 // ── Shared SQL fragment ────────────────────────────────────────
 const SOURCES_SQL = `COALESCE(
   (SELECT json_agg(json_build_object(
-     'id', c.id, 'topic', c.topic, 'question', c.question,
-     'start_time', c.start_time, 'end_time', c.end_time
+     'id', c.id, 'lecture_id', c.lecture_id, 'start_time', c.start_time
    ))
    FROM lecture_qna_chunks c
-   WHERE c.id = ANY(ch.source_chunk_ids)
+   WHERE c.lecture_id = ch.lecture_id AND c.id = ANY(ch.source_chunk_ids)
   ), '[]'::json
 ) AS sources_detail`;
 
@@ -293,7 +290,6 @@ export const askLectureAgent = async (
     question:  string;
     sessionId: number;
     tutoringMode?: unknown;
-    playback?: PlaybackPosition;
     // Optional live streaming of the grounded-answer draft (SSE endpoint).
     // Only the main generation step streams; greetings, summaries, memory
     // hits and guardrail fallbacks return their text via the final result.
@@ -577,23 +573,11 @@ export const askLectureAgent = async (
     const standaloneApplication = standaloneExampleApplication(question);
     const previousTurn = summaryRequested ? undefined : historyTurns.at(-1);
     const exampleRequested = !!standaloneApplication || isConceptApplicationCandidate(question, previousTurn);
-    const playback = params.playback;
-    const playbackTopic = exampleRequested && !standaloneApplication && playback?.videoId === lecture.youtube_video_id &&
-      playback && isPlaybackExampleRequest(question)
-      ? await trace.span('resolve-playback-topic', async () => {
-        try {
-          return await (deps.getPlaybackTopicContext ?? getPlaybackTopicContext)(lectureId, playback);
-        } catch {
-          logger.warn(`[CHAT] Could not locate the paused transcript passage for lecture #${lectureId}`);
-          return null;
-        }
-      }, context => ({ playbackTopicFound: Boolean(context) }))
-      : null;
     const applicationPlan = standaloneApplication
       ? { kind: 'APPLICATION' as const, application: standaloneApplication }
       : exampleRequested
         ? await trace.span('plan-concept-application',
-          () => (deps.planConceptApplication ?? planConceptApplication)(question, buildHistoryBlock(historyTurns), playbackTopic ?? undefined),
+          () => (deps.planConceptApplication ?? planConceptApplication)(question, buildHistoryBlock(historyTurns)),
           plan => ({ kind: plan.kind }))
         : { kind: 'DIRECT' as const };
     if (applicationPlan.kind === 'CLARIFY') {

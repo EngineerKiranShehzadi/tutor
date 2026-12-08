@@ -18,7 +18,7 @@ import { AppError } from '../middleware/errorHandler';
 import { LectureAgentProfile, QnaChunk } from '../types';
 import { askLectureAgent, createChatSession, AskLectureAgentDeps } from '../services/chat/chat.service';
 import { openAiLlmProvider } from '../llm/providers/openai-llm.provider';
-import { INSTRUCTIONS_BY_VIDEO_ID } from './seed-agent-profiles';
+import { INSTRUCTIONS_BY_LECTURE_NUMBER } from './seed-agent-profiles';
 import type { FinishedTrace } from '../observability/types';
 
 interface CaseResult { pass: boolean; detail?: string }
@@ -31,8 +31,8 @@ const STUDENT_B = '22222222-bbbb-bbbb-bbbb-222222222222';
 interface Hist { id: number; student_id: string; lecture_id: number; session_id: number; question: string; answer: string; source_chunk_ids: number[] }
 interface Stmt { kind: string; text: string; params: unknown[] }
 
-const profile = (lectureId: number, name: string, videoId: string): LectureAgentProfile => ({
-  lecture_id: lectureId, agent_name: name, instructions: INSTRUCTIONS_BY_VIDEO_ID[videoId], is_active: true,
+const profile = (lectureId: number, name: string, lectureNumber: string): LectureAgentProfile => ({
+  lecture_id: lectureId, agent_name: name, instructions: INSTRUCTIONS_BY_LECTURE_NUMBER[lectureNumber], is_active: true,
   created_at: new Date(), updated_at: new Date(),
 });
 
@@ -54,7 +54,7 @@ const newWorld = (): World => ({
     { id: 9, title: 'Unconfigured lecture', status: 'READY' },
     { id: 7, title: 'Processing lecture', status: 'PROCESSING' },
   ],
-  profiles: [profile(4, 'Nova', 'pCNit2x2gjY'), profile(2, 'Clarity', '1mi-gFalmSQ')],
+  profiles: [profile(4, 'Nova', '0'), profile(2, 'Clarity', '2')],
   sessions: [
     { id: 100, student_id: STUDENT_A, lecture_id: 4 },   // A's session for lecture 4
     { id: 300, student_id: STUDENT_A, lecture_id: 2 },   // A's session for lecture 2
