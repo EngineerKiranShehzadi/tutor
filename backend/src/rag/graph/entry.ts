@@ -105,7 +105,7 @@ export interface AskLectureAgentDeps {
   datasetVersionId?:       number | null;
   getStoredLectureSummary?: typeof import('../../services/courses/lecture-summary.service').getStoredLectureSummary;
   lookupAnswerMemory?:     (params: MemoryLookupParams) => Promise<MemoryLookupResult>;
-  writeAnswerMemory?:      (params: WriteMemoryParams) => Promise<void>;
+  writeAnswerMemory?:      (params: WriteMemoryParams) => Promise<void | boolean>;
   recordMemoryHit?:        (memoryId: number) => Promise<void>;
   // Test-only observability hook — called synchronously with the finished
   // trace right when the request completes. Production always falls
