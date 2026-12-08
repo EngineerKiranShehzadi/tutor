@@ -1,7 +1,7 @@
-# HUM111 pilot: official PDF + YouTube pairing, then 2-lecture RAG test
+# HUM111 pilot using the official PDF handouts
 
 **Scope:** COMSATS CourseWare **Pakistan Studies (HUM111)**, Dr. Sohail Ahmad, lectures **01–02**.
-**Source policy:** Only use the links on the **same** official CCW lesson page. No YouTube transcripts. PDF handout is the sole RAG source. English responses only. Preserve existing voice/text features and seven legacy lectures.
+**Source policy.** Use each official lesson page to find the corresponding PDF handout. The handout is the sole RAG source for this pilot. Answers are in English.
 
 ## Confirmed from official material
 
@@ -10,11 +10,11 @@
 | 01 | Ideology of Pakistan | https://ccw.vcomsats.edu.pk/Home/Lesson?LID=NDIwNg%3D%3D | https://ccw.vcomsats.edu.pk/content/HUM111/Handouts/HUM111_Handouts_Lecture01.pdf |
 | 02 | Nationalism and Two Nation Theory | https://ccw.vcomsats.edu.pk/Home/Lesson?LID=NDIwNw%3D%3D | https://ccw.vcomsats.edu.pk/content/HUM111/Handouts/HUM111_Handouts_Lecture02.pdf |
 
-The **official** lesson page places the video and PDF together, and the PDF interior heading matches the lesson number/title for both files. This does **not** independently prove the video audio/screen presentation matches all PDF sections. **Do not use a random HUM111 playlist or the separate COMSATS repository series**; their lecture sequences differ.
+Each official lesson page links the PDF handout. The heading in each handout matches the lesson number and title.
 
 Source: https://ccw.vcomsats.edu.pk/Home/Course?CID=NA%3D%3D
 
-## Step 1: read-only pairing and extraction preflight
+## Step 1. Check the handout links and extraction
 
 From Ubuntu, after pulling this branch and activating the backend Python venv:
 
@@ -30,14 +30,14 @@ Check \`~/hum111-pilot/preflight.json\`, PDF page counts, text lengths, and warn
 - \`~/hum111-pilot/HUM111_Lecture01.pdf\`
 - \`~/hum111-pilot/HUM111_Lecture02.pdf\`
 
-The script never writes to Neon or calls OpenAI/Voyage. YouTube oEmbed is *optional*; if it fails, audio/content alignment remains unchecked. Stop on any title/number mismatch; no silent link fallback.
+The script validates the handout titles and lecture numbers before writing the local report and PDFs.
 
 ## Step 2: real app integration, DEVELOPMENT database only
 
 1. Confirm \`backend/.env\` points to Neon **dev-multi-course**, **not production**, and migrations 021+022 are applied.
 2. Ensure \`DOCUMENT_EXTRACT_PYTHON\` points to the installed venv Python, S3 upload credentials are configured, and backend \`:5000\` + frontend \`:3000\` are running.
 3. In \`/admin/courses\`, create **Pakistan Studies (HUM111)**; don't duplicate an existing course.
-4. In \`/admin/lectures/create\`, select that course. Create **Lecture 01: Ideology of Pakistan** and **Lecture 02: Nationalism and Two Nation Theory** with their **official CCW-linked YouTube URLs**, agent name and English-only lecture-specific instructions.
+4. In \`/admin/lectures/create\`, select that course. Create **Lecture 01: Ideology of Pakistan** and **Lecture 02: Nationalism and Two Nation Theory** with an agent name and English-only lecture-specific instructions for each.
 5. In each lecture's Dataset Manager, upload the matching local PDF as its only dataset. Preview warnings and proposed changes. For new empty lectures, MERGE is sufficient. Apply and observe READY/ACTIVE and matching embedding-model readiness.
 6. Confirm **the existing Generative AI Fundamentals (7 original lectures)** still loads and has not been modified.
 7. Test **independent student questions** below with actual retrieved source-page evidence. The PDF dataset is stored as synthetic source-section labels, **not pre-made Q&A**.

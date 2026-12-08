@@ -6,24 +6,19 @@ Branch: `feature/multi-format-ingestion`
 
 Courses are first-class records. Admins can create and edit a course with a title,
 subtitle and description, and choose a course when creating a lecture. Each lecture
-still has **its own AI agent, dataset, dataset versions, chat history and YouTube
-video (optional for document-only lectures)**.
+has its own AI agent, dataset, dataset versions and chat history.
 
 Student navigation is intentionally minimal:
 - **Courses** in the navbar opens `/courses` and shows database-driven course cards.
 - **Lectures** in the navbar opens `/lectures`, retaining the original layout.
-- Clicking a course opens `/lectures?courseId=<id>`, reusing that original
-  video-and-lecture-list UI filtered to the selected course.
+- Clicking a course opens `/lectures?courseId=<id>`, filtering the lecture list to the selected course.
 - Clicking a lecture opens the original `/lecture/<id>` page. The sidebar only
   shows lectures from the same course, not lectures from unrelated courses.
-- The original FQKII instructor attribution is displayed only for the existing
-  original YouTube lecture IDs; new courses are not mislabeled.
 
 Admin screens:
 - `/admin/courses`: list courses, create course, edit course, open its lectures.
 - `/admin/lectures`: existing lecture cards with course filter.
-- `/admin/lectures/create`: existing form with a course dropdown, and
-  optional YouTube URL for lectures using uploaded documents only.
+- `/admin/lectures/create` includes a course dropdown.
 - Existing lecture detail/upload page remains in place, including the
   multi-format ingestion work (XLSX/PDF/DOCX/PPTX/TXT/HTML).
 
@@ -75,6 +70,6 @@ course listings.
 
 These do not prove the feature on a deployed browser connected to the real
 database or LLM providers. Manual QA should include creating a course,
-adding a lecture with and without YouTube URL, uploading a document,
+adding a lecture, uploading a document,
 seeing the correct course card/student lectures, testing RAG answers,
 and ensuring the old seven lectures and their existing chats still work.
