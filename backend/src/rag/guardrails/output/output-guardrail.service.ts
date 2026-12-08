@@ -1,3 +1,4 @@
+import type { SocraticStage } from '../../../services/tutoring/socratic-state.service';
 import { env } from '../../../config/env';
 import { getActiveTrace } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
@@ -39,6 +40,8 @@ export interface OutputGuardrailParams {
   draftAnswer: string;
   // Student-facing answers require a grounding verdict even in permissive test configurations.
   requireGrounding?: boolean;
+  revisionAllowed?: boolean;
+  socraticStage?: SocraticStage;
   tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
   application?: ConceptApplication;
   recentApplicationAnswers?: readonly string[];
@@ -270,6 +273,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
     uncoveredAspects: aspectsNotToAnswer(params),
     evidenceTexts: params.evidenceTexts,
     application: params.application,
+    socraticStage: params.socraticStage,
     recentApplicationAnswers: params.recentApplicationAnswers,
     requestedAspects: params.requestedAspects,
     unavailableAspects: params.unavailableAspects,
@@ -299,7 +303,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
   let verdict = firstPass.result;
   let draft = params.draftAnswer;
   let revisionCount = 0;
-  const maxRevisions = env.ANSWER_VERIFICATION.MAX_REVISIONS;
+  const maxRevisions = params.revisionAllowed === false ? 0 : env.ANSWER_VERIFICATION.MAX_REVISIONS;
 
   while (verdict.decision === 'REVISE' && revisionCount < maxRevisions) {
     revisionCount++;
@@ -307,7 +311,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
       question: params.question, evidenceTexts: params.evidenceTexts, draftAnswer: draft,
       unsupportedClaims: params.application ? [...verdict.unsupportedClaims, ...verdict.missingAspects] : verdict.unsupportedClaims,
       uncoveredAspects: aspectsNotToAnswer(params), missingAspects: params.requestedAspects?.length ? verdict.missingAspects : undefined,
-      unavailableAspects: params.unavailableAspects, tutoringMode: params.tutoringMode,
+      unavailableAspects: params.unavailableAspects, tutoringMode: params.tutoringMode, socraticStage: params.socraticStage,
       application: params.application, recentApplicationAnswers: params.recentApplicationAnswers,
     });
     const verification = revision.ok

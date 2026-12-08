@@ -1,3 +1,4 @@
+import { socraticTurnInstructions, type SocraticStage } from '../../../services/tutoring/socratic-state.service';
 import { env } from '../../../config/env';
 import { resolveLlmProvider } from '../../../llm/llm-provider.resolver';
 import { withLlmDiagnostic, extractLlmUsage } from '../../../llm/llm-observability.service';
@@ -44,6 +45,7 @@ export interface ReviseAnswerParams {
   unavailableAspects?: string[];
   tutoringMode?: Exclude<TutoringMode, 'SOCRATIC'> | null;
   application?: ConceptApplication;
+  socraticStage?: SocraticStage;
   recentApplicationAnswers?: readonly string[];
 }
 
@@ -67,7 +69,8 @@ export async function reviseAnswer(params: ReviseAnswerParams): Promise<Revision
 
 ${CONCEPT_APPLICATION_RULES}`
       : ANSWER_REVISION_SYSTEM_PROMPT;
-    const systemPrompt = [revisionPrompt, teachingStyle, params.application ? APPLICATION_DRAFT_INSTRUCTIONS : '']
+    const stage = params.socraticStage === undefined ? '' : socraticTurnInstructions(params.socraticStage);
+    const systemPrompt = [revisionPrompt, teachingStyle, stage, params.application ? APPLICATION_DRAFT_INSTRUCTIONS : '']
       .filter(Boolean).join('\n\n');
 
     const result = await withLlmDiagnostic(

@@ -9,6 +9,7 @@ export interface RagNodes {
   reject: Node;
   languageReply: Node;
   queryAnalysis: Node;
+  socratic: Node;
   clarify: Node;
   greeting: Node;
   outOfScope: Node;
@@ -46,6 +47,7 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
     .addNode('reject', nodes.reject)
     .addNode('language_reply', nodes.languageReply)
     .addNode('query_analysis', nodes.queryAnalysis)
+    .addNode('socratic', nodes.socratic)
     .addNode('route', () => ({}))
     .addNode('clarify', nodes.clarify)
     .addNode('greeting', nodes.greeting)
@@ -64,8 +66,10 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
     .addEdge(START, 'preflight')
     .addEdge('preflight', 'input_guardrail')
     .addConditionalEdges('input_guardrail', state => state.guardrailResult.reason === 'NOT_ENGLISH' ? 'language_reply'
-      : state.guardrailResult.action === 'REJECT' ? 'reject' : 'query_analysis', ['language_reply', 'reject', 'query_analysis'])
+      : state.guardrailResult.action === 'REJECT' ? 'reject'
+        : state.tutoringMode === 'SOCRATIC' ? 'socratic' : 'query_analysis', ['language_reply', 'reject', 'socratic', 'query_analysis'])
     .addEdge('reject', END)
+    .addEdge('socratic', 'query_analysis')
     .addEdge('language_reply', 'output_guardrail')
     .addEdge('query_analysis', 'route')
     .addConditionalEdges('route', route, ['clarify', 'greeting', 'summary', 'out_of_scope', 'memory', 'retrieve_part'])

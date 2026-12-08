@@ -345,12 +345,15 @@ export const askLectureAgent = async (
       throw new AppError(message, 400);
   };
 
-  const queryAnalysis: RagNodes['queryAnalysis'] = async ({ maskedQuestion: question, agentProfile, lectureTitle, clarificationRound }) => {
-    // Socratic state belongs to the authenticated lecture-specific chat session.
-    // Read only after ownership + input guardrails. No cross-student/session mixing.
-    const socraticState = tutoringMode === 'SOCRATIC'
-      ? await getSocraticState(studentId, lectureId, sessionId) : null;
+  const socratic: RagNodes['socratic'] = async ({ maskedQuestion }) => {
+    currentStage = 'load-socratic-stage';
+    const stored = await getSocraticState(studentId, lectureId, sessionId);
+    return { socraticTurn: { stage: stored?.stage ?? 0, anchorQuestion: stored?.anchorQuestion ?? maskedQuestion } };
+  };
 
+  const queryAnalysis: RagNodes['queryAnalysis'] = async ({
+    maskedQuestion: question, agentProfile, lectureTitle, clarificationRound, socraticTurn: preparedSocraticTurn,
+  }) => {
     // 2. Persist question for admin analytics before AI call
     currentStage = 'record-student-question';
     await query(
@@ -376,20 +379,19 @@ export const askLectureAgent = async (
       currentStage = 'query-analysis';
       const analysis = await trace.span('query-analysis', () => (deps.analyzeQuery ?? analyzeQuery)({
         question, lectureTitle, lectureScope: agentProfile.instructions, history: historyTurns,
-        clarificationAllowed: env.CLARIFICATION_ENABLED && !clarificationRound,
+        clarificationAllowed: env.CLARIFICATION_ENABLED && !clarificationRound && !preparedSocraticTurn,
       }), result => ({ category: result.category, subqueryCount: result.subQueries.length, source: result.source }));
-      const { category, application, needsClarification, clarifyingQuestion, subQueries, source } = analysis;
-      const socraticTurn: RagStateValue['socraticTurn'] = tutoringMode === 'SOCRATIC' && !application &&
-        category !== 'summary' && category !== 'greeting'
-        ? { stage: socraticState?.stage ?? 0, anchorQuestion: socraticState?.anchorQuestion ?? question }
-        : undefined;
+      const { application, needsClarification, clarifyingQuestion, subQueries, source } = analysis;
+      const category = preparedSocraticTurn?.stage && analysis.category === 'out_of_scope' ? 'followup' : analysis.category;
+      const socraticTurn = !application && category !== 'summary' && category !== 'greeting' && category !== 'out_of_scope'
+        ? preparedSocraticTurn : undefined;
       const route = application ? 'CONCEPT_APPLICATION' : category === 'summary' ? 'LECTURE_SUMMARY'
         : category === 'greeting' ? 'GREETING' : category === 'followup' ? 'CONTEXTUAL_FOLLOW_UP'
           : category === 'out_of_scope' ? 'OUT_OF_SCOPE' : 'FACT_QUESTION';
       trace.setAttributes({ route, routeSelectionMethod: mapRoutingMethod(source), routeFallbackUsed: source === 'llm-fallback' });
       return {
         category, application, needsClarification: needsClarification && !clarificationRound, clarifyingQuestion, subQueries, socraticTurn,
-        history: historyTurns, standaloneQuery: socraticState?.anchorQuestion ?? analysis.standaloneQuery,
+        history: historyTurns, standaloneQuery: socraticTurn?.stage ? socraticTurn.anchorQuestion : analysis.standaloneQuery,
         memoryEligible: !clarificationRound && source !== 'llm-fallback' && category === 'fact' && !application && !socraticTurn && !subQueries.length && !isContextDependent(question),
       };
     }
@@ -409,9 +411,7 @@ export const askLectureAgent = async (
           plan => ({ kind: plan.kind }))
         : { kind: 'DIRECT' as const };
     const application = applicationPlan.kind === 'APPLICATION' ? applicationPlan.application : undefined;
-    const socraticTurn: RagStateValue['socraticTurn'] = tutoringMode === 'SOCRATIC' && !application && !summaryRequested
-      ? { stage: socraticState?.stage ?? 0, anchorQuestion: socraticState?.anchorQuestion ?? question }
-      : undefined;
+    const socraticTurn = !application && !summaryRequested ? preparedSocraticTurn : undefined;
     if (applicationPlan.kind === 'CLARIFY') {
       trace.setAttributes({ route: 'CONCEPT_APPLICATION' });
       return { needsClarification: true, clarifyingQuestion: CONCEPT_APPLICATION_CLARIFICATION };
@@ -850,6 +850,8 @@ export const askLectureAgent = async (
       evidenceTexts: contextChunks.map(c => c.chunk_text),
       draftAnswer,
       requireGrounding: true,
+      revisionAllowed: responseStatus !== 'SUMMARY_ANSWERED',
+      socraticStage: socraticTurn?.stage,
       notFoundMessage: LECTURE_NOT_FOUND_MESSAGE,
       tutoringMode: tutoringMode === 'SOCRATIC' ? null : tutoringMode,
       application,
@@ -911,7 +913,7 @@ export const askLectureAgent = async (
     const chunkIds = sources.map((c: QnaChunk) => c.id);
     currentStage = 'save-chat-entry';
     const savedEntryId = await trace.span('save-chat-entry', async () => {
-      if (socraticTurn && guardrailOutcome?.verified && answer.trim() !== LECTURE_NOT_FOUND_MESSAGE) {
+      if (socraticTurn && responseStatus === 'ANSWERED' && guardrailOutcome?.verified) {
         // Verified Socratic turns advance and persist atomically. No partial chat
         // row survives a stale stage or a failed database transaction.
         return saveVerifiedSocraticTurn({studentId,lectureId,sessionId,question,answer,
@@ -998,7 +1000,7 @@ export const askLectureAgent = async (
   };
 
   const createGraph = (checkpointer?: PostgresCheckpointer) => buildRagGraph({
-    preflight, inputGuardrail, reject, queryAnalysis, greeting, summary, memory, retrieve, retrievePart,
+    preflight, inputGuardrail, reject, queryAnalysis, socratic, greeting, summary, memory, retrieve, retrievePart,
     languageReply: () => ({ answer: REJECTION_MESSAGE_BY_REASON.NOT_ENGLISH, sources: [], responseStatus: 'LANGUAGE_UNSUPPORTED' }),
     merge, grade, planRetry, generate, outputGuardrail, persist,
     clarify: state => {

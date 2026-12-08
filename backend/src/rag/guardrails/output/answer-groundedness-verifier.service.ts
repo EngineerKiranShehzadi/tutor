@@ -1,3 +1,4 @@
+import { socraticTurnInstructions, type SocraticStage } from '../../../services/tutoring/socratic-state.service';
 import { env } from '../../../config/env';
 import { resolveLlmProvider } from '../../../llm/llm-provider.resolver';
 import { withLlmDiagnostic, extractLlmUsage } from '../../../llm/llm-observability.service';
@@ -83,6 +84,7 @@ export interface VerifyAnswerParams {
   evidenceTexts: string[];
   draftAnswer: string;
   application?: ConceptApplication;
+  socraticStage?: SocraticStage;
   recentApplicationAnswers?: readonly string[];
 }
 
@@ -119,7 +121,9 @@ async function verifyOnce(params: VerifyAnswerParams): Promise<VerifierOutcome> 
       () => provider.generate({
         model,
         userPrompt: buildVerifierUserPrompt(params),
-        systemPrompt: buildGroundednessSystemPrompt(Boolean(params.application), Boolean(params.requestedAspects?.length)),
+        systemPrompt: [buildGroundednessSystemPrompt(Boolean(params.application), Boolean(params.requestedAspects?.length)),
+          params.socraticStage === undefined ? '' : 'Judge the draft against this tutoring stage. Do not require a full answer before the final stage. ' + socraticTurnInstructions(params.socraticStage)]
+          .filter(Boolean).join('\n\n'),
         temperature: env.LLM.ANSWER_VERIFICATION.TEMPERATURE,
         maxOutputTokens: env.LLM.ANSWER_VERIFICATION.MAX_OUTPUT_TOKENS,
         // The verdict is a small JSON object; with thinking on, Gemini can
