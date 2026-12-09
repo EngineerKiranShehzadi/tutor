@@ -131,7 +131,7 @@ async function main() {
     return !(a instanceof EmbeddingUnavailableError) && sent.length === 1 && /400/.test(b.message) && /input too long/.test(b.message);
   } });
   cases.push({ label: 'openai: 401 says to check OPENAI_API_KEY and never prints the key', run: async () => {
-    stub(() => json({ error: { message: 'Incorrect API key provided' } }, 401));
+    stub(() => json({ error: { message: `Incorrect API key provided: ${KEY}` } }, 401));
     const e = await rejects(openai().embed('x', false));
     return /OPENAI_API_KEY/.test(e.message) && !e.message.includes(KEY) && !(e instanceof EmbeddingUnavailableError) && sent.length === 1;
   } });
@@ -210,7 +210,7 @@ async function main() {
   cases.push({ label: 'voyage: unreachable → clear error; 401 names VOYAGE_API_KEY and hides the key; 400 not retried', run: async () => {
     stub(() => { throw new TypeError('fetch failed'); });
     const a = await rejects(voyage().rerank('q', cands));
-    stub(() => json({ detail: 'Provided API key is invalid.' }, 401));
+    stub(() => json({ detail: `Provided API key is invalid: ${KEY}` }, 401));
     const b = await rejects(voyage().rerank('q', cands));
     stub(() => json({ detail: 'bad' }, 400));
     const c = await rejects(voyage().rerank('q', cands));

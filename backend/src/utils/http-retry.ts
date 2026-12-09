@@ -82,13 +82,16 @@ export async function postJsonWithRetry(
   }
 }
 
-// Best-effort message from an error body without ever echoing a credential.
-export async function errorDetail(res: Response): Promise<string> {
+export const redactApiKey = (text: string, apiKey: string): string =>
+  apiKey ? text.split(apiKey).join('[REDACTED]') : text;
+
+// Providers can echo a rejected credential in their error bodies.
+export async function errorDetail(res: Response, apiKey: string): Promise<string> {
   const text = await res.text().catch(() => '');
   try {
     const j = JSON.parse(text) as { error?: { message?: string } | string; detail?: string; message?: string };
     const msg = typeof j.error === 'string' ? j.error : j.error?.message ?? j.detail ?? j.message;
-    if (msg) return String(msg).slice(0, 300);
+    if (msg) return redactApiKey(String(msg), apiKey).slice(0, 300);
   } catch { /* not JSON */ }
-  return text.slice(0, 300);
+  return redactApiKey(text, apiKey).slice(0, 300);
 }

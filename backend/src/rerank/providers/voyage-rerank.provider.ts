@@ -66,7 +66,7 @@ export function createVoyageRerankProvider(config: VoyageRerankConfig): RerankPr
         throw err;
       }
       if (!res.ok) {
-        const detail = await errorDetail(res);
+        const detail = await errorDetail(res, apiKey);
         if (res.status === 401 || res.status === 403) throw new Error(`Voyage rejected the API key (${res.status}) — check VOYAGE_API_KEY: ${detail}`);
         // 429 is a rate limit or a used-up quota, not a down service: say so, so it is actionable.
         if (res.status === 429) throw new Error(`Voyage rerank rate limit or quota exceeded (429) after ${maxRetries} retries: ${detail}`);

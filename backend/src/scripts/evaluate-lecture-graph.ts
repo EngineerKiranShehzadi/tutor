@@ -1,16 +1,7 @@
 import fs from 'node:fs/promises';
-import { env } from '../config/env';
-import pool, { query } from '../config/database';
-import { AppError } from '../middleware/errorHandler';
 import type { FinishedTrace } from '../observability/types';
-import { askLectureAgent, createChatSession, deleteChatSession, saveChatEntry } from '../services/chat/chat.service';
-import { finishDatasetVersion, prepareDatasetVersion } from '../services/datasets/dataset-version.service';
-import { EMBEDDING_MODEL_VERSION } from '../services/retrieval/embedding.service';
-import { RERANKER_MODEL_VERSION } from '../services/retrieval/rerank.service';
-import { ANSWER_PROMPT_VERSION } from '../services/chat/answer-generation.service';
-import { assertThrowawayDb } from './test-db-guard-lib';
-import { createTestUser, deleteTestLecture, deleteTestUsers } from './test-fixtures';
-import { judgeLlm, requireLiveLlm } from './live-llm';
+import { redactApiKey } from '../utils/http-retry';
+import { configureEvaluationDb } from './test-db-guard-lib';
 import { fixtureCases, fixtureRows, fixtureTitle } from './lecture-graph-golden';
 
 const mean = (values: number[]) => values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
@@ -36,8 +27,21 @@ interface Observation {
 async function main() {
   const target = process.argv[2];
   if (!target) throw new Error('Usage: npm run eval:lecture-graph -- /tmp/lecture-graph-report.json');
-  assertThrowawayDb('eval:lecture-graph');
+  configureEvaluationDb(process.env.EVAL_DATABASE_URL);
+
+  // The backend config loads backend/.env through dotenv after the eval URL is set.
+  const { env } = await import('../config/env');
+  const { judgeLlm, requireLiveLlm } = await import('./live-llm');
   requireLiveLlm();
+
+  const { default: pool, query } = await import('../config/database');
+  const { AppError } = await import('../middleware/errorHandler');
+  const { askLectureAgent, createChatSession, deleteChatSession, saveChatEntry } = await import('../services/chat/chat.service');
+  const { finishDatasetVersion, prepareDatasetVersion } = await import('../services/datasets/dataset-version.service');
+  const { EMBEDDING_MODEL_VERSION } = await import('../services/retrieval/embedding.service');
+  const { RERANKER_MODEL_VERSION } = await import('../services/retrieval/rerank.service');
+  const { ANSWER_PROMPT_VERSION } = await import('../services/chat/answer-generation.service');
+  const { createTestUser, deleteTestLecture, deleteTestUsers } = await import('./test-fixtures');
 
   const studentId = await createTestUser('STUDENT');
   let lectureId: number | undefined;
@@ -129,4 +133,11 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(error); process.exitCode = 1; });
+main().catch(error => {
+  let message = error instanceof Error ? error.message : 'Unexpected error';
+  for (const [name, value] of Object.entries(process.env)) {
+    if (name.endsWith('_API_KEY') || name === 'EVAL_DATABASE_URL') message = redactApiKey(message, value?.trim() ?? '');
+  }
+  console.error(`[eval:lecture-graph] ${message}`);
+  process.exitCode = 1;
+});

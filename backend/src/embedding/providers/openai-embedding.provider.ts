@@ -1,15 +1,15 @@
 import { AppError } from '../../middleware/errorHandler';
 import { logger } from '../../utils/logger';
-import { NetworkError, postJsonWithRetry, type RetryOptions } from '../../utils/http-retry';
+import { NetworkError, postJsonWithRetry, redactApiKey, type RetryOptions } from '../../utils/http-retry';
 
 // OpenAI error body: { error: { message, type, code } }.
-async function openAiError(res: Response): Promise<{ detail: string; code: string | null }> {
+async function openAiError(res: Response, apiKey: string): Promise<{ detail: string; code: string | null }> {
   const text = await res.text().catch(() => '');
   try {
     const e = (JSON.parse(text) as { error?: { message?: string; type?: string; code?: string } }).error;
-    if (e) return { detail: String(e.message ?? text).slice(0, 300), code: e.code ?? e.type ?? null };
+    if (e) return { detail: redactApiKey(String(e.message ?? text), apiKey).slice(0, 300), code: e.code ?? e.type ?? null };
   } catch { /* not JSON */ }
-  return { detail: text.slice(0, 300), code: null };
+  return { detail: redactApiKey(text, apiKey).slice(0, 300), code: null };
 }
 import { EMBEDDING_COLUMN_DIMS } from '../embedding-dimensions';
 import { EmbeddingQuotaExceededError, EmbeddingRateLimitedError, EmbeddingUnavailableError } from '../embedding-errors';
@@ -98,7 +98,7 @@ export function createOpenAiEmbeddingProvider(config: OpenAiEmbeddingConfig): Em
       throw err;
     }
     if (!res.ok) {
-      const { detail, code } = await openAiError(res);
+      const { detail, code } = await openAiError(res, apiKey);
       throw fail(res.status, detail, code);
     }
 
@@ -152,7 +152,7 @@ export function createOpenAiEmbeddingProvider(config: OpenAiEmbeddingConfig): Em
         throw new EmbeddingUnavailableError(`OpenAI not reachable at ${OPENAI_MODELS_URL}: ${(err as Error).message}`);
       }
       if (!res.ok) {
-        const { detail, code } = await openAiError(res);
+        const { detail, code } = await openAiError(res, apiKey);
         throw fail(res.status, detail, code);
       }
     },

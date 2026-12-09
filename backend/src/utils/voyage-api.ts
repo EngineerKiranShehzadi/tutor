@@ -28,7 +28,7 @@ export async function probeVoyage(apiKey: string): Promise<void> {
     await res.arrayBuffer().catch(() => undefined);
     return;
   }
-  const detail = await errorDetail(res);
+  const detail = await errorDetail(res, apiKey);
   if (res.status === 401 || res.status === 403) throw new Error(`Voyage rejected the API key (${res.status}) — check VOYAGE_API_KEY: ${detail}`);
   if (res.status === 429) throw new Error(`Voyage rate limit or quota exceeded (429): ${detail}`);
   if (res.status >= 500) throw new Error(`Voyage service unavailable (${res.status}): ${detail}`);

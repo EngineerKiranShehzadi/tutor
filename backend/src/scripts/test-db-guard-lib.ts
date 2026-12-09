@@ -12,6 +12,7 @@
  */
 import dotenv from 'dotenv';
 import path from 'path';
+import { Client } from 'pg';
 
 export interface DbTarget {
   ok: boolean;
@@ -47,6 +48,34 @@ export function evaluateDbTarget(e: NodeJS.ProcessEnv): DbTarget {
 }
 
 let checked = false;
+
+// Run before importing backend configuration so dotenv keeps the validated URL.
+export function configureEvaluationDb(explicitUrl: string | undefined): void {
+  const url = explicitUrl?.trim();
+  if (!url) throw new Error('Set EVAL_DATABASE_URL explicitly to a disposable local PostgreSQL database URL.');
+
+  let client: Client;
+  try {
+    const parsed = new URL(url);
+    if (!['postgres:', 'postgresql:'].includes(parsed.protocol) || !parsed.hostname || parsed.pathname.length < 2) {
+      throw new Error('Incomplete PostgreSQL URL');
+    }
+    // Use the same parser as the pool, including connection options in the query string.
+    client = new Client({ connectionString: url });
+  } catch {
+    throw new Error('EVAL_DATABASE_URL must be a valid PostgreSQL URL with an explicit host and database name.');
+  }
+
+  const database = client.database ?? '';
+  // Reject names the server can truncate before looking up the database.
+  const throwawayName = /(eval|test)/i.test(database) && !database.includes('\0') && Buffer.byteLength(database) <= 63;
+  if (!LOCAL_HOSTS.has(client.host) || !throwawayName) {
+    throw new Error('EVAL_DATABASE_URL must point to a local database with a name containing "eval" or "test".');
+  }
+
+  process.env.DATABASE_URL = url;
+  checked = true; // The shared fixture helpers use this same validated target.
+}
 
 export function assertThrowawayDb(scriptName: string): void {
   if (checked) return;
