@@ -46,7 +46,9 @@ Paths in the table are relative to `backend/src` unless fully qualified.
 
 ## Questions about a paused video
 
-The student player reads its paused position at send time. Streaming and GraphQL share the same optional video ID and millisecond offset. After session and input checks, the graph resolves questions about that moment against a bounded window of the matching lecture transcript. Generation and verification receive the same passage. These turns skip shared answer memory and document retrieval because the same question can have a different answer after seeking. Saved transcript cues have their own IDs and never appear as dataset chunk IDs.
+The student player reads its paused position at send time. Streaming and GraphQL share the same optional video ID and millisecond offset. The request trace records the received position and the routing decision separately in `playbackPositionMs` and `playbackQuestion`. The router tolerates small spelling and spacing errors in references to the current moment without changing the stored question.
+
+After session and input checks, the graph selects a bounded passage of the matching lecture transcript. When a spoken example number and title identify one written task in the pinned dataset version, the passage also includes that title and task to clarify transcription errors. Generation and verification receive the same evidence. These turns skip shared answer memory and lecture-wide search because the same question can have a different answer after seeking. Saved transcript cues have their own IDs and never appear as dataset chunk IDs.
 
 ## Historical video removal inventory
 

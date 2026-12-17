@@ -38,7 +38,7 @@ import { askLectureAgent, createChatSession } from '../services/chat/chat.servic
 import { buildRequestLogRow, writeRequestLog } from '../observability/request-log.service';
 import { timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
 import { getLectureTranscript, getLectureTranscriptContents, saveLectureTranscript } from '../services/transcripts/lecture-transcript.service';
-import { readPlaybackPosition, referencesPlayback } from '../services/transcripts/playback-context.service';
+import { getPlaybackPassage, readPlaybackPosition, referencesPlayback } from '../services/transcripts/playback-context.service';
 import { finalizeFixedReply } from '../rag/guardrails/output/output-guardrail.service';
 import { env } from '../config/env';
 
@@ -1637,9 +1637,21 @@ const run = async () => {
 
     const videoId = 'lectureTest';
     await query('UPDATE lectures SET youtube_video_id = $2 WHERE id = $1', [lectureId, videoId]);
+    const slides = await prepareDatasetVersion(lectureId, makeXlsx([
+      { topic: 'Example 1 – Translating Text', question: 'Translate English to Urdu.', answer: 'Use a translation prompt.' },
+      { topic: 'Example 1 – Translating Text', question: 'Translate English to Urdu.', answer: 'Preserve the tone.' },
+      { topic: 'Example 1 – Understanding Concepts', question: 'What is Copilot?', answer: 'Unrelated example.' },
+      { topic: 'Example 3 – Translating Text', question: 'Translate English to French.', answer: 'A different example.' },
+    ]), { mode: 'MERGE' });
+    if (slides.kind !== 'CREATED') throw new Error('Expected example slides');
+    await fin(slides.versionId);
     await saveLectureTranscript(lectureId, 'examples.txt', Buffer.from([
+      '[06:16] Example one, translating text.',
+      '[06:24] Translate the text from English to Ordo.',
+      '[06:39] Maintain the tone and context.',
+      '[06:48] Text to translate, respect the humanity.',
       '[07:43] Example one, translating text.',
-      '[07:58] A well-crafted prompt leads to an accurate translation.',
+      '[07:58] This example shows how a prompt leads to an accurate translation.',
       '[08:04] Example two, code generation. Generate Python code',
       '[08:11] to calculate the sum of two numbers.',
       '[08:18] We structure the prompt using four components.',
@@ -1650,8 +1662,8 @@ const run = async () => {
     const session = await createChatSession(studentId, lectureId);
     const evidence: string[] = [];
     const verified: string[] = [];
-    const pausedAsk = (positionMs?: number, id = videoId) => askLectureAgent({
-      studentId, lectureId, sessionId: session.id, question,
+    const pausedAsk = (positionMs?: number, id = videoId, message = question) => askLectureAgent({
+      studentId, lectureId, sessionId: session.id, question: message,
       playback: readPlaybackPosition(positionMs === undefined ? null : { videoId: id, positionMs }),
     }, {
       persistentCheckpoints: true,
@@ -1692,7 +1704,31 @@ const run = async () => {
     check('27i. Ordinary questions keep normal routing while paused',
       referencesPlayback('Explain this example', true) && !referencesPlayback('Explain this example', false)
         && !referencesPlayback('Summarize this lecture', true) && !referencesPlayback('Explain your last answer', true)
+        && !referencesPlayback('Which example was discussed in this lecture?', true)
+        && !referencesPlayback('Which examples did we cover?', true)
+        && !referencesPlayback('Which exmaple did you give in our chat?', true)
         && !referencesPlayback('What are the components of a prompt?', true), 'intent checks');
+    const typo = 'which exmaple has been discussed at thi spont';
+    await pausedAsk(412000, videoId, typo);
+    await pausedAsk(502000, videoId, typo);
+    const noTime = await pausedAsk(undefined, videoId, typo);
+    const pause = JSON.parse(evidence[2]);
+    check('27j. A misspelled pause reference follows the player across seeks and asks for a pause when the time is absent',
+      pause.pausedAt === '6:52' && /respect the humanity/i.test(pause.atPause)
+        && /Python/.test(evidence[3]) && !/translation|Urdu/i.test(evidence[3])
+        && evidence.length === 4 && JSON.stringify(verified) === JSON.stringify(evidence)
+        && /pause the lecture/i.test(noTime.answer), 'pause routing');
+    const prior = await getPlaybackPassage(lectureId, { videoId, positionMs: 412000 }, first.versionId);
+    check('27k. A written task must match the spoken number, title and pinned version',
+      pause.matchingSlide?.task === 'Translate English to Urdu.' && !/Copilot|French/.test(evidence[2])
+        && JSON.parse(evidence[1]).matchingSlide?.task === pause.matchingSlide.task
+        && prior !== null && !JSON.parse(prior).matchingSlide, 'slide matching');
+    check('27l. Split words, missing letters and adjacent transpositions work independently',
+      referencesPlayback('Which exmaple was being discussed?', true)
+        && referencesPlayback('Explain this exampl', true)
+        && referencesPlayback('What is the topic at thi spont?', false)
+        && referencesPlayback('What is he doing at that momnet?', false)
+        && !referencesPlayback('Give me an exmaple of a good prompt.', true), 'intent checks');
   }
 
   // ─────────────────────────────────────────────────────────────────────

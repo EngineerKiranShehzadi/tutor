@@ -17,18 +17,49 @@ export function readPlaybackPosition(value: unknown): PlaybackPosition | undefin
   throw new AppError('Invalid video playback position.', 400);
 }
 
+// Only tolerate a single insertion, deletion, substitution or adjacent swap
+// in a playback cue. Never rewrite the student's stored question or prompt.
+function withinOneTypo(actual: string, expected: string): boolean {
+  if (actual === expected) return true;
+  if (Math.abs(actual.length - expected.length) > 1) return false;
+  let i = 0;
+  while (actual[i] === expected[i]) i++;
+  if (actual.length < expected.length) return actual.slice(i) === expected.slice(i + 1);
+  if (actual.length > expected.length) return actual.slice(i + 1) === expected.slice(i);
+  return actual.slice(i + 1) === expected.slice(i + 1)
+    || (actual[i] === expected[i + 1] && actual[i + 1] === expected[i] && actual.slice(i + 2) === expected.slice(i + 2));
+}
+
+const momentPhrases = ['this', 'that'].flatMap(prefix =>
+  ['point', 'moment', 'timestamp'].map(noun => prefix + noun));
+
+function mentionsMoment(text: string): boolean {
+  // Match the reference as a unit so a misplaced space doesn't defeat both
+  // words. Require "at" and word boundaries to avoid matching topic keywords.
+  for (const match of text.matchAll(/\bat ([a-z]{1,14})(?: ([a-z]{1,14}))?\b/g)) {
+    const [, first, second] = match;
+    if (momentPhrases.some(phrase => withinOneTypo(first, phrase)
+      || (second && withinOneTypo(first + second, phrase)))) return true;
+  }
+  return false;
+}
+
 // A paused player alone must never hijack an ordinary question or chat follow-up.
 export function referencesPlayback(question: string, paused: boolean): boolean {
   const text = question.toLowerCase().replace(/\s+/g, ' ').trim();
   if (/\b(?:your (?:last |previous )?(?:answer|example|reply)|you (?:just )?(?:gave|said|mentioned)|in (?:our|this) chat)\b/.test(text)) return false;
-  if (/\b(?:at (?:this|that|the (?:current|paused)) (?:point|moment|timestamp|time|part)|where (?:i|we) (?:have |just )?paused|(?:the|this) paused (?:video|part|slide|moment)|at (?:the|my) pause)\b/.test(text)) return true;
+  if (mentionsMoment(text) || /\b(?:at (?:this|that|the (?:current|paused)) (?:point|moment|timestamp|time|part|spot)|where (?:i|we) (?:have |just )?paused|(?:the|this) paused (?:video|part|slide|moment)|at (?:the|my) pause)\b/.test(text)) return true;
   if (!paused) return false;
-  return /\b(?:this|that|current) (?:example|slide|part|section|step|point|moment|code|formula|diagram|segment|prompt|portion|line|concept)\b/.test(text)
+  if (/\b(?:in|throughout|across) (?:the |this )?(?:whole |entire )?(?:lecture|course)\b/.test(text)) return false;
+  for (const match of text.matchAll(/\b(?:which|what) ([a-z]+) (?:is|was|has|did|does)\b|\b(?:this|that|current) ([a-z]+)\b/g)) {
+    const noun = match[1] ?? match[2];
+    if (noun !== 'examples' && withinOneTypo(noun, 'example')) return true;
+  }
+  return /\b(?:this|that|current) (?:slide|part|section|step|point|moment|code|formula|diagram|segment|prompt|portion|line|concept)\b/.test(text)
     || /\b(?:what|which|why|how|explain|describe|summari[sz]e)\b.*\b(?:here|right now|on (?:the )?screen|just now)\b/.test(text)
     || /\bwhat(?:'s| is| was) (?:being (?:discussed|explained|shown|demonstrated)|happening|going on)\b/.test(text)
     || /\bwhat (?:does (?:this|that) mean|is meant by (?:this|that))\b/.test(text)
     || /\b(?:what|why|how) (?:is|was|did|does) (?:he|she|the (?:instructor|teacher|lecturer|speaker))\b/.test(text)
-    || /\b(?:which|what) example (?:is|was|has|did|does)\b/.test(text)
     || /\b(?:explain|clarify|summari[sz]e|elaborate on) (?:this|that)(?: to me| again)?[?.! ]*$/.test(text);
 }
 
@@ -40,9 +71,9 @@ interface Cue {
   grouped_cues: boolean;
 }
 
-const exampleStart = /\b(?:example (?:number )?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(?:first|second|third|fourth|fifth|next) example)\b/i;
+const exampleStart = /\b(?:example (?:number )?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)|(?:first|second|third|fourth|fifth|next) example)\b/i;
 
-export function playbackPassage(cues: Cue[], positionMs: number): string | null {
+function selectPassage(cues: Cue[], positionMs: number) {
   const spoken = cues.filter(cue => !/^\s*(?:\[[^\]]+\]\s*)+$/.test(cue.body));
   const before = spoken.filter(cue => cue.start_ms <= positionMs);
   const focus = before.at(-1);
@@ -72,13 +103,47 @@ export function playbackPassage(cues: Cue[], positionMs: number): string | null 
 
   const seconds = Math.floor(positionMs / 1000);
   const time = [Math.floor(seconds / 60), String(seconds % 60).padStart(2, '0')].join(':');
-  return JSON.stringify({
+  return {
     pausedAt: time, chapter: focus.topic, preceding: lead.map(cue => cue.body).join(' ').slice(-2600),
     atPause: focus.body, continuation: continuation.join(' ').slice(0, 700),
-  });
+  };
 }
 
-export async function getPlaybackPassage(lectureId: number, playback: PlaybackPosition): Promise<string | null> {
+interface ExampleSlide { topic: string; task: string }
+
+const numberWords = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+const words = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Speech recognition can misspell names. Only use a written task if the
+// spoken example number AND title identify it uniquely in this version.
+async function matchingSlide(lectureId: number, versionId: number, spoken: string): Promise<ExampleSlide | undefined> {
+  const text = words(spoken);
+  const heading = Array.from(text.matchAll(new RegExp(exampleStart, 'g'))).at(-1);
+  const number = heading?.[1];
+  if (!number) return;
+  const title = text.slice(heading.index + heading[0].length).trim().split(' ');
+  const index = /^\d+$/.test(number) ? Number(number) : numberWords.indexOf(number);
+  if (!Number.isSafeInteger(index) || index < 1 || title.length < 2) return;
+  const { rows } = await query<ExampleSlide>(
+    `SELECT DISTINCT c.topic, c.question AS task
+     FROM dataset_version_chunks v JOIN lecture_qna_chunks c ON c.id = v.chunk_id
+     WHERE c.lecture_id = $1 AND v.version_id = $2 AND c.topic ~* $3
+       AND length(c.topic) <= 180 AND length(c.question) BETWEEN 1 AND 500
+       AND c.question !~* '^Source excerpt:'
+     LIMIT 32`,
+    [lectureId, versionId, `^example[[:space:]]+${index}([[:space:]]|[[:punct:]])`],
+  );
+  if (rows.length === 32) return; // Cannot rule out a conflicting task.
+  const matches = rows.filter(row => {
+    const slideTitle = words(row.topic).split(' ').slice(2);
+    return slideTitle.length >= 2 && slideTitle.every((word, i) => word === title[i]);
+  });
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+export async function getPlaybackPassage(
+  lectureId: number, playback: PlaybackPosition, datasetVersionId?: number | null,
+): Promise<string | null> {
   const { rows } = await query<Cue>(
     `SELECT c.start_ms, c.end_ms, left(c.topic, 200) AS topic, left(c.body, 1200) AS body, t.grouped_cues
      FROM lectures l JOIN lecture_transcripts t ON t.lecture_id = l.id
@@ -95,5 +160,10 @@ export async function getPlaybackPassage(lectureId: number, playback: PlaybackPo
      ORDER BY c.start_ms, c.cue_index`,
     [lectureId, playback.videoId, playback.positionMs],
   );
-  return playbackPassage(rows, playback.positionMs);
+  const passage = selectPassage(rows, playback.positionMs);
+  if (!passage) return null;
+  const slide = datasetVersionId
+    ? await matchingSlide(lectureId, datasetVersionId, `${passage.preceding} ${passage.atPause}`)
+    : undefined;
+  return JSON.stringify({ ...passage, matchingSlide: slide });
 }

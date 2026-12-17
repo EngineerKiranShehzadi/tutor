@@ -155,6 +155,10 @@ export const askLectureAgent = async (
     lectureId,
     sessionId,
     studentId,
+    // Keep receipt of the player's position observable even when the
+    // question takes the general lecture route.
+    playbackPositionMs: playback?.positionMs ?? null,
+    playbackQuestion,
     // Declares which version of the custom-attribute contract this trace's
     // exporter guarantees (see OBSERVABILITY_SCHEMA_VERSION's doc comment).
     // Traces recorded before this attribute existed carry no such marker —
@@ -363,6 +367,7 @@ export const askLectureAgent = async (
 
   const queryAnalysis: RagNodes['queryAnalysis'] = async ({
     maskedQuestion: question, agentProfile, lectureTitle, clarificationRound, socraticTurn: preparedSocraticTurn,
+    pinnedDatasetVersionId,
   }) => {
     progress('processing');
     // 2. Persist question for admin analytics before AI call
@@ -378,7 +383,7 @@ export const askLectureAgent = async (
       currentStage = 'load-playback-passage';
       progress('searching');
       const playbackPassage = playback ? await trace.span(currentStage,
-        () => getPlaybackPassage(lectureId, playback),
+        () => getPlaybackPassage(lectureId, playback, pinnedDatasetVersionId),
         passage => ({ positionMs: playback.positionMs, transcriptMatched: Boolean(passage) }),
       ) : null;
       trace.setAttributes({ route: 'CONTEXTUAL_FOLLOW_UP', routeSelectionMethod: 'DETERMINISTIC_RULE' });
