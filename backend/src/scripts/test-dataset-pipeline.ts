@@ -37,6 +37,7 @@ import { lookupAnswerMemory, writeAnswerMemory } from '../services/retrieval/rag
 import { askLectureAgent, createChatSession } from '../services/chat/chat.service';
 import { buildRequestLogRow, writeRequestLog } from '../observability/request-log.service';
 import { timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
+import { getLectureTranscript, getLectureTranscriptContents, saveLectureTranscript } from '../services/transcripts/lecture-transcript.service';
 import { env } from '../config/env';
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -1609,6 +1610,28 @@ const run = async () => {
       `chunk id=${transcriptChunk?.id}`);
     await rollbackDataset(lectureId);
     check('27c. A rollback restores the previous version membership', (await activeChunks(lectureId)).length === 1, `version=${first.versionId}`);
+
+    // The admin transcript is a separately saved record, including on older lectures.
+    const source = Buffer.from('Chapter 1: Context\n[00:04] First example\n[00:16] 100% complete\n[00:20] Final example');
+    await saveLectureTranscript(lectureId, 'talk.txt', source);
+    const saved = await getLectureTranscript(lectureId);
+    const page = await getLectureTranscriptContents(lectureId, { search: 'context', limit: 1, offset: 1 });
+    const literal = await getLectureTranscriptContents(lectureId, { search: '%' });
+    check('27d. Admins can find saved entries by chapter or text in timestamp order',
+      saved?.filename === 'talk.txt' && saved.cueCount === 3 && page.total === 3 && page.items.length === 1
+        && page.items[0].startMs === 16000 && literal.total === 1 && literal.items[0].text === '100% complete',
+      `entries=${saved?.cueCount}`);
+    const duplicate = await saveLectureTranscript(lectureId, 'talk.txt', source);
+    const invalid = await expectReject(saveLectureTranscript(lectureId, 'talk.txt', Buffer.from('No timestamps')));
+    check('27e. Duplicate and invalid uploads preserve saved entries',
+      duplicate.unchanged && invalid.rejected && (await getLectureTranscriptContents(lectureId, {})).total === 3,
+      `unchanged=${duplicate.unchanged}`);
+    await saveLectureTranscript(lectureId, 'new.srt', Buffer.from('1\n00:00:02,000 --> 00:00:04,000\nReplacement'));
+    const updated = await getLectureTranscriptContents(lectureId, {});
+    check('27f. Replacing an admin transcript leaves the live dataset intact',
+      updated.total === 1 && updated.items[0].text === 'Replacement' && updated.items[0].endMs === 4000
+        && (await lectureState(lectureId)).active_version_id === first.versionId && (await activeChunks(lectureId)).length === 1,
+      `entries=${updated.total}`);
   }
 
   // ─────────────────────────────────────────────────────────────────────

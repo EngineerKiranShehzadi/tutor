@@ -4,7 +4,9 @@ Branch: \`feature/multi-format-ingestion\` (based on \`feature/integration\`).
 
 ## Supported sources
 
-The **Admin > Lecture > Dataset Manager** accepts Excel Q&A and lecture documents. Use **Add Lecture Transcript** to select a TXT, SRT or VTT file. Review the preview and apply the update to build a version that includes the transcript text.
+On **Admin > Lectures > Lecture Details**, the **Lecture Transcript** panel shows the saved file and number of timed entries. Choose **Transcript** below the panel to browse or search them. Adding or replacing a timestamped TXT, SRT or VTT file here leaves the tutor's dataset unchanged.
+
+**Teaching Material** accepts Excel Q&A and lecture documents. To include transcript text in the tutor's answers, select **Use Transcript as Teaching Material** when adding or updating material. Review the preview and apply the update to build a version that includes the text.
 
 **No Q&A spreadsheet is needed for documents.** The backend extracts selectable text locally, splits it into source-labelled sections, then feeds those sections through **the unchanged versioned dataset builder, embedding provider, pgvector, reranker, and answer verification**.
 

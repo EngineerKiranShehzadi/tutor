@@ -14,5 +14,5 @@
 | [observability](observability/) | Traces, sessions, monitoring, and metrics |
 | [quizzes](quizzes/) | Practice quiz generation, evidence selection, grading, and retakes |
 | [retrieval](retrieval/) | Dataset search, query rewriting, embeddings, ranking, and answer memory |
-| [transcripts](transcripts/) | Transcript and subtitle parsing for dataset ingestion |
+| [transcripts](transcripts/) | Saved admin transcripts, timed entry search and subtitle parsing for dataset ingestion |
 | [tutoring](tutoring/) | Tutoring modes, Socratic state, misconceptions, and applied examples |

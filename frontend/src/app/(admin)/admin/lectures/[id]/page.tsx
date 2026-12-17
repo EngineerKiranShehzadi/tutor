@@ -13,8 +13,10 @@ import { GET_QUESTIONS_PER_LECTURE } from '@/graphql/analytics.queries';
 import { DBLecture } from '@/types';
 import { DBCourse } from '@/types/course';
 import { AdminPageHero } from '@/components/admin/AdminPageHero';
-import { btnPrimary, btnSecondary, btnRow } from '@/components/admin/buttons';
+import { btnPrimary, btnSecondary, btnRow, filterOn, filterOff } from '@/components/admin/buttons';
 import { DatasetManager } from '@/components/admin/DatasetManager';
+import { TranscriptContents } from '@/components/admin/TranscriptContents';
+import { TranscriptManager } from '@/components/admin/TranscriptManager';
 
 interface QnaChunk { id: number; topic: string | null; question: string; answer: string; startTime: string | null; endTime: string | null; keywords: string | null }
 
@@ -66,6 +68,8 @@ export default function LectureDetailPage({ params }: Props) {
 
   const lecture: DBLecture | undefined = data?.lecture;
 
+  const [showTranscript, setShowTranscript] = useState(false);
+  const [transcriptRevision, setTranscriptRevision] = useState(0);
   const [chunkSearchInput, setChunkSearchInput] = useState('');
   const [chunkSearch,      setChunkSearch]      = useState('');
   const [chunkPage,        setChunkPage]        = useState(1);
@@ -368,8 +372,26 @@ export default function LectureDetailPage({ params }: Props) {
         lectureStatus={lecture.status}
         onChanged={() => { void refetch(); void refetchChunks(); }}
       />
+      <TranscriptManager
+        key={lecture.id}
+        lectureId={Number(lecture.id)}
+        onChanged={() => { setTranscriptRevision(value => value + 1); setShowTranscript(true); }}
+      />
+
       <section className="rounded-card border border-[var(--border)] bg-[var(--card)] p-6 mt-5" data-testid="lecture-contents">
-        {lecture.status === 'READY' ? (
+        <div role="group" aria-label="Lecture contents" className="mb-4 grid grid-cols-2 gap-2">
+          <button type="button" aria-pressed={!showTranscript} onClick={() => setShowTranscript(false)}
+            className={`${showTranscript ? filterOff : filterOn} justify-center text-center`}>
+            Dataset
+          </button>
+          <button type="button" aria-pressed={showTranscript} onClick={() => setShowTranscript(true)}
+            className={`${showTranscript ? filterOn : filterOff} justify-center text-center`}>
+            Transcript
+          </button>
+        </div>
+        {showTranscript ? (
+          <TranscriptContents key={`${lecture.id}:${transcriptRevision}`} lectureId={Number(lecture.id)} />
+        ) : lecture.status === 'READY' ? (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
               <div>

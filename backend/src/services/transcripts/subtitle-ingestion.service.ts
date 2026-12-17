@@ -8,7 +8,7 @@ export interface TimedCue { startMs: number; endMs?: number; text: string; topic
 export interface CaptionCue extends TimedCue { endMs: number }
 export interface SubtitleRows { rows: RawRow[]; warnings: string[]; units: number }
 const MAX_CUES = 20_000;
-const MAX_TEXT_BYTES = 4_000_000;
+export const MAX_TEXT_BYTES = 4_000_000;
 const MAX_GROUP_CHARS = 950;
 const MAX_GROUP_MS = 90_000;
 const TRANSCRIPT_CHAPTER = /^Chapter\s+\d+:\s*\S/i;

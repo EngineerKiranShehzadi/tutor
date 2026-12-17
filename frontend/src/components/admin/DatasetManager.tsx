@@ -446,8 +446,8 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
           </button>
           <label className="relative inline-flex cursor-pointer items-center rounded-control px-4 py-2 text-label font-semibold text-[var(--accent)] focus-within:outline">
             <input type="file" accept=".txt,.srt,.vtt" disabled={busy} className="sr-only"
-              onChange={onFile} data-testid="transcript-file-input" />
-            Add Lecture Transcript
+              onChange={onFile} data-testid="dataset-transcript-file-input" />
+            Use Transcript as Teaching Material
           </label>
           {file && <span className="text-label text-[var(--muted)]">{file.name}</span>}
           {phase === 'analysing' && (
