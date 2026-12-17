@@ -1,8 +1,14 @@
 import type { Config } from 'tailwindcss';
 
+const appFont = ['var(--font-sans, "Segoe UI")', 'system-ui', 'sans-serif'];
+
 const config: Config = {
   content: ['./src/**/*.{ts,tsx}'],
   theme: {
+    fontFamily: {
+      sans: appFont,
+      mono: appFont, // Preflight uses this for code, keyboard hints and preformatted text.
+    },
     extend: {
       // The same values as the CSS variables in globals.css. These two files
       // used to disagree: one said indigo, the other blue.
@@ -21,9 +27,6 @@ const config: Config = {
           muted2:     '#8e8e92',
           border:     '#e5e3df',
         },
-      },
-      fontFamily: {
-        sans: ['var(--font-sans)', 'Segoe UI', 'system-ui', 'sans-serif'],
       },
       // The seven allowed sizes. Named so they do not override Tailwind's own
       // text-sm / text-xs and silently resize existing screens.

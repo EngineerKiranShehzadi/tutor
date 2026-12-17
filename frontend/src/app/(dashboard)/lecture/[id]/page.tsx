@@ -1,4 +1,5 @@
 'use client';
+import Image from 'next/image';
 import { TutoringModeSelector } from '@/components/chat/TutoringModeSelector';
 import { notFound } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,22 +15,8 @@ import { useAvatarSpeech } from '@/hooks/useAvatarSpeech';
 import { TeacherAvatarPanel } from '@/components/avatar/TeacherAvatarPanel';
 import { deriveAvatarState } from '@/lib/avatar/avatar-state';
 import { cn }              from '@/lib/cn';
-import { sortLectures, statusBadge, isLectureReady, notReadyMessage } from '@/lib/lectures';
+import { sortLectures, statusBadge, isLectureReady, notReadyMessage, lectureDescription } from '@/lib/lectures';
 import { useRouter }       from 'next/navigation';
-
-/**
- * Is this description just the title again?
- *
- * Lectures were imported with the description set to the title, but not always
- * character for character: one says "Lecture 5 | Prompt Engineering…" and the
- * other "Lecture 5 — Prompt Engineering…". Comparing the raw strings therefore
- * let the repeat through, so punctuation, spacing and case are stripped before
- * the two are compared and only the words decide.
- */
-const wordsOnly = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '');
-// Build the same as title value.
-const sameAsTitle = (description: string, title: string) =>
-  wordsOnly(description) === wordsOnly(title);
 
 interface Props { params: { id: string } }
 
@@ -46,6 +33,7 @@ export default function LecturePage({ params }: Props) {
   const { data: allData } = useQuery(GET_LECTURES);
 
   const lecture: DBLecture | undefined = lectureData?.lecture;
+  const description = lecture ? lectureDescription(lecture.title, lecture.description) : null;
   // Course order, not insertion order. Unsorted, this list opened with
   // Lecture 6 at the top and numbered the rows 1..7 by position, so the
   // numbers described the accident of insertion rather than the course.
@@ -105,11 +93,9 @@ export default function LecturePage({ params }: Props) {
   const [recSecs,       setRecSecs]       = useState(0);
   const [showSidebar,   setShowSidebar]   = useState(true);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
-
-  // "Ask again" sits under each of the student's own questions, so any one of
-  // them can be re-asked — not just the latest. The answer arrives as a new
-  // exchange at the bottom; the original stays where it is. Hidden while an
-  // answer is in flight, so a second pipeline cannot be stacked on the first.
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const isEditingQuestion = useRef(false);
+  isEditingQuestion.current = editingMessageId !== null;
 
   // The newest answer already on screen. After a reload nothing has been
   // spoken yet, so the play button sat greyed out beside a page full of
@@ -134,6 +120,7 @@ export default function LecturePage({ params }: Props) {
   useEffect(() => {
     speech.stop();
     chat.stopSpeaking();
+    setEditingMessageId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lectureId, chat.currentSessionId]);
 
@@ -161,12 +148,13 @@ export default function LecturePage({ params }: Props) {
     try { localStorage.setItem('askaitutor_avatar_visible', String(visible)); } catch { /* storage unavailable */ }
   };
 
+  const lastMessage = chat.messages[chat.messages.length - 1];
   useEffect(() => {
     // Scroll only the messages list. (scrollIntoView also scrolls the
     // overflow-hidden chat panel itself, which clipped the chat header.)
     const el = chatMessagesRef.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  }, [chat.messages, chat.isTyping]);
+    if (el && !isEditingQuestion.current) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  }, [lastMessage.id, lastMessage.content, chat.isTyping]);
 
   useEffect(() => {
     if (!chat.isRecording) { setRecSecs(0); return; }
@@ -195,8 +183,24 @@ export default function LecturePage({ params }: Props) {
     <div className="px-4 py-5">
       <div className="flex flex-col gap-5 items-stretch lg:flex-row lg:items-start">
 
-        {/* ── LEFT: Lecture information (55%) ─────────────── */}
-        <div className="w-full lg:w-[38%] shrink-0 overflow-y-auto" style={{ maxHeight: 'calc(100vh - 100px)' }}>
+        {/* ── LEFT: Video + info (55%) ────────────────────── */}
+        <div className="w-full shrink-0 lg:max-h-[calc(100vh-100px)] lg:w-[55%] lg:overflow-y-auto">
+          <div className="relative w-full aspect-video rounded-card overflow-hidden bg-black shadow-md">
+            {lecture.youtubeVideoId ? (
+              <iframe
+                src={`https://www.youtube.com/embed/${encodeURIComponent(lecture.youtubeVideoId)}?rel=0&playsinline=1`}
+                title="Lecture video"
+                allow="encrypted-media; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full border-0"
+              />
+            ) : (
+              <div role="img" aria-label="Lecture video unavailable" className="flex h-full w-full items-center justify-center text-white">
+                <i className="fas fa-video-slash text-4xl" aria-hidden="true" />
+              </div>
+            )}
+          </div>
+
           {/* Title */}
           <h1 className="text-[22px] font-bold leading-snug mt-4 mb-3">{lecture.title}</h1>
 
@@ -214,9 +218,9 @@ export default function LecturePage({ params }: Props) {
               to the title, which printed the same sentence twice under each
               other. A description that only repeats the heading says nothing,
               so it is not shown; a real one still is. */}
-          {lecture.description && sameAsTitle(lecture.description, lecture.title) === false && (
+          {description && (
             <div className="bg-[var(--surface)] rounded-card p-3.5 text-[14px] text-[var(--muted)] leading-relaxed mb-4">
-              {lecture.description}
+              {description}
             </div>
           )}
 
@@ -246,9 +250,25 @@ export default function LecturePage({ params }: Props) {
                     >
                       <span className="w-5 text-[12px] font-bold text-[var(--muted)] shrink-0 mt-1 text-center">
                         {isActive
-                          ? <i className="fas fa-book-open text-[10px] text-[var(--accent)]" />
+                          ? <i className="fas fa-play text-[10px] text-[var(--accent)]" aria-hidden="true" />
                           : i + 1}
                       </span>
+                      <div className={cn(
+                        'relative flex w-[76px] shrink-0 aspect-video items-center justify-center overflow-hidden rounded-control border border-[var(--border)]',
+                        lec.youtubeVideoId ? 'bg-black' : 'bg-[var(--surface)]'
+                      )}>
+                        {lec.youtubeVideoId ? (
+                          <Image
+                            src={`https://i.ytimg.com/vi/${encodeURIComponent(lec.youtubeVideoId)}/mqdefault.jpg`}
+                            alt=""
+                            fill
+                            unoptimized
+                            className="object-cover saturate-[.7] opacity-90 transition duration-200 group-hover:saturate-100 group-hover:opacity-100"
+                          />
+                        ) : (
+                          <i className="fas fa-video text-[var(--muted)]" aria-hidden="true" />
+                        )}
+                      </div>
                       <div className="flex-1 min-w-0">
                         <p className={cn('text-[14px] font-semibold line-clamp-2 leading-snug', isActive && 'text-[var(--accent)]')}>
                           {lec.title}
@@ -357,6 +377,8 @@ export default function LecturePage({ params }: Props) {
                     <div key={msg.id} data-msg-id={msg.id}>
                       <MessageBubble
                         message={msg}
+                        showSources={false}
+                        onRateAnswer={chat.rateAnswer}
                         onSpeak={msg.role === 'ai' ? (text) => {
                           // A second press stops it. The button reads "Stop
                           // reading" while speaking, but used to restart the
@@ -381,11 +403,19 @@ export default function LecturePage({ params }: Props) {
                           }
                         } : undefined}
                         isSpeaking={speakingMsgId === msg.id && anySpeaking}
-                        onAskAgain={
-                          msg.role === 'user' && !chat.isAnswerPending
-                            ? () => chat.sendMessage(msg.content)
-                            : undefined
-                        }
+                        questionActions={msg.role === 'user' ? {
+                          askAgain: () => { void chat.sendMessage(msg.content); },
+                          edit: () => setEditingMessageId(msg.id),
+                          disabled: chat.isAnswerPending,
+                          editor: editingMessageId === msg.id ? {
+                            onCancel: () => setEditingMessageId(null),
+                            onSave: async (question) => {
+                              const error = await chat.reviseMessage(msg, question);
+                              if (!error) setEditingMessageId(id => id === msg.id ? null : id);
+                              return error;
+                            },
+                          } : undefined,
+                        } : undefined}
                       />
                     </div>
                   ))
@@ -405,7 +435,7 @@ export default function LecturePage({ params }: Props) {
                 recSeconds={recSecs}
                 interimText={chat.interimText}
                 isSpeechSupported={chat.isSpeechSupported}
-                isAnswerPending={chat.isAnswerPending}
+                isAnswerPending={chat.isAnswerPending || chat.isLoadingSession}
               />
             </>
           )}

@@ -77,6 +77,30 @@ export const getLectures = async (courseId?: number, includeArchived = false): P
   return rows;
 };
 
+export async function listCourseLectureDetails(courseId: number) {
+  // Document imports sometimes use a page or slide locator as the topic label.
+  const { rows } = await query<{ lectureId: string; summary: string | null; topics: string[] }>(
+    `SELECT l.id::text AS "lectureId", NULLIF(btrim(v.lecture_summary), '') AS summary,
+            ARRAY(
+              SELECT btrim(q.topic)
+              FROM dataset_version_chunks d
+              JOIN lecture_qna_chunks q ON q.id = d.chunk_id AND q.lecture_id = l.id
+              WHERE d.version_id = v.id AND d.chunk_index = 0
+                AND btrim(q.topic) <> ''
+                AND btrim(q.topic) !~* '^(document|general|(page|slide|section)[[:space:]]+[0-9]+)$'
+              GROUP BY btrim(q.topic)
+              ORDER BY min(q.id)
+              LIMIT 6
+            ) AS topics
+       FROM lectures l
+       JOIN courses c ON c.id = l.course_id AND c.archived_at IS NULL
+       JOIN dataset_versions v ON v.id = l.active_version_id AND v.lecture_id = l.id AND v.status = 'ACTIVE'
+      WHERE l.course_id = $1 AND l.archived_at IS NULL`,
+    [courseId]
+  );
+  return rows;
+}
+
 // Find the lecture by ID.
 // ── GET ONE ────────────────────────────────────────────────────
 export const getLectureById = async (id: number): Promise<Lecture> => {

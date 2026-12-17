@@ -5,6 +5,7 @@
 //   - API (REST, GraphQL, SSE): the origin of NEXT_PUBLIC_API_URL
 //   - FontAwesome CSS + fonts: cdnjs.cloudflare.com
 //   - Google profile pictures: lh3.googleusercontent.com
+//   - Lecture videos: www.youtube.com/embed/ and thumbnails: i.ytimg.com
 //   - avatar textures, recorded audio and CSV downloads: blob:/data: URLs
 // 'unsafe-inline' scripts are needed by Next.js's inline bootstrap scripts
 // (a nonce would make every page dynamic); 'unsafe-eval' and the dev-server
@@ -20,11 +21,11 @@ const contentSecurityPolicy = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
   "font-src 'self' data: https://cdnjs.cloudflare.com",
-  "img-src 'self' data: blob: https://lh3.googleusercontent.com",
+  "img-src 'self' data: blob: https://lh3.googleusercontent.com https://i.ytimg.com",
   `connect-src 'self' data: blob:${apiOrigin ? ` ${apiOrigin}` : ''}${isDev ? ' ws: wss:' : ''}`,
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
-  "frame-src 'none'",
+  'frame-src https://www.youtube.com/embed/',
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -59,7 +59,7 @@ export function PhoenixUnavailablePanel({ status }: { status: ObservabilityStatu
         sessions and the failures are read from the database, and Tutor Health does not use Phoenix at all.
       </p>
       {status?.recentErrorMessage && (
-        <p className="text-caption text-[var(--gold)] mt-3 font-mono bg-[var(--gold-soft)] rounded-control px-3 py-2">{status.recentErrorMessage}</p>
+        <p className="text-caption text-[var(--gold)] mt-3 bg-[var(--gold-soft)] rounded-control px-3 py-2">{status.recentErrorMessage}</p>
       )}
     </div>
   );

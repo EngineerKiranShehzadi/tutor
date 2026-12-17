@@ -47,6 +47,13 @@ export const sortLectures = <T extends { title: string }>(list: readonly T[]): T
 /** A lecture can only be asked about once its dataset is embedded and active. */
 export const isLectureReady = (status?: string | null): boolean => status === 'READY';
 
+// Some legacy imports used the title as the description with different punctuation.
+export function lectureDescription(title: string, description?: string | null): string | null {
+  const text = description?.trim();
+  const wordsOnly = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return text && wordsOnly(text) !== wordsOnly(title) ? text : null;
+}
+
 export const STATUS_BADGE: Record<string, { label: string; color: string }> = {
   // Ready uses the brand colour because it is the state that matters; the rest
   // are neutral or a warning, so they never compete with it.
@@ -79,6 +86,6 @@ export const notReadyMessage = (status?: string | null): string => {
     case 'FAILED':
       return 'The tutor for this lecture could not be built. Your instructor has been notified.';
     default:
-      return 'No material has been added for this lecture yet, so the tutor cannot answer questions about it. You can still watch the video.';
+      return 'No material has been added for this lecture yet, so the tutor cannot answer questions about it.';
   }
 };

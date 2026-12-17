@@ -323,7 +323,7 @@ export default function ObservabilityOverviewPage() {
                     <button key={e.errorCode} onClick={() => router.push(`/admin/rag-traces/errors?code=${encodeURIComponent(e.errorCode)}`)} className="group w-full flex items-center gap-3 px-6 py-2.5 hover:bg-[var(--surface)] transition-colors text-left">
                       {/* A chevron, not a bullet: these rows navigate, and a
                           dot down the left read as a list marker. */}
-                      <span className="flex-1 text-caption font-mono text-[var(--text)] truncate">{e.errorCode}</span>
+                      <span className="flex-1 text-caption text-[var(--text)] truncate">{e.errorCode}</span>
                       <span className="text-caption font-semibold text-[var(--gold)] tabular-nums">{e.count}</span>
                       <i className="fas fa-chevron-right text-[11px] text-[var(--muted2)] group-hover:text-[var(--accent)] transition-colors" aria-hidden="true" />
                     </button>

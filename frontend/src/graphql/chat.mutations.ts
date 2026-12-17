@@ -21,6 +21,7 @@ export const SESSION_HISTORY_QUERY = gql`
       id
       question
       answer
+      answerFeedback
       sources {
         id
         lectureId
@@ -32,6 +33,12 @@ export const SESSION_HISTORY_QUERY = gql`
 `;
 
 // ── Session mutations ─────────────────────────────────────────
+
+export const SET_ANSWER_FEEDBACK_MUTATION = gql`
+  mutation SetAnswerFeedback($turnId: Int!, $feedback: AnswerFeedback) {
+    setAnswerFeedback(turnId: $turnId, feedback: $feedback)
+  }
+`;
 
 export const CREATE_CHAT_SESSION_MUTATION = gql`
   mutation CreateChatSession($lectureId: Int!) {
@@ -64,6 +71,7 @@ export const ASK_LECTURE_AGENT_MUTATION = gql`
   mutation AskLectureAgent($input: AskLectureAgentInput!) {
     askLectureAgent(input: $input) {
       answer
+      turnId
       sources {
         id
         lectureId

@@ -5,13 +5,13 @@ import { gql } from '@apollo/client';
 export const GET_COURSES = gql`
   query GetCourses($includeArchived: Boolean) {
     courses(includeArchived: $includeArchived) {
-      id title subtitle description lectureCount readyCount createdAt updatedAt archivedAt
+      id title subtitle description lectureCount readyCount thumbnailUrl createdAt updatedAt archivedAt
     }
   }
 `;
 export const GET_COURSE = gql`
   query GetCourse($id: String!) {
-    course(id: $id) { id title subtitle description lectureCount readyCount createdAt updatedAt archivedAt }
+    course(id: $id) { id title subtitle description lectureCount readyCount thumbnailUrl createdAt updatedAt archivedAt }
   }
 `;
 export const CREATE_COURSE = gql`

@@ -33,7 +33,7 @@ export function RetrievalInspector({ spans }: { spans: ObservabilitySpan[] }) {
           {candidates.length === 0 ? <p className="text-caption text-[var(--muted2)] p-4">No candidates recorded.</p> : candidates.map(c => (
             <div key={c.id} className="px-5 py-2.5 flex items-center gap-2">
               <span className="text-[11px] text-[var(--muted2)] w-6 shrink-0">#{c.rank}</span>
-              <span className="text-caption font-mono text-[var(--muted)] flex-1 truncate">chunk {c.id}</span>
+              <span className="text-caption text-[var(--muted)] flex-1 truncate">chunk {c.id}</span>
               <span className={`text-caption font-semibold tabular-nums ${rerankedIds.has(c.id) ? 'text-[var(--accent)]' : 'text-[var(--muted2)]'}`}>{fmtScore(c.score)}</span>
             </div>
           ))}
@@ -49,7 +49,7 @@ export function RetrievalInspector({ spans }: { spans: ObservabilitySpan[] }) {
           {reranked.length === 0 ? <p className="text-caption text-[var(--muted2)] p-4">No reranked results recorded.</p> : reranked.map(r => (
             <div key={r.id} className="px-5 py-2.5 flex items-center gap-2">
               <span className="text-[11px] text-[var(--muted2)] w-6 shrink-0">#{r.rank}</span>
-              <span className="text-caption font-mono text-[var(--muted)] flex-1 truncate">chunk {r.id}</span>
+              <span className="text-caption text-[var(--muted)] flex-1 truncate">chunk {r.id}</span>
               <span className="text-caption font-semibold text-[var(--accent)] tabular-nums">{fmtScore(r.score)}</span>
             </div>
           ))}
@@ -70,7 +70,7 @@ export function RetrievalInspector({ spans }: { spans: ObservabilitySpan[] }) {
           {String(generate?.attributes.contextChunkIds ?? '').split(',').filter(Boolean).map((id, i) => (
             <div key={id} className="flex items-center gap-2 text-caption">
               <span className="w-5 h-5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] font-semibold flex items-center justify-center text-[10px] shrink-0">{i + 1}</span>
-              <span className="font-mono text-[var(--muted)]">chunk {id}</span>
+              <span className="text-[var(--muted)]">chunk {id}</span>
             </div>
           ))}
           {!generate && <p className="text-caption text-[var(--muted2)]">No answer-generation span on this trace.</p>}

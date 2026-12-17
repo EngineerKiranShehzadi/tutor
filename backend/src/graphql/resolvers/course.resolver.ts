@@ -31,6 +31,7 @@ async function wrap(fn: () => Promise<unknown>): Promise<unknown> {
 const toGql = (c: Course) => ({
   id: String(c.id), title: c.title, subtitle: c.subtitle, description: c.description,
   lectureCount: c.lecture_count, readyCount: c.ready_count,
+  thumbnailUrl: c.thumbnail_video_id ? `https://i.ytimg.com/vi/${c.thumbnail_video_id}/mqdefault.jpg` : null,
   createdAt: c.created_at.toISOString(), updatedAt: c.updated_at.toISOString(),
   archivedAt: c.archived_at ? c.archived_at.toISOString() : null,
 });

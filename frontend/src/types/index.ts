@@ -39,6 +39,7 @@ export interface DBLecture {
   title:           string;
   agentName?:      string | null;
   description?:    string;
+  youtubeVideoId?: string | null;
   status:          'NO_DATASET' | 'DATASET_UPLOADED' | 'PROCESSING' | 'EMBEDDING' | 'READY' | 'FAILED';
   /** Set once the lecture has been withdrawn from students; null while active. */
   archivedAt?:     string | null;
@@ -59,8 +60,12 @@ export interface ChunkSource {
   locator?: string | null;
 }
 
+export type AnswerFeedback = 'THUMBS_UP' | 'THUMBS_DOWN';
+
 export interface ChatMessage {
   id:          string;
+  turnId?:     number;
+  answerFeedback?: AnswerFeedback | null;
   role:        MessageRole;
   type:        MessageType;
   content:     string;

@@ -36,7 +36,7 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
       }
       if (part.length >= 3 && part.startsWith('`') && part.endsWith('`')) {
         return (
-          <code key={key} className="px-1 py-0.5 rounded bg-black/5 font-mono text-[0.9em]">
+          <code key={key} className="px-1 py-0.5 rounded bg-black/5 text-[0.9em]">
             {part.slice(1, -1)}
           </code>
         );

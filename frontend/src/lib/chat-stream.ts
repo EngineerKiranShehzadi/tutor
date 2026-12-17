@@ -11,6 +11,7 @@ export interface AskStreamParams {
   sessionId: number;
   question:  string;
   tutoringMode?: TutoringMode;
+  replaceFromTurnId?: number;
 }
 
 export type AskStage = 'processing' | 'searching' | 'verifying';
@@ -22,6 +23,7 @@ export interface AskStreamHandlers {
 export interface AskStreamResult {
   answer:  string;
   sources: ChunkSource[];
+  turnId?: number;
 }
 
 // Thrown when the stream never produced a usable response (network failure,
@@ -119,7 +121,11 @@ export async function streamAsk(
         const payload = JSON.parse(data);
         if (event === 'processing' || event === 'searching' || event === 'verifying') handlers.onStage(event);
         else if (event === 'final') {
-          return { answer: payload.answer as string, sources: (payload.sources ?? []) as ChunkSource[] };
+          return {
+            answer: payload.answer as string,
+            sources: (payload.sources ?? []) as ChunkSource[],
+            turnId: typeof payload.turnId === 'number' ? payload.turnId : undefined,
+          };
         } else if (event === 'error') {
           throw new StreamServerError(payload.message as string);
         }

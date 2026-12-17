@@ -133,7 +133,7 @@ export function CloDocumentImport({
             <button type="button" onClick={() => picker.current?.click()} className={`${uploadAction} shadow-sm`}>
               <i aria-hidden="true" className="fas fa-cloud-arrow-up" /> Choose File
             </button>
-            {file && <span className="min-w-0 break-all font-mono text-label text-[var(--muted)]">{file.name}</span>}
+            {file && <span className="min-w-0 break-all text-label text-[var(--muted)]">{file.name}</span>}
           </div>
           {file && !analyzing && !preview && !approving && (
             <button type="button" onClick={() => void extract()} className={`${uploadAction} ml-auto`}>

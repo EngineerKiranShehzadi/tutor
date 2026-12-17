@@ -142,7 +142,7 @@ export default function SpansExplorerPage() {
                         <td className="px-4 py-3 text-caption"><TraceStatusBadge status={s.status} /></td>
                         <td className="px-4 py-3 text-caption text-[var(--text)] tabular-nums">{fmtMs(s.durationMs)}</td>
                         <td className="px-4 py-3 text-caption text-[var(--text)]">{s.model ?? '—'}</td>
-                        <td className="px-4 py-3 text-[11px] text-[var(--muted2)] font-mono truncate max-w-[140px]">{s.traceId}</td>
+                        <td className="px-4 py-3 text-[11px] text-[var(--muted2)] truncate max-w-[140px]">{s.traceId}</td>
                       </tr>
                     ))}
                   </tbody>

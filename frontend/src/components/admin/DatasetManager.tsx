@@ -407,7 +407,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
           text or HTML. Lecture transcripts can be TXT, SRT or VTT. Students keep using the current material until the new one is ready.
           <br />
           To correct something already in there, press Export for Editing, change that file and
-          upload it back. Leave the <code className="font-mono bg-[var(--surface)] px-1 rounded">qa_id</code> column
+          upload it back. Leave the <code className="bg-[var(--surface)] px-1 rounded">qa_id</code> column
           alone, it is how rows are matched.
         </p>
 
@@ -449,7 +449,7 @@ export function DatasetManager({ lectureId, lectureStatus, onChanged }: Props) {
               onChange={onFile} data-testid="transcript-file-input" />
             Add Lecture Transcript
           </label>
-          {file && <span className="text-label text-[var(--muted)] font-mono">{file.name}</span>}
+          {file && <span className="text-label text-[var(--muted)]">{file.name}</span>}
           {phase === 'analysing' && (
             <span className="flex items-center gap-2 text-label text-[var(--muted)]"><span className="w-4 h-4 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin" /> Checking the file against the live dataset…</span>
           )}

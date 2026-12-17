@@ -125,7 +125,7 @@ export default function ErrorsPage() {
                 <div className="divide-y divide-[var(--border)] pb-2">
                   {metrics!.mostFrequentErrors.map(e => (
                     <button key={e.errorCode} onClick={() => router.push(`/admin/rag-traces/errors?code=${encodeURIComponent(e.errorCode)}`)} className={`group w-full flex items-center gap-3 px-6 py-2.5 hover:bg-[var(--surface)] transition-colors text-left ${focusCode === e.errorCode ? 'bg-[var(--gold-soft)]' : ''}`}>
-                      <span className="flex-1 text-caption font-mono text-[var(--text)]">{e.errorCode}</span>
+                      <span className="flex-1 text-caption text-[var(--text)]">{e.errorCode}</span>
                       <span className="text-caption font-semibold text-[var(--gold)] tabular-nums">{e.count}</span>
                       <i className="fas fa-chevron-right text-[11px] text-[var(--muted2)] group-hover:text-[var(--accent)] transition-colors" aria-hidden="true" />
                     </button>
@@ -162,9 +162,9 @@ export default function ErrorsPage() {
                         <td className="px-4 py-3 text-caption text-[var(--text)]">{routeLabel(t.route)}</td>
                         {/* No status badge: every row here failed, so a column of the word
                             "Error" beside the code added nothing. */}
-                        <td className="px-4 py-3 text-caption font-mono text-[var(--gold)]">{t.errorCode ?? '—'}</td>
+                        <td className="px-4 py-3 text-caption text-[var(--gold)]">{t.errorCode ?? '—'}</td>
                         <td className="px-4 py-3 text-caption text-[var(--text)] tabular-nums">{fmtMs(t.durationMs)}</td>
-                        <td className="px-4 py-3 text-[11px] text-[var(--muted2)] font-mono truncate max-w-[140px]">{t.traceId}</td>
+                        <td className="px-4 py-3 text-[11px] text-[var(--muted2)] truncate max-w-[140px]">{t.traceId}</td>
                       </tr>
                     ))}
                   </tbody>

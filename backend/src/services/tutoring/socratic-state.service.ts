@@ -1,5 +1,6 @@
 import pool, { query } from '../../config/database';
 import { AppError } from '../../middleware/errorHandler';
+import { rewindChatHistory, saveChatEntry, touchSession, type ChatTurn } from '../chat/chat-turn.service';
 // Stage 0 = first guided question, 1/2 = progressive hints, 3 = grounded explanation.
 export type SocraticStage = 0 | 1 | 2 | 3;
 export interface SocraticState {
@@ -50,16 +51,10 @@ export async function getSocraticState(
 // Commit the verified turn and its next stage in ONE transaction.
 // Session row lock serializes concurrent replies and enforces ownership.
 // No partial history on stale-stage conflict or transaction failure.
-export async function saveVerifiedSocraticTurn(args: {
-  studentId: string;
-  lectureId: number;
-  sessionId: number;
+export async function saveVerifiedSocraticTurn(args: ChatTurn & {
   anchorQuestion: string;
   stage: SocraticStage;
-  question: string;
-  answer: string;
-  sourceChunkIds: number[];
-  traceId?: string;
+  replaceFromTurnId?: number;
 }): Promise<number> {
   const {
     studentId,
@@ -68,9 +63,7 @@ export async function saveVerifiedSocraticTurn(args: {
     anchorQuestion,
     stage,
     question,
-    answer,
-    sourceChunkIds,
-    traceId,
+    replaceFromTurnId,
   } = args;
   const next = nextSocraticStage(stage);
   const client = await pool.connect();
@@ -81,6 +74,7 @@ export async function saveVerifiedSocraticTurn(args: {
       [sessionId, studentId, lectureId],
     );
     if (!ownership.length) throw new AppError('Chat session not found for this lecture.', 404);
+    if (replaceFromTurnId !== undefined) await rewindChatHistory(client, args, replaceFromTurnId);
     let changed = 0;
     if (stage === 0) {
       const r = await client.query(
@@ -105,22 +99,10 @@ export async function saveVerifiedSocraticTurn(args: {
       changed = r.rowCount ?? 0;
     }
     if (changed !== 1) throw new AppError('This Socratic turn is no longer current. Refresh the chat.', 409);
-    const r = await client.query<{
-      id: number;
-    }>(
-      `INSERT INTO chat_history
-    (student_id,lecture_id,question,answer,source_chunk_ids,session_id,trace_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-      [studentId, lectureId, question, answer, sourceChunkIds, sessionId, traceId ?? null],
-    );
-    await client.query(
-      `UPDATE chat_sessions SET updated_at=NOW(),
-     title=CASE WHEN title='New Chat' THEN $3 ELSE title END
-     WHERE id=$2 AND student_id=$1`,
-      [studentId, sessionId, question.slice(0, 80)],
-    );
+    const id = await saveChatEntry(args, client);
+    await touchSession(studentId, sessionId, question, client);
     await client.query('COMMIT');
-    return r.rows[0].id;
+    return id;
   } catch (e) {
     await client.query('ROLLBACK').catch(() => undefined);
     throw e;

@@ -1,8 +1,7 @@
 'use client';
 import { useRef, useEffect } from 'react';
 import { cn } from '@/lib/cn';
-
-const MAX = 500;
+import { CHAT_QUESTION_MAX_LENGTH as MAX } from '@/lib/chat-question';
 
 interface Props {
   onSend:              (text: string) => void;

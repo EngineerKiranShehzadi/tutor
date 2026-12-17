@@ -25,7 +25,7 @@ export function SpanDetailsPanel({ span, onClose }: { span: ObservabilitySpan; o
       <div className="flex items-start justify-between mb-3">
         <div>
           <p className="text-label font-semibold text-[var(--text)]">{span.name}</p>
-          <p className="text-[11px] text-[var(--muted2)] font-mono mt-0.5">{span.spanId}</p>
+          <p className="text-[11px] text-[var(--muted2)] mt-0.5">{span.spanId}</p>
         </div>
         <div className="flex items-center gap-2">
           <TraceStatusBadge status={span.status} />
@@ -35,7 +35,7 @@ export function SpanDetailsPanel({ span, onClose }: { span: ObservabilitySpan; o
 
       <div className="border-t border-[var(--border)] pt-3">
         <Field label="Kind" value={span.kind} />
-        <Field label="Parent" value={span.parentId ? <span className="font-mono text-caption">{span.parentId}</span> : 'Root'} />
+        <Field label="Parent" value={span.parentId ? <span className="text-caption">{span.parentId}</span> : 'Root'} />
         <Field label="Start" value={new Date(span.startTime).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 })} />
         <Field label="Duration" value={fmtMs(span.durationMs)} />
         {span.model && <Field label="Model" value={span.model} />}
@@ -43,7 +43,7 @@ export function SpanDetailsPanel({ span, onClose }: { span: ObservabilitySpan; o
         {span.tokens && (span.tokens.prompt !== null || span.tokens.completion !== null) && (
           <Field label="Tokens" value={`${span.tokens.prompt ?? '—'} prompt / ${span.tokens.completion ?? '—'} completion / ${span.tokens.total ?? '—'} total`} />
         )}
-        {span.errorCode && <Field label="Error code" value={<span className="text-[var(--gold)] font-mono text-caption">{span.errorCode}</span>} />}
+        {span.errorCode && <Field label="Error code" value={<span className="text-[var(--gold)] text-caption">{span.errorCode}</span>} />}
         {span.statusMessage && <Field label="Status msg" value={span.statusMessage} />}
       </div>
 

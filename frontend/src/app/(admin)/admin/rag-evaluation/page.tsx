@@ -78,10 +78,10 @@ export default function RagEvaluationPage() {
      <input className="mt-1 w-full rounded-control border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-label text-[var(--text)]" required minLength={3} maxLength={100} value={label} onChange={e => setLabel(e.target.value)} placeholder="English Lecture 1 · November baseline"/>
     </label>
     <label className="block text-label font-semibold text-[var(--text)]">Reviewed gold.json
-     <textarea className="mt-1 w-full rounded-control border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-label text-[var(--text)] font-mono" rows={3} required value={gold} onChange={e => setGold(e.target.value)} placeholder='{"schemaVersion":1,"cases":[...]}'/>
+     <textarea className="mt-1 w-full rounded-control border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-label text-[var(--text)]" rows={3} required value={gold} onChange={e => setGold(e.target.value)} placeholder='{"schemaVersion":1,"cases":[...]}'/>
     </label>
     <label className="block text-label font-semibold text-[var(--text)]">Recorded predictions.json
-     <textarea className="mt-1 w-full rounded-control border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-label text-[var(--text)] font-mono" rows={3} required value={pred} onChange={e => setPred(e.target.value)} placeholder='{"schemaVersion":1,"cases":[...]}'/>
+     <textarea className="mt-1 w-full rounded-control border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-label text-[var(--text)]" rows={3} required value={pred} onChange={e => setPred(e.target.value)} placeholder='{"schemaVersion":1,"cases":[...]}'/>
     </label>
     <button type="submit" disabled={busy.loading} className="rounded-control bg-[var(--accent)] px-5 py-2.5 text-label font-semibold text-white disabled:opacity-50">Validate and save measured result</button>
    </form>

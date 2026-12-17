@@ -1,9 +1,9 @@
 'use client';
 import { useState, useCallback, useRef, useEffect, useMemo, createElement, Fragment } from 'react';
 import { useMutation, useLazyQuery } from '@apollo/client';
-import { ChatMessage, ChunkSource } from '@/types';
+import type { AnswerFeedback, ChatMessage, ChunkSource } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
-import { streamAsk, StreamUnavailableError, type AskStage } from '@/lib/chat-stream';
+import { streamAsk, StreamUnavailableError, type AskStage, type AskStreamResult } from '@/lib/chat-stream';
 import { serverMessage, FALLBACK_REPLY } from '@/lib/chat-errors';
 import { ChatSessionGuard } from '@/lib/chat-session-guard';
 import type { TutoringMode } from '@/lib/tutoring-mode';
@@ -13,14 +13,22 @@ import {
   CHAT_SESSIONS_QUERY,
   SESSION_HISTORY_QUERY,
   CREATE_CHAT_SESSION_MUTATION,
+  SET_ANSWER_FEEDBACK_MUTATION,
 } from '@/graphql/chat.mutations';
 
 interface HistoryEntry {
   id: number;
   question: string;
   answer: string;
+  answerFeedback: AnswerFeedback | null;
   sources: ChunkSource[];
   createdAt: string;
+}
+
+interface QuestionRevision {
+  replaceFromTurnId?: number;
+  keepLoaded: number;
+  keepLocal: number;
 }
 
 export interface ChatSession {
@@ -38,6 +46,7 @@ function entryToMessages(entry: HistoryEntry): ChatMessage[] {
   return [
     {
       id:        `db-user-${entry.id}`,
+      turnId:    entry.id,
       role:      'user',
       type:      'text',
       content:   entry.question,
@@ -45,9 +54,11 @@ function entryToMessages(entry: HistoryEntry): ChatMessage[] {
     },
     {
       id:        `db-ai-${entry.id}`,
+      turnId:    entry.id,
       role:      'ai',
       type:      'text',
       content:   entry.answer,
+      answerFeedback: entry.answerFeedback,
       sources:   entry.sources,
       timestamp: new Date(entry.createdAt),
     },
@@ -111,6 +122,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   const [fetchSessionHistory]  = useLazyQuery(SESSION_HISTORY_QUERY,       { fetchPolicy: 'network-only' });
   const [askLectureAgent]      = useMutation(ASK_LECTURE_AGENT_MUTATION);
   const [createSessionMut]     = useMutation(CREATE_CHAT_SESSION_MUTATION);
+  const [setAnswerFeedback]    = useMutation<{ setAnswerFeedback: AnswerFeedback | null }>(SET_ANSWER_FEEDBACK_MUTATION);
 
   const welcomeMsg: ChatMessage = useMemo(() => ({
     id:        'welcome',
@@ -131,11 +143,13 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   // Load the session messages.
   // ── Load messages for a session into state ────────────────
   const loadSessionMessages = useCallback(async (sessionId: number) => {
+    const guard = sessionGuardRef.current;
+    const token = guard.currentToken();
     const { data } = await fetchSessionHistory({ variables: { sessionId } });
     // A response for a session that stopped being the active one (the
     // student switched lecture/session meanwhile) must not replace the
     // messages now on screen.
-    if (sessionGuardRef.current.activeSessionId() !== sessionId) return;
+    if (!guard.isCurrent(token) || guard.activeSessionId() !== sessionId) return;
     const entries: HistoryEntry[] = data?.sessionHistory ?? [];
     setSessionMessages(entries.flatMap(entryToMessages));
   }, [fetchSessionHistory]);
@@ -201,7 +215,8 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   const selectSession = useCallback(async (sessionId: number) => {
     // Mode is scoped to the active session; do not carry it into another session.
     chooseTutoringMode('ACADEMIC');
-    if (sessionId === sessionGuardRef.current.activeSessionId()) return;
+    const guard = sessionGuardRef.current;
+    if (sessionId === guard.activeSessionId()) return;
     if (streamTimerRef.current) {
       clearInterval(streamTimerRef.current);
       streamTimerRef.current = null;
@@ -209,16 +224,18 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     setTyping(false);
+    setAnswerPending(false);
     setLocalMessages([]);
-    sessionGuardRef.current.activate(sessionGuardRef.current.currentToken(), sessionId);
+    const token = guard.begin(lectureId);
+    guard.activate(token, sessionId);
     setCurrentSessionId(sessionId);
     setIsLoadingSession(true);
     try {
       await loadSessionMessages(sessionId);
     } finally {
-      setIsLoadingSession(false);
+      if (guard.isCurrent(token)) setIsLoadingSession(false);
     }
-  }, [loadSessionMessages, chooseTutoringMode]);
+  }, [lectureId, loadSessionMessages, chooseTutoringMode]);
 
   // Create the new session.
   // ── Create a new session and switch to it ─────────────────
@@ -231,32 +248,41 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     setTyping(false);
-    setLocalMessages([]);
-    setSessionMessages([]);
-    // Token taken before the await: if the lecture changes while the new
-    // session is being created, it must not become the active session.
-    const token = sessionGuardRef.current.currentToken();
+    setAnswerPending(false);
+    const guard = sessionGuardRef.current;
+    const previousSession = guard.sessionFor(lectureId);
+    const token = guard.begin(lectureId);
+    setIsLoadingSession(true);
     try {
       const { data } = await createSessionMut({ variables: { lectureId } });
       const ns = data?.createChatSession as ChatSession | undefined;
-      if (ns && sessionGuardRef.current.activate(token, ns.id)) {
+      if (!ns) throw new Error('No session returned');
+      if (guard.activate(token, ns.id)) {
         setCurrentSessionId(ns.id);
+        setLocalMessages([]);
+        setSessionMessages([]);
         setSessionsRefreshKey(k => k + 1);
       }
     } catch (err) {
+      if (previousSession !== null && guard.activate(token, previousSession)) {
+        setLocalMessages([]);
+        await loadSessionMessages(previousSession).catch(() => undefined);
+      }
       console.error('[CHAT] Create session error:', err);
+    } finally {
+      if (guard.isCurrent(token)) setIsLoadingSession(false);
     }
-  }, [lectureId, createSessionMut, chooseTutoringMode]);
+  }, [lectureId, createSessionMut, chooseTutoringMode, loadSessionMessages]);
 
   // Typewriter animation for answers that arrive whole (greetings, summaries,
   // cached answers, guardrail fallbacks, or the GraphQL fallback path).
-  const animateAnswer = useCallback((rawAnswer: string, sources: ChunkSource[], speakHandled = false, spokenQuestion = false) => {
+  const animateAnswer = useCallback((rawAnswer: string, sources: ChunkSource[], turnId?: number, speakHandled = false, spokenQuestion = false) => {
 
     const words = rawAnswer.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
     const msgId = uuidv4();
 
     setLocalMessages(prev => [...prev, {
-      id: msgId, role: 'ai', type: 'text',
+      id: msgId, turnId, role: 'ai', type: 'text',
       content: '', sources, timestamp: new Date(),
       isStreaming: true,
     }]);
@@ -289,53 +315,64 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
 
   // ── Send a message in the current session ─────────────────
   const sendMessage = useCallback(
-    async (content: string) => {
+    async (content: string, revision?: QuestionRevision): Promise<string | undefined> => {
       // Only a session activated for THIS lecture is ever returned (null while
       // a lecture switch is still loading), so a stale id is never submitted.
       const sessionId = sessionGuardRef.current.sessionFor(lectureId);
-      if (!content.trim() || !sessionId) return;
+      if (!content.trim() || !sessionId || isLoadingSession) return 'The chat is still loading. Please try again.';
+      if (streamAbortRef.current || streamTimerRef.current) return 'Please wait for the current reply.';
       // Identifies the lecture selection this request belongs to; a reply that
       // arrives after the student switched lecture is discarded below.
       const requestToken = sessionGuardRef.current.currentToken();
       // Read once per request and cleared immediately, so a later typed
       // question is never treated as spoken.
-      const spokenQuestion = cameFromVoiceRef.current;
+      const spokenQuestion = !revision && cameFromVoiceRef.current;
       const requestedMode = process.env.NEXT_PUBLIC_ADAPTIVE_TUTORING_MODES_ENABLED === 'true'
         ? tutoringModeRef.current : undefined;
       cameFromVoiceRef.current = false;
 
-      if (streamTimerRef.current) {
-        clearInterval(streamTimerRef.current);
-        streamTimerRef.current = null;
-      }
-      streamAbortRef.current?.abort();
       const controller = new AbortController();
       streamAbortRef.current = controller;
+      const isCurrent = () => streamAbortRef.current === controller &&
+        sessionGuardRef.current.isCurrent(requestToken) &&
+        sessionGuardRef.current.activeSessionId() === sessionId;
 
       const userMsg: ChatMessage = {
         id: uuidv4(), role: 'user', type: 'text', content, timestamp: new Date(),
       };
-      setLocalMessages(prev => [...prev, userMsg]);
+      if (!revision) setLocalMessages(prev => [...prev, userMsg]);
       setTyping(true);
       setAnswerPending(true);
       setProgressStage('processing');
 
+      const acceptReply = (reply: AskStreamResult) => {
+        if (!isCurrent()) return;
+        const { answer, sources, turnId } = reply;
+        if (revision) {
+          if (turnId === undefined) return answer;
+          setSessionMessages(prev => prev.slice(0, revision.keepLoaded));
+          setLocalMessages(prev => [...prev.slice(0, revision.keepLocal), { ...userMsg, turnId }]);
+        } else if (turnId !== undefined) {
+          setLocalMessages(prev => prev.map(msg => msg.id === userMsg.id ? { ...msg, turnId } : msg));
+        }
+
+        const speakHandled = optionsRef.current?.onFinalAnswer?.(answer, { spokenQuestion }) === true;
+        animateAnswer(answer, sources, turnId, speakHandled, spokenQuestion);
+      };
+      const input = {
+        lectureId, sessionId, question: content, tutoringMode: requestedMode, replaceFromTurnId: revision?.replaceFromTurnId,
+      };
       try {
         const result = await streamAsk(
-          { lectureId, sessionId, question: content, tutoringMode: requestedMode },
+          input,
           { onStage: stage => {
-            if (sessionGuardRef.current.isCurrent(requestToken) && !controller.signal.aborted) setProgressStage(stage);
+            if (isCurrent()) setProgressStage(stage);
           } },
           controller.signal,
         );
-        if (controller.signal.aborted) return;
-        if (!sessionGuardRef.current.isCurrent(requestToken)) return;
-
-        const speakHandled = optionsRef.current?.onFinalAnswer?.(result.answer, { spokenQuestion }) === true;
-        animateAnswer(result.answer, result.sources, speakHandled, spokenQuestion);
-        return;
+        return acceptReply(result);
       } catch (err) {
-        if (controller.signal.aborted || (err as Error).name === 'AbortError') return;
+        if (!isCurrent() || (err as Error).name === 'AbortError') return;
         // The server's own reason (question too long, tutor not ready, session
         // not found, couldn't check the answer, rate limit…) when it gave one.
         let errorReply = serverMessage(err) ?? FALLBACK_REPLY;
@@ -345,19 +382,14 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
         if (err instanceof StreamUnavailableError) {
           console.warn('[CHAT] ⚠️ Stream unavailable, falling back to GraphQL:', (err as Error).message);
           try {
-            const { data } = await askLectureAgent({
-              variables: { input: { lectureId, question: content, sessionId, tutoringMode: requestedMode } },
-            });
-            if (!sessionGuardRef.current.isCurrent(requestToken)) return;
+            const { data } = await askLectureAgent({ variables: { input } });
+            if (!isCurrent()) return;
             const response = data?.askLectureAgent;
             if (response?.answer) {
-              const handled = optionsRef.current?.onFinalAnswer?.(response.answer, { spokenQuestion }) === true;
-              animateAnswer(response.answer, response.sources ?? [], handled);
-            } else {
-              optionsRef.current?.onAnswerError?.();
-              animateAnswer(FALLBACK_REPLY, []);
+              return acceptReply({
+                answer: response.answer, sources: response.sources ?? [], turnId: response.turnId ?? undefined,
+              });
             }
-            return;
           } catch (gqlErr) {
             console.error('[CHAT] ❌ Error:', gqlErr);
             errorReply = serverMessage(gqlErr) ?? FALLBACK_REPLY;
@@ -366,18 +398,46 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
           console.error('[CHAT] ❌ Stream error:', err);
         }
 
+        if (!isCurrent()) return;
         optionsRef.current?.onAnswerError?.();
+        if (revision) return errorReply;
         setLocalMessages(prev => [...prev, {
           id: uuidv4(), role: 'ai', type: 'text', content: errorReply, timestamp: new Date(),
         }]);
-        setTyping(false);
       } finally {
-        // Only the request that belongs to the current lecture selection may clear the flag.
-        if (sessionGuardRef.current.isCurrent(requestToken)) setAnswerPending(false);
+        if (isCurrent()) {
+          streamAbortRef.current = null;
+          setTyping(false);
+          setAnswerPending(false);
+        }
       }
     },
-    [lectureId, askLectureAgent, animateAnswer]
+    [lectureId, isLoadingSession, askLectureAgent, animateAnswer]
   );
+
+  const reviseMessage = (message: ChatMessage, content: string) => {
+    const history = [...sessionMessages, ...localMessages];
+    const index = history.findIndex(item => item.id === message.id);
+    if (index < 0) return Promise.resolve('This question is no longer in this chat.');
+    return sendMessage(content, {
+      // A failed send is local only. If a later turn was saved, rewind from there instead.
+      replaceFromTurnId: history.slice(index).find(item => item.turnId !== undefined)?.turnId,
+      keepLoaded: index,
+      keepLocal: Math.max(0, index - sessionMessages.length),
+    });
+  };
+
+  const rateAnswer = async (turnId: number, feedback: AnswerFeedback | null) => {
+    const { data } = await setAnswerFeedback({ variables: { turnId, feedback } });
+    if (!data) throw new Error('Feedback could not be saved');
+    const updateAnswer = (messages: ChatMessage[]) => messages.map(message =>
+      message.role === 'ai' && message.turnId === turnId
+        ? { ...message, answerFeedback: data.setAnswerFeedback }
+        : message
+    );
+    setSessionMessages(updateAnswer);
+    setLocalMessages(updateAnswer);
+  };
 
   // ── Voice ────────────────────────────────────────────────
   const voice = useVoice({
@@ -406,7 +466,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     });
   }, [voice.stopSpeaking]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const messages: ChatMessage[] = [welcomeMsg, ...sessionMessages, ...localMessages];
+  const messages = useMemo(() => [welcomeMsg, ...sessionMessages, ...localMessages], [welcomeMsg, sessionMessages, localMessages]);
 
   // The setter the text box uses. Typing (or clearing after a send) means the
   // next question is not a spoken one.
@@ -421,12 +481,14 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     messages,
     isTyping, progressStage,
     isLoadingSession,
-    isAnswerPending,
+    isAnswerPending: isAnswerPending || localMessages.some(message => message.isStreaming),
     currentSessionId,
     sessionsRefreshKey,
     inputText,
     setInputText: setInputTextTyped,
     sendMessage,
+    reviseMessage,
+    rateAnswer,
     selectSession,
     createNewSession,
     agentName,

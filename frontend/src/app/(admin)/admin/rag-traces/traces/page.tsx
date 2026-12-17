@@ -287,7 +287,7 @@ export default function TracesExplorerPage() {
                       <td className="px-4 py-3.5 text-caption text-[var(--text)] whitespace-nowrap">{memoryResultLabel(t.memoryResult)}</td>
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-1.5">
-                          <span className="text-[11px] text-[var(--muted2)] font-mono truncate max-w-[120px]">{t.traceId}</span>
+                          <span className="text-[11px] text-[var(--muted2)] truncate max-w-[120px]">{t.traceId}</span>
                           {/* The click used to do its work silently, so the
                               only way to know it had copied was to paste it
                               somewhere and look. The icon is replaced by the

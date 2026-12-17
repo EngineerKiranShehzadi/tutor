@@ -14,6 +14,7 @@ const transporter = nodemailer.createTransport({
 });
 
 const FROM = `"${env.EMAIL.FROM_NAME}" <${env.EMAIL.USER}>`;
+const EMAIL_FONT_FAMILY = "'Plus Jakarta Sans', 'Segoe UI', Arial, sans-serif";
 
 // Build the email HTML value.
 // ── SHARED EMAIL WRAPPER ───────────────────────────────
@@ -23,7 +24,7 @@ const emailHtml = (userName: string, heading: string, subtext: string, otp: stri
 <head>
   <meta charset="utf-8"/>
   <style>
-    body     { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; margin: 0; padding: 0; }
+    body     { font-family: ${EMAIL_FONT_FAMILY}; background: #f0f4f8; margin: 0; padding: 0; }
     .wrapper { max-width: 520px; margin: 40px auto; border-radius: 16px; overflow: hidden;
                box-shadow: 0 8px 32px rgba(6,95,212,0.15); }
     .header  { background: #060d1f; padding: 28px 32px; text-align: center; }
@@ -42,7 +43,7 @@ const emailHtml = (userName: string, heading: string, subtext: string, otp: stri
     .otp-label { font-size: 11px; font-weight: 700; color: #065fd4; text-transform: uppercase;
                  letter-spacing: 1.5px; margin-bottom: 10px; }
     .otp-code { font-size: 46px; font-weight: 900; letter-spacing: 16px; color: #065fd4;
-                font-family: 'Courier New', monospace; }
+                font-variant-numeric: tabular-nums; }
     .expire-badge { display: inline-block; background: #fef3c7; border: 1px solid #fcd34d;
                     color: #92400e; font-size: 12px; font-weight: 700; border-radius: 20px;
                     padding: 4px 14px; margin-top: 10px; }
@@ -250,7 +251,7 @@ export const sendAccountExistsNotice = async (to: string, userName: string): Pro
     to,
     subject: 'You already have an AskAITutor account',
     text:    `Hi ${userName}, someone tried to sign up for AskAITutor with this email address, but an account with it already exists. Log in to continue (if you never finished verifying, you will be sent a code), or use "Forgot password" to set a new password. If this was not you, you can ignore this email.`,
-    html:    `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1e293b">
+    html:    `<div style="font-family:${EMAIL_FONT_FAMILY};font-size:14px;color:#1e293b">
       <p>Hi ${userName.replace(/[<>&"]/g, '')},</p>
       <p>Someone tried to sign up for AskAITutor with this email address, but an account with it already exists.</p>
       <p>Log in to continue (if you never finished verifying, you will be sent a code), or use <b>Forgot password</b> to set a new password. If this was not you, you can ignore this email.</p>
@@ -278,7 +279,7 @@ export const sendAdminAlertEmail = async (subject: string, lines: string[]): Pro
     to,
     subject: `[AskAITutor] ${subject}`,
     text:    [...lines, '', `Monitor: ${link}`].join('\n'),
-    html:    `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1e293b">${lines
+    html:    `<div style="font-family:${EMAIL_FONT_FAMILY};font-size:14px;color:#1e293b">${lines
       .map(l => `<p style="margin:0 0 8px">${l.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</p>`)
       .join('')}<p><a href="${link}">Open the monitor dashboard</a></p></div>`,
   });

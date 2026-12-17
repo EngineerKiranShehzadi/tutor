@@ -239,7 +239,7 @@ export default function AdminAgentsPage() {
                 <div key={a.id} className="px-6 py-5 hover:bg-[var(--surface)] transition-colors group">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-caption text-[var(--muted2)] font-mono shrink-0">#{a.id}</span>
+                      <span className="text-caption text-[var(--muted2)] shrink-0">#{a.id}</span>
                       <p className="text-label font-semibold text-[var(--text)] truncate">{a.title}</p>
                     </div>
                     <div className="flex items-center gap-3 shrink-0 ml-4">
@@ -264,7 +264,7 @@ export default function AdminAgentsPage() {
                     <div className="flex-1 h-1.5 bg-[var(--surface)] rounded-full overflow-hidden">
                       <div className={`h-full rounded-full transition-colors duration-700 ${barColor} ${isActive ? 'animate-pulse' : ''}`} style={{ width: `${pct}%` }} />
                     </div>
-                    <span className="text-[11px] text-[var(--muted2)] w-10 text-right font-mono">{pct}%</span>
+                    <span className="text-[11px] text-[var(--muted2)] w-10 text-right tabular-nums">{pct}%</span>
                   </div>
 
                   {/* Pipeline steps */}

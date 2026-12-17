@@ -13,11 +13,18 @@ const router = Router();
 // A single SSE response carries graph progress and the final verified answer.
 router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Response) => {
   const student = req.user;
-  const { lectureId, question, sessionId, tutoringMode } = (req.body ?? {}) as {
-    lectureId?: unknown; question?: unknown; sessionId?: unknown; tutoringMode?: unknown;
+  const { lectureId, question, sessionId, tutoringMode, replaceFromTurnId } = (req.body ?? {}) as {
+    lectureId?: unknown; question?: unknown; sessionId?: unknown; tutoringMode?: unknown; replaceFromTurnId?: unknown;
   };
 
   if (!student) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
+  if (replaceFromTurnId !== undefined && (
+    typeof replaceFromTurnId !== 'number' || !Number.isInteger(replaceFromTurnId) ||
+    replaceFromTurnId <= 0 || replaceFromTurnId > 2147483647
+  )) {
+    res.status(400).json({ success: false, message: 'Invalid question to edit' });
+    return;
+  }
   if (
     !Number.isInteger(lectureId) || !Number.isInteger(sessionId) ||
     typeof question !== 'string' || !question.trim() || question.length > env.INPUT_GUARDRAIL.MAX_CHARS
@@ -65,15 +72,16 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
   };
 
   try {
-    const { answer, sources } = await askLectureAgent({
+    const { answer, sources, turnId } = await askLectureAgent({
       studentId: student.id,
       lectureId: lectureId as number,
       question:  question.trim(),
       sessionId: sessionId as number,
       tutoringMode,
+      replaceFromTurnId,
       onStage: stage => send(stage, {}),
     });
-    send('final', { answer, sources: sources.map(toChatSource) });
+    send('final', { answer, sources: sources.map(toChatSource), turnId });
   } catch (err) {
     const message = err instanceof AppError ? err.message : 'Something went wrong. Please try again.';
     if (!(err instanceof AppError)) logger.error('[CHAT-STREAM] Unexpected error', err);

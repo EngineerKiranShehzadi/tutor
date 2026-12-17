@@ -1,6 +1,6 @@
 import { GraphQLError } from 'graphql';
 import { GraphQLContext } from '../context';
-import { AuthenticatedRequest } from '../../types';
+import type { AnswerFeedback, AuthenticatedRequest } from '../../types';
 import {
   askLectureAgent,
   getChatHistory,
@@ -19,6 +19,7 @@ import { AppError } from '../../middleware/errorHandler';
 import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-quota.service';
 import { logger } from '../../utils/logger';
 import { toChatSource, type ChatSourceRow } from '../../services/chat/chat-source';
+import { setAnswerFeedback } from '../../services/chat/answer-feedback.service';
 
 // Read the student.
 function getStudent(ctx: GraphQLContext) {
@@ -52,6 +53,7 @@ function mapEntry(e: Record<string, unknown>) {
     answer:       e.answer as string,
     createdAt:    (e.created_at as Date).toISOString(),
     displayLabel: (e.display_label as string) ?? null,
+    answerFeedback: (e.answer_feedback as AnswerFeedback) ?? null,
     sources: ((e.sources_detail ?? []) as ChatSourceRow[]).map(toChatSource),
   };
 }
@@ -125,6 +127,15 @@ export const chatResolvers = {
   },
 
   Mutation: {
+    setAnswerFeedback: (
+      _: unknown,
+      { turnId, feedback }: { turnId: number; feedback?: AnswerFeedback | null },
+      ctx: GraphQLContext,
+    ) => wrap(async () => {
+      const student = getStudent(ctx);
+      return setAnswerFeedback(student.id, turnId, feedback ?? null);
+    }),
+
     // Create the chat session.
     // ── Session mutations ─────────────────────────────────────
     createChatSession: (
@@ -163,7 +174,9 @@ export const chatResolvers = {
     // ── Core AI mutation ──────────────────────────────────────
     askLectureAgent: (
       _: unknown,
-      { input }: { input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string } },
+      { input }: {
+        input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string; replaceFromTurnId?: number | null };
+      },
       ctx: GraphQLContext
     ) =>
       wrap(async () => {
@@ -171,15 +184,19 @@ export const chatResolvers = {
         if (!input.question.trim()) {
           throw new GraphQLError('Question cannot be empty', { extensions: { code: 'BAD_REQUEST' } });
         }
+        if (input.replaceFromTurnId != null && input.replaceFromTurnId <= 0) {
+          throw new GraphQLError('Invalid question to edit', { extensions: { code: 'BAD_REQUEST' } });
+        }
         await enforceAskQuota(student.id);
-        const { answer, sources } = await askLectureAgent({
+        const { answer, sources, turnId } = await askLectureAgent({
           studentId: student.id,
           lectureId: input.lectureId,
           question:  input.question.trim(),
           sessionId: input.sessionId,
           tutoringMode: input.tutoringMode,
+          replaceFromTurnId: input.replaceFromTurnId ?? undefined,
         });
-        return { answer, sources: sources.map(toChatSource) };
+        return { answer, sources: sources.map(toChatSource), turnId };
       }),
 
     // Clear the chat.

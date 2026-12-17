@@ -41,7 +41,9 @@ import type { AgentProfileLookup } from '../../services/courses/lecture-agent-pr
 
 import { detectAndSanitizePii } from '../guardrails/input/guards/pii-detection.guard';
 import { getSocraticState, saveVerifiedSocraticTurn } from '../../services/tutoring/socratic-state.service';
-import { getRecentSessionHistoryForPrompt, saveChatEntry, touchSession } from '../../services/chat/chat-turn.service';
+import {
+  getRecentSessionHistoryForPrompt, saveChatEntry, saveRevisedChatEntry, touchSession, validateRevisedTurn,
+} from '../../services/chat/chat-turn.service';
 import { generateEmbedding as embedQuestion } from '../../services/retrieval/embedding.service';
 import { classifyEmptyDecomposedResult, decomposedContextBudget, mergeAndSelectWithCoverage, retrieveForSubquery, SINGLE_QUERY_CONTEXT_CHUNKS, splitUncoveredAspects } from '../query-processing/retrieval/decomposed-retrieval.service';
 import { buildRagGraph, type RagNodes } from './graph';
@@ -127,11 +129,14 @@ export const askLectureAgent = async (
     question:  string;
     sessionId: number;
     tutoringMode?: unknown;
+    replaceFromTurnId?: number;
     onStage?: (stage: 'processing' | 'searching' | 'verifying') => void;
   },
   deps: AskLectureAgentDeps = {}
-): Promise<{ answer: string; sources: QnaChunk[] }> => {
-  const { studentId, lectureId, sessionId } = params;
+): Promise<{ answer: string; sources: QnaChunk[]; turnId?: number }> => {
+  const { studentId, lectureId, sessionId, replaceFromTurnId } = params;
+  const isRevision = replaceFromTurnId !== undefined;
+  let turnId: number | undefined;
   // Only server-approved enum values may affect the teaching prompt.
   let tutoringMode = effectiveTutoringMode(params.tutoringMode);
   const emitted = new Set<string>();
@@ -289,6 +294,7 @@ export const askLectureAgent = async (
       finishTrace('ERROR', { responseStatus: 'ERROR', failedStage: currentStage });
       throw new AppError('Chat session not found for this lecture. Please refresh the page and try again.', 404);
     }
+    if (isRevision) await validateRevisedTurn(studentId, lectureId, sessionId, replaceFromTurnId);
 
     const pinnedDatasetVersionId = deps.datasetVersionId !== undefined ? deps.datasetVersionId
       : readiness.datasetVersionId !== undefined ? readiness.datasetVersionId
@@ -348,7 +354,7 @@ export const askLectureAgent = async (
 
   const socratic: RagNodes['socratic'] = async ({ maskedQuestion }) => {
     currentStage = 'load-socratic-stage';
-    const stored = await getSocraticState(studentId, lectureId, sessionId);
+    const stored = isRevision ? null : await getSocraticState(studentId, lectureId, sessionId);
     return { socraticTurn: { stage: stored?.stage ?? 0, anchorQuestion: stored?.anchorQuestion ?? maskedQuestion } };
   };
 
@@ -366,7 +372,7 @@ export const askLectureAgent = async (
     // 4. Load current session's history for follow-up context
     currentStage = 'load-session-history';
     const recentHistory = await trace.span('load-session-history', () =>
-      getRecentSessionHistoryForPrompt(studentId, sessionId, env.CHAT.HISTORY_TURNS));
+      getRecentSessionHistoryForPrompt(studentId, sessionId, env.CHAT.HISTORY_TURNS, replaceFromTurnId));
     const historyTurns = selectHistoryTurns(recentHistory, env.CHAT.HISTORY_TURNS).map(turn => ({
       question: detectAndSanitizePii(turn.question).sanitizedInput ?? turn.question,
       answer: detectAndSanitizePii(turn.answer).sanitizedInput ?? turn.answer,
@@ -915,17 +921,20 @@ export const askLectureAgent = async (
     const chunkIds = sources.map((c: QnaChunk) => c.id);
     currentStage = 'save-chat-entry';
     const savedEntryId = await trace.span('save-chat-entry', async () => {
+      const turn = { studentId, lectureId, question, answer, sourceChunkIds: chunkIds, sessionId, traceId: trace.traceId };
       if (socraticTurn && responseStatus === 'ANSWERED' && guardrailOutcome?.verified) {
         // Verified Socratic turns advance and persist atomically. No partial chat
         // row survives a stale stage or a failed database transaction.
-        return saveVerifiedSocraticTurn({studentId,lectureId,sessionId,question,answer,
-          sourceChunkIds:chunkIds,traceId:trace.traceId,
-          anchorQuestion:socraticTurn.anchorQuestion,stage:socraticTurn.stage});
+        return saveVerifiedSocraticTurn({
+          ...turn, anchorQuestion: socraticTurn.anchorQuestion, stage: socraticTurn.stage, replaceFromTurnId,
+        });
       }
-      const id = await saveChatEntry({ studentId, lectureId, question, answer, sourceChunkIds: chunkIds, sessionId, traceId: trace.traceId });
+      if (isRevision) return saveRevisedChatEntry(turn, replaceFromTurnId);
+      const id = await saveChatEntry(turn);
       await touchSession(studentId, sessionId, question);
       return id;
     }, () => ({ sourceChunkCount: chunkIds.length }));
+    turnId = savedEntryId;
 
     // 9. Answer-memory write — FACT_QUESTION only, after a successful,
     // grounded, chunk-backed answer is already saved, AND only once output
@@ -1020,11 +1029,11 @@ export const askLectureAgent = async (
     let closeAs: Parameters<PostgresCheckpointer['close']>[0] = 'keep';
     try {
       const durable = deps.persistentCheckpoints ?? Object.keys(deps).length === 0;
-      if (durable) checkpoint = await PostgresCheckpointer.open({ studentId, lectureId, sessionId });
+      if (durable) checkpoint = await PostgresCheckpointer.open({ studentId, lectureId, sessionId }, isRevision);
       const graph = createGraph(checkpoint);
       const config = checkpoint ? { configurable: { thread_id: String(sessionId) } } : undefined;
       let input: Parameters<typeof graph.invoke>[0] = { studentId, lectureId, sessionId, traceId: trace.traceId };
-      if (checkpoint?.hasClarification && config) {
+      if (checkpoint?.hasClarification && config && !isRevision) {
         const previous = await graph.getState(config);
         tutoringMode = previous.values.tutoringMode ?? null;
         await preflight(previous.values);
@@ -1048,11 +1057,11 @@ export const askLectureAgent = async (
           await persist({ ...result, answer, sources: [], responseStatus: 'CLARIFICATION', verification: verified });
           await checkpoint.close('paused');
           checkpoint = undefined;
-          return { answer, sources: [] };
+          return { answer, sources: [], turnId };
         }
         closeAs = 'finished';
       }
-      return { answer: result.answer, sources: result.sources };
+      return { answer: result.answer, sources: result.sources, turnId };
     } catch (err) {
       if (err instanceof AppError) {
         // Most AppErrors are thrown right after their own finishTrace call; the

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Logo } from '@/components/ui/Logo';
+import { SiteFooter } from '@/components/layout/SiteFooter';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/cn';
 import { homePathFor, ROLE_PICKER_PATH } from '@/lib/login-path';
@@ -376,81 +377,7 @@ export default function LandingPage() {
         </div>
       </Section>
 
-      {/* ── Footer ── */}
-      {/* Same surface as the block above it, divided by a hairline. These were
-          #223029 sitting directly on #15201c — two darks close enough that the
-          join read as a rendering fault rather than a boundary. */}
-      {/* Footer.
-          Grouped into labelled columns, with each header a step brighter than
-          its links so the grouping is visible instead of one flat row. Legal
-          sits below a rule, separate from navigation.
-
-          Everything here is real. No newsletter box (nothing is behind one),
-          no phone number or office address, and no social icons for accounts
-          that do not exist — the same reason the invented student reviews were
-          deleted. The lecture attribution is here because the course material
-          genuinely is someone else's work. */}
-      <footer className="px-6 md:px-8 pt-14 pb-8 bg-[var(--accent)]">
-
-        <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[1.7fr_1fr_1fr_1fr] lg:gap-14">
-
-          {/* The logo stands where the other columns put their heading, inside
-              a box of the same height, so all four columns start their text on
-              the same line instead of this one sitting lower. */}
-          <div>
-            <div className="h-[22px] flex items-center mb-2.5">
-              <Logo variant="dark" className="h-8 w-auto -ml-2.5" />
-            </div>
-            <p className="text-label leading-relaxed text-justify hyphens-auto" style={{ color: '#a7b3ad' }}>
-              A tutor for one lecture at a time. It answers from what your
-              instructor taught, and shows you where the answer came from.
-            </p>
-          </div>
-
-          {/* Anchors into this page, kept apart from real destinations — they
-              were listed together under "Pages", which three of the five are
-              not. */}
-          <div>
-            <p className="text-label font-semibold text-white mb-2.5">On this page</p>
-            <ul className="flex flex-col gap-2">
-              {[['#how', 'How it works'], ['#what', 'What it does'], ['#faq', 'Questions']].map(([href, label]) => (
-                <li key={href}>
-                  <a href={href} className="text-label transition-colors hover:text-white" style={{ color: '#a7b3ad' }}>
-                    {label}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div>
-            <p className="text-label font-semibold text-white mb-2.5">Your account</p>
-            <ul className="flex flex-col gap-2">
-              <li>
-                <Link href={ROLE_PICKER_PATH} className="text-label transition-colors hover:text-white" style={{ color: '#a7b3ad' }}>
-                  Get started
-                </Link>
-              </li>
-            </ul>
-          </div>
-
-          <div>
-            <p className="text-label font-semibold text-white mb-2.5">Lecture content</p>
-            <p className="text-label leading-relaxed text-justify hyphens-auto" style={{ color: '#a7b3ad' }}>
-              The course recordings this tutor answers from are the work of{' '}
-              <span className="text-white">Fazal Qadir Khan Islamic Institute Pakistan</span>.
-              AskAI Tutor only retrieves what is already in them.
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-12 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-label" style={{ color: '#94a09a' }}>© 2026 AskAI Tutor</p>
-          <p className="text-label" style={{ color: '#94a09a' }}>
-            Final year project · COMSATS University Islamabad, Lahore Campus
-          </p>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

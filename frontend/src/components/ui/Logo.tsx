@@ -33,7 +33,6 @@ export const Logo = ({ variant = 'dark', size = 'full', className = '' }: Props)
   // it is lifted off the brand navy, otherwise TUTOR reads as the same
   // colour as AskAI.
   const textAccent = variant === 'dark' ? '#8fb0d0' : '#2d5c8f';
-  const wordmarkFont = "var(--font-sans), 'Segoe UI', system-ui, sans-serif";
 
   // ViewBox width tightens for compact and icon variants
   const vbW = size === 'icon' ? 46 : size === 'compact' ? 148 : 158;
@@ -118,7 +117,6 @@ export const Logo = ({ variant = 'dark', size = 'full', className = '' }: Props)
         <text
           x="57"
           y="27"
-          style={{ fontFamily: wordmarkFont }}
           fontSize="22"
           fontWeight="800"
           fill={textMain}
@@ -135,7 +133,7 @@ export const Logo = ({ variant = 'dark', size = 'full', className = '' }: Props)
           fontSize="13"
           fontWeight="700"
           fill={textAccent}
-          style={{ fontFamily: wordmarkFont, letterSpacing: '3px' }}
+          letterSpacing="3px"
         >
           TUTOR
         </text>

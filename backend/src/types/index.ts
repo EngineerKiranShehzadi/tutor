@@ -74,6 +74,7 @@ export interface Lecture {
   agent_name?: string | null;
   title: string;
   description: string | null;
+  youtube_video_id: string | null;
   status: LectureStatus;
   progress_current: number;
   progress_total: number;
@@ -127,6 +128,8 @@ export interface QnaChunk {
 }
 
 // ── Chat History ───────────────────────────────────────────────
+export type AnswerFeedback = 'THUMBS_UP' | 'THUMBS_DOWN';
+
 export interface ChatHistoryEntry {
   id: number;
   student_id: string;

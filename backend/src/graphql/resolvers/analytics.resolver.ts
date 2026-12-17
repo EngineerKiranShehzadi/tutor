@@ -16,6 +16,7 @@ import {
   getMyRecentQuestions,
 } from '../../services/analytics/analytics.service';
 import { logger } from '../../utils/logger';
+import { getAnswerFeedbackCounts } from '../../services/chat/answer-feedback.service';
 
 // Require the current account to have the admin role.
 function requireAdmin(ctx: GraphQLContext) {
@@ -29,6 +30,11 @@ function requireAdmin(ctx: GraphQLContext) {
 
 export const analyticsResolvers = {
   Query: {
+    answerFeedbackCounts: (_: unknown, { lectureId }: { lectureId?: number | null }, ctx: GraphQLContext) => {
+      requireAdmin(ctx);
+      return getAnswerFeedbackCounts(lectureId);
+    },
+
     // Return the signed-in user's stats.
     myStats: (_: unknown, __: unknown, ctx: GraphQLContext) => {
       const user = (ctx.req as AuthenticatedRequest).user;

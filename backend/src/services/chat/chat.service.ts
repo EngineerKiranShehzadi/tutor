@@ -85,7 +85,7 @@ export const getSessionHistory = async (
     `SELECT ch.*, ${SOURCES_SQL}
      FROM chat_history ch
      WHERE ch.session_id = $1 AND ch.student_id = $2 AND ch.cleared_by_student = FALSE
-     ORDER BY ch.created_at ASC`,
+     ORDER BY ch.created_at ASC, ch.id ASC`,
     [sessionId, studentId]
   );
   return rows;

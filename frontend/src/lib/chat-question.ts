@@ -1,0 +1,1 @@
+export const CHAT_QUESTION_MAX_LENGTH = 500;

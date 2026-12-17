@@ -30,17 +30,17 @@ function deserialize(raw: unknown): Snapshot {
 export class PostgresCheckpointer extends MemorySaver {
   readonly hasClarification: boolean;
 
-  private constructor(readonly sessionId: number, private readonly lease: string, stored: unknown) {
+  private constructor(readonly sessionId: number, private readonly lease: string, stored: unknown, restart: boolean) {
     super();
     this.hasClarification = stored != null;
-    if (this.hasClarification) {
+    if (this.hasClarification && !restart) {
       const snapshot = deserialize(stored);
       Object.assign(this.storage, snapshot.storage);
       Object.assign(this.writes, snapshot.writes);
     }
   }
 
-  static async open({ sessionId, studentId, lectureId }: Session): Promise<PostgresCheckpointer | undefined> {
+  static async open({ sessionId, studentId, lectureId }: Session, restart = false): Promise<PostgresCheckpointer | undefined> {
     const token = randomUUID();
     const args = [sessionId, studentId, lectureId];
     const { rows } = await query<{ snapshot: unknown }>(
@@ -53,7 +53,7 @@ export class PostgresCheckpointer extends MemorySaver {
        RETURNING CASE WHEN snapshot_expires_at > NOW() THEN snapshot END AS snapshot`,
       [...args, token, env.CHAT.TURN_LEASE_MS],
     );
-    if (rows.length) return new PostgresCheckpointer(sessionId, token, rows[0].snapshot);
+    if (rows.length) return new PostgresCheckpointer(sessionId, token, rows[0].snapshot, restart);
     const owned = await query('SELECT 1 FROM chat_sessions WHERE id = $1 AND student_id = $2 AND lecture_id = $3', args);
     if (!owned.rows.length) return undefined;
     throw new AppError('This chat is already processing a question. Please wait for the answer.', 409);

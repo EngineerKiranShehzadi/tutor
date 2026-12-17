@@ -11,10 +11,15 @@ export interface Course {
   archived_at: Date | null;
   lecture_count: number;
   ready_count: number;
+  thumbnail_video_id: string | null;
 }
 const FIELDS = `c.id, c.title, c.subtitle, c.description, c.created_at, c.updated_at, c.archived_at,
   COUNT(l.id)::int AS lecture_count,
-  COUNT(l.id) FILTER (WHERE l.status = 'READY')::int AS ready_count`;
+  COUNT(l.id) FILTER (WHERE l.status = 'READY')::int AS ready_count,
+  (SELECT source.youtube_video_id FROM lectures source
+   WHERE source.course_id = c.id AND source.archived_at IS NULL
+     AND source.youtube_video_id ~ '^[A-Za-z0-9_-]{11}$'
+   ORDER BY source.id LIMIT 1) AS thumbnail_video_id`;
 
 /**
  * Active courses only, unless the caller asks for the archived ones too.

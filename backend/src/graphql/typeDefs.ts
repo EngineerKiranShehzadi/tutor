@@ -31,6 +31,7 @@ export const typeDefs = `#graphql
     description: String!
     lectureCount: Int!
     readyCount: Int!
+    thumbnailUrl: String
     createdAt: String!
     updatedAt: String!
     # Set when the course has been withdrawn from use; null while it is active.
@@ -48,12 +49,19 @@ export const typeDefs = `#graphql
   }
 
   # ── Lecture ───────────────────────────────────────────
+  type CourseLectureDetail {
+    lectureId: String!
+    summary: String
+    topics: [String!]!
+  }
+
   type Lecture {
     id:              String!
     courseId:        String!
     agentName:       String
     title:           String!
     description:     String
+    youtubeVideoId:  String
     status:          String!
     # Set when the lecture has been withdrawn; null while it is active.
     archivedAt:      String
@@ -86,6 +94,7 @@ export const typeDefs = `#graphql
     question:  String!
     sessionId: Int!
     tutoringMode: String
+    replaceFromTurnId: Int
   }
 
   type ChatSession {
@@ -106,6 +115,7 @@ export const typeDefs = `#graphql
   type ChatAnswerResponse {
     answer:  String!
     sources: [ChunkSource!]!
+    turnId: Int
   }
 
   type ChatHistoryPage {
@@ -121,6 +131,17 @@ export const typeDefs = `#graphql
     sources:      [ChunkSource!]!
     createdAt:    String!
     displayLabel: String
+    answerFeedback: AnswerFeedback
+  }
+
+  enum AnswerFeedback {
+    THUMBS_UP
+    THUMBS_DOWN
+  }
+
+  type AnswerFeedbackCounts {
+    thumbsUp: Int!
+    thumbsDown: Int!
   }
 
   # ── Analytics ─────────────────────────────────────────
@@ -484,6 +505,7 @@ export const typeDefs = `#graphql
     course(id: String!):              Course!
     # includeArchived is honoured for admins only.
     lectures(courseId: Int, includeArchived: Boolean): [Lecture!]!
+    courseLectureDetails(courseId: Int!): [CourseLectureDetail!]!
     # How many questions students have asked about a lecture (admin only).
     lectureQuestionCount(id: String!): Int!
     lecture(id: String!):            Lecture!
@@ -493,6 +515,7 @@ export const typeDefs = `#graphql
     paginatedChatHistory(lectureId: Int!, limit: Int!, offset: Int!):        ChatHistoryPage!
     searchChatHistory(lectureId: Int!, query: String!):                      [ChatHistoryEntry!]!
     analyticsSummary:                AnalyticsSummary!
+    answerFeedbackCounts(lectureId: Int): AnswerFeedbackCounts!
     questionsPerLecture:             [QuestionPerLecture!]!
     # Newest first. limit defaults to 10 and is capped at 100.
     recentQuestions(limit: Int):     [RecentQuestion!]!
@@ -538,6 +561,7 @@ export const typeDefs = `#graphql
     restoreLecture(id: String!):                                  Lecture!
     deleteLecture(id: String!):                                   Boolean!
     askLectureAgent(input: AskLectureAgentInput!):                ChatAnswerResponse!
+    setAnswerFeedback(turnId: Int!, feedback: AnswerFeedback):   AnswerFeedback
     clearChat(lectureId: Int!):                                   SuccessResponse!
     createChatSession(lectureId: Int!):                           ChatSession!
     deleteChatSession(id: Int!):                                  Boolean!

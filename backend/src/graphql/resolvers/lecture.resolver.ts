@@ -3,6 +3,7 @@ import { GraphQLContext } from '../context';
 import {
   createLecture,
   getLectures,
+  listCourseLectureDetails,
   getLectureById,
   updateLecture,
   deleteLecture,
@@ -33,12 +34,14 @@ function requireAuth(ctx: GraphQLContext) {
 
 // Convert the value to the GraphQL response format.
 function toGql(lecture: import('../../types').Lecture) {
+  const videoId = lecture.youtube_video_id;
   return {
     id: String(lecture.id),
     title: lecture.title,
     courseId: String(lecture.course_id),
     agentName: lecture.agent_name ?? null,
     description: lecture.description ?? null,
+    youtubeVideoId: videoId && /^[A-Za-z0-9_-]{11}$/.test(videoId) ? videoId : null,
     status: lecture.status,
     archivedAt: lecture.archived_at ? lecture.archived_at.toISOString() : null,
     progressCurrent: lecture.progress_current ?? 0,
@@ -60,6 +63,12 @@ function wrap(fn: () => Promise<unknown>) {
 
 export const lectureResolvers = {
   Query: {
+    courseLectureDetails: (_: unknown, { courseId }: { courseId: number }, ctx: GraphQLContext) =>
+      wrap(async () => {
+        requireAuth(ctx);
+        return listCourseLectureDetails(courseId);
+      }),
+
     // includeArchived is honoured for admins only: a student asking for it
     // would otherwise list lectures that have been withdrawn.
     lectures: (_: unknown, args: { courseId?: number; includeArchived?: boolean }, ctx: GraphQLContext) =>

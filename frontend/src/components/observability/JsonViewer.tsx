@@ -35,7 +35,7 @@ function Node({ label, value, depth }: { label?: string; value: unknown; depth: 
       <div>
         <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-left w-full hover:bg-[var(--surface)] rounded px-1 -mx-1">
           <i className={`fas fa-caret-${open ? 'down' : 'right'} text-[10px] text-[var(--muted2)] w-3`} />
-          {label && <span className="text-[var(--muted)] font-mono text-caption">{label}:</span>}
+          {label && <span className="text-[var(--muted)] text-caption">{label}:</span>}
           <span className="text-[var(--muted2)] text-caption">Array({value.length})</span>
         </button>
         {open && (
@@ -53,7 +53,7 @@ function Node({ label, value, depth }: { label?: string; value: unknown; depth: 
       <div>
         <button onClick={() => setOpen(o => !o)} className="flex items-center gap-1.5 text-left w-full hover:bg-[var(--surface)] rounded px-1 -mx-1">
           <i className={`fas fa-caret-${open ? 'down' : 'right'} text-[10px] text-[var(--muted2)] w-3`} />
-          {label && <span className="text-[var(--muted)] font-mono text-caption">{label}:</span>}
+          {label && <span className="text-[var(--muted)] text-caption">{label}:</span>}
           <span className="text-[var(--muted2)] text-caption">{`{${entries.length}}`}</span>
         </button>
         {open && (
@@ -71,8 +71,8 @@ function Node({ label, value, depth }: { label?: string; value: unknown; depth: 
 function Row({ label, raw, children }: { label?: string; raw?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-1.5 py-0.5 group">
-      {label && <span className="text-[var(--muted)] font-mono text-caption shrink-0">{label}:</span>}
-      <span className="font-mono text-caption truncate">{children}</span>
+      {label && <span className="text-[var(--muted)] text-caption shrink-0">{label}:</span>}
+      <span className="text-caption truncate">{children}</span>
       {raw && <span className="opacity-0 group-hover:opacity-100 transition-opacity"><CopyButton text={raw} /></span>}
     </div>
   );

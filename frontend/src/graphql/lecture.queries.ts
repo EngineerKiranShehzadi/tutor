@@ -10,10 +10,21 @@ export const GET_LECTURES = gql`
       agentName
       title
       description
+      youtubeVideoId
       status
       archivedAt
       createdAt
       updatedAt
+    }
+  }
+`;
+
+export const GET_COURSE_LECTURE_DETAILS = gql`
+  query GetCourseLectureDetails($courseId: Int!) {
+    courseLectureDetails(courseId: $courseId) {
+      lectureId
+      summary
+      topics
     }
   }
 `;
@@ -26,6 +37,7 @@ export const GET_LECTURE = gql`
       agentName
       title
       description
+      youtubeVideoId
       status
       archivedAt
       progressCurrent
