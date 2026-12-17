@@ -51,6 +51,7 @@ import { analyzeQuery } from './query-analysis';
 import { distinctRetryQuery, gradeRetrieval, retrievalQueryKey, retryQuestion } from './retrieval-analysis';
 import { PostgresCheckpointer } from './postgres-checkpointer';
 import { isContextDependent } from '../../services/retrieval/query-rewriter.service';
+import { getPlaybackPassage, referencesPlayback, type PlaybackPosition } from '../../services/transcripts/playback-context.service';
 import type { Category, RagStateValue } from './state';
 
 export const LECTURE_NOT_FOUND_MESSAGE = 'I could not find this information in this lecture.';
@@ -129,12 +130,14 @@ export const askLectureAgent = async (
     question:  string;
     sessionId: number;
     tutoringMode?: unknown;
+    playback?: PlaybackPosition;
     replaceFromTurnId?: number;
     onStage?: (stage: 'processing' | 'searching' | 'verifying') => void;
   },
   deps: AskLectureAgentDeps = {}
 ): Promise<{ answer: string; sources: QnaChunk[]; turnId?: number }> => {
-  const { studentId, lectureId, sessionId, replaceFromTurnId } = params;
+  const { studentId, lectureId, sessionId, replaceFromTurnId, playback } = params;
+  const playbackQuestion = referencesPlayback(params.question, !!playback);
   const isRevision = replaceFromTurnId !== undefined;
   let turnId: number | undefined;
   // Only server-approved enum values may affect the teaching prompt.
@@ -368,6 +371,23 @@ export const askLectureAgent = async (
       'INSERT INTO student_questions (student_id, lecture_id, question) VALUES ($1, $2, $3)',
       [studentId, lectureId, question]
     );
+
+    // A reference to the player has its own evidence. The same words at
+    // another pause must not resolve to a previous answer or shared memory.
+    if (playbackQuestion) {
+      currentStage = 'load-playback-passage';
+      progress('searching');
+      const playbackPassage = playback ? await trace.span(currentStage,
+        () => getPlaybackPassage(lectureId, playback),
+        passage => ({ positionMs: playback.positionMs, transcriptMatched: Boolean(passage) }),
+      ) : null;
+      trace.setAttributes({ route: 'CONTEXTUAL_FOLLOW_UP', routeSelectionMethod: 'DETERMINISTIC_RULE' });
+      return {
+        category: 'playback', playbackPassage, standaloneQuery: question, memoryEligible: false,
+        history: [], subQueries: [], documents: [], uncoveredAspects: [], unavailableAspects: [],
+        needsClarification: false, socraticTurn: undefined,
+      };
+    }
 
     // 4. Load current session's history for follow-up context
     currentStage = 'load-session-history';
@@ -797,7 +817,7 @@ export const askLectureAgent = async (
 
   const generate: RagNodes['generate'] = async ({
     maskedQuestion: question, documents, history: historyTurns, lectureTitle, agentProfile,
-    uncoveredAspects, unavailableAspects, subQueries, socraticTurn, application, category,
+    uncoveredAspects, unavailableAspects, subQueries, socraticTurn, application, category, playbackPassage,
   }) => {
     const generateAnswer = deps.generateAnswer ?? (await import('../../services/chat/answer-generation.service')).generateAnswer;
     const contextChunks = reorderForContext(documents);
@@ -812,7 +832,7 @@ export const askLectureAgent = async (
       // the grounded context itself).
       async () => {
         const draft = await generateAnswer(question, contextChunks, lectureTitle, historyTurns, uncoveredAspects, 1, undefined, agentProfile, unavailableAspects, answerMode, socraticTurn, application, requestedAspects,
-          category === 'fact' || category === 'explanation' ? category : undefined);
+          category === 'fact' || category === 'explanation' ? category : undefined, playbackPassage);
         return draft;
       },
       a => ({
@@ -857,7 +877,7 @@ export const askLectureAgent = async (
       uncoveredAspects,
       unavailableAspects,
       requestedAspects,
-      evidenceTexts: contextChunks.map(c => c.chunk_text),
+      evidenceTexts: state.playbackPassage ? [state.playbackPassage] : contextChunks.map(c => c.chunk_text),
       draftAnswer,
       requireGrounding: true,
       revisionAllowed: responseStatus !== 'SUMMARY_ANSWERED',
@@ -1021,7 +1041,12 @@ export const askLectureAgent = async (
         clarificationRound: 1, needsClarification: false, traceId: trace.traceId };
     },
     outOfScope: () => ({ answer: 'I can help with questions about this lecture. Please ask about its material.', sources: [], responseStatus: 'NOT_FOUND' }),
-    notFound: () => ({ answer: LECTURE_NOT_FOUND_MESSAGE, sources: [], responseStatus: 'NOT_FOUND' }),
+    notFound: state => ({
+      answer: state.category !== 'playback' ? LECTURE_NOT_FOUND_MESSAGE
+        : playback ? 'I couldn’t find a matching transcript at this point. Can you share the words or example on the slide?'
+          : 'I couldn’t read the video position. Pause the lecture and ask again, or describe what’s on the slide.',
+      sources: [], responseStatus: 'NOT_FOUND',
+    }),
   }, checkpointer, maxRetrievalAttempts);
 
   return trace.runAsActive(async () => {
@@ -1029,11 +1054,12 @@ export const askLectureAgent = async (
     let closeAs: Parameters<PostgresCheckpointer['close']>[0] = 'keep';
     try {
       const durable = deps.persistentCheckpoints ?? Object.keys(deps).length === 0;
-      if (durable) checkpoint = await PostgresCheckpointer.open({ studentId, lectureId, sessionId }, isRevision);
+      const restart = isRevision || playbackQuestion;
+      if (durable) checkpoint = await PostgresCheckpointer.open({ studentId, lectureId, sessionId }, restart);
       const graph = createGraph(checkpoint);
       const config = checkpoint ? { configurable: { thread_id: String(sessionId) } } : undefined;
       let input: Parameters<typeof graph.invoke>[0] = { studentId, lectureId, sessionId, traceId: trace.traceId };
-      if (checkpoint?.hasClarification && config && !isRevision) {
+      if (checkpoint?.hasClarification && config && !restart) {
         const previous = await graph.getState(config);
         tutoringMode = previous.values.tutoringMode ?? null;
         await preflight(previous.values);

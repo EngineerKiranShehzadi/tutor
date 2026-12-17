@@ -44,7 +44,11 @@ Paths in the table are relative to `backend/src` unless fully qualified.
 | Evidence | `retrievalAttempt`, `triedQueries`, `graderFeedback`, `documents`, `isRelevant`, indexed sub-results with an append reducer, coverage and missing parts. |
 | Answer | `draft`, `verification` (`VERIFIED`, `REVISE`, `INSUFFICIENT_EVIDENCE`), `revisionCount`, `socraticStage`, final `answer`, `sources`, status, cache eligibility and verification outcome. |
 
-## Video removal inventory
+## Questions about a paused video
+
+The student player reads its paused position at send time. Streaming and GraphQL share the same optional video ID and millisecond offset. After session and input checks, the graph resolves questions about that moment against a bounded window of the matching lecture transcript. Generation and verification receive the same passage. These turns skip shared answer memory and document retrieval because the same question can have a different answer after seeking. Saved transcript cues have their own IDs and never appear as dataset chunk IDs.
+
+## Historical video removal inventory
 
 Reference search included `PlaybackPosition`, `PlaybackTopicContext`, `getPlaybackTopicContext`, `isPlaybackExampleRequest`, `LectureVideoPlayer`, `positionMs`, `youtubeUrl`, `youtubeVideoId`, `youtube_url`, `youtube_video_id`, `startTime`, `endTime`, `matchesVideo`, `YOUTUBE_API_KEY`, and the recommendation service names.
 

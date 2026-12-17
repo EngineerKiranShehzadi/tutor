@@ -55,6 +55,7 @@ export interface RagNodes {
 }
 
 function route(state: RagStateValue) {
+  if (state.category === 'playback') return state.playbackPassage ? 'generate' : 'not_found';
   if (state.needsClarification) return 'clarify';
   if (state.category === 'greeting') return 'greeting';
   if (state.category === 'summary') return 'summary';
@@ -101,7 +102,7 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
     .addEdge('socratic', 'query_analysis')
     .addEdge('language_reply', 'output_guardrail')
     .addEdge('query_analysis', 'route')
-    .addConditionalEdges('route', route, ['clarify', 'greeting', 'summary', 'out_of_scope', 'memory', 'retrieve_part'])
+    .addConditionalEdges('route', route, ['clarify', 'greeting', 'summary', 'out_of_scope', 'memory', 'retrieve_part', 'generate', 'not_found'])
     .addConditionalEdges('memory', state => state.responseStatus === 'MEMORY_HIT_ANSWERED' ? 'output_guardrail' : 'retrieve', ['output_guardrail', 'retrieve'])
     .addEdge('retrieve_part', 'merge')
     .addEdge('merge', 'grade')

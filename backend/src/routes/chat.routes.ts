@@ -7,6 +7,7 @@ import { askLectureAgent } from '../services/chat/chat.service';
 import { enforceAskQuota, AskQuotaExceededError } from '../services/chat/ask-quota.service';
 import { logger } from '../utils/logger';
 import { toChatSource } from '../services/chat/chat-source';
+import { readPlaybackPosition, type PlaybackPosition } from '../services/transcripts/playback-context.service';
 
 const router = Router();
 
@@ -34,11 +35,17 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
   }
 
   // Before the stream opens, so a refusal is a plain 429 the client can show.
+  let playback: PlaybackPosition | undefined;
   try {
+    playback = readPlaybackPosition(req.body.playback);
     await enforceAskQuota(student.id);
   } catch (err) {
     if (err instanceof AskQuotaExceededError) {
       res.status(429).set('Retry-After', String(err.retryAfterSec)).json({ success: false, message: err.message });
+      return;
+    }
+    if (err instanceof AppError) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
       return;
     }
     logger.error('[CHAT-STREAM] Quota check failed', err);
@@ -79,6 +86,7 @@ router.post('/ask-stream', protect, async (req: AuthenticatedRequest, res: Respo
       sessionId: sessionId as number,
       tutoringMode,
       replaceFromTurnId,
+      playback,
       onStage: stage => send(stage, {}),
     });
     send('final', { answer, sources: sources.map(toChatSource), turnId });

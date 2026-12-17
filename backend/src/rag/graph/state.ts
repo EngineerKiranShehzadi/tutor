@@ -9,7 +9,7 @@ import type { InputGuardrailResult } from '../guardrails/input/types/input-guard
 import type { OutputGuardrailResult } from '../guardrails/output/answer-verification.types';
 import type { SubqueryRetrievalOutcome } from '../query-processing/retrieval/decomposed-retrieval.service';
 
-export type Category = 'greeting' | 'fact' | 'explanation' | 'summary' | 'followup' | 'out_of_scope' | 'unsafe';
+export type Category = 'greeting' | 'fact' | 'explanation' | 'summary' | 'followup' | 'playback' | 'out_of_scope' | 'unsafe';
 
 export const RagState = Annotation.Root({
   studentId: Annotation<string>(),
@@ -24,6 +24,7 @@ export const RagState = Annotation.Root({
   guardrailResult: Annotation<InputGuardrailResult>(),
   history: Annotation<ConversationTurn[]>(),
   category: Annotation<Category>(),
+  playbackPassage: Annotation<string | null>(),
   needsClarification: Annotation<boolean>(),
   clarificationRound: Annotation<number>(),
   tutoringMode: Annotation<TutoringMode | null>(),

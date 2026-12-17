@@ -89,7 +89,7 @@ export function TranscriptManager({ lectureId, onChanged }: { lectureId: number;
         <div className="mt-4 space-y-3 border-t border-[var(--border)] pt-4">
           <p className="text-caption text-[var(--muted)] leading-relaxed">
             Choose a timestamped TXT file (e.g. <code>[00:04] Introduction</code>), SRT or VTT under 4 MB.
-            Saving here keeps the tutor’s dataset unchanged. To use this text in answers, also upload it under Teaching Material.
+            The tutor uses this transcript for questions about a paused video. To include it in general lecture searches, also upload it under Teaching Material.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <input ref={picker} type="file" accept={extensions.join(',')} className="hidden"

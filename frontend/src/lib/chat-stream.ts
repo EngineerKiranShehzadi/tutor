@@ -6,12 +6,18 @@ import { getAccessToken, refreshAccessToken } from './auth-token';
 // send a POST body or an Authorization header, so this reads the response
 // stream directly with fetch.
 
+export interface PlaybackPosition {
+  videoId: string;
+  positionMs: number;
+}
+
 export interface AskStreamParams {
   lectureId: number;
   sessionId: number;
   question:  string;
   tutoringMode?: TutoringMode;
   replaceFromTurnId?: number;
+  playback?: PlaybackPosition;
 }
 
 export type AskStage = 'processing' | 'searching' | 'verifying';

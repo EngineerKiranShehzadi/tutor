@@ -10,6 +10,7 @@ import { MessageBubble }  from '@/components/chat/MessageBubble';
 import { TypingIndicator } from '@/components/chat/TypingIndicator';
 import { ChatInput }       from '@/components/chat/ChatInput';
 import { ChatSidebar }     from '@/components/chat/ChatSidebar';
+import { LectureVideoPlayer, type LectureVideoHandle } from '@/components/chat/LectureVideoPlayer';
 import { useChat }         from '@/hooks/useChat';
 import { useAvatarSpeech } from '@/hooks/useAvatarSpeech';
 import { TeacherAvatarPanel } from '@/components/avatar/TeacherAvatarPanel';
@@ -55,11 +56,13 @@ export default function LecturePage({ params }: Props) {
     try { if (localStorage.getItem('askaitutor_avatar_visible') === 'false') setAvatarVisible(false); } catch { /* storage unavailable */ }
   }, []);
 
+  const videoRef = useRef<LectureVideoHandle>(null);
   const chat = useChat(
     lecture?.title ?? 'this lecture',
     lectureId,
     agentName,
     {
+      getPausedPlayback: () => videoRef.current?.getPausedPlayback(),
       // Returning true tells useChat the avatar speaks this answer, so the
       // built-in auto-speak is skipped (never two voices).
       //
@@ -187,13 +190,7 @@ export default function LecturePage({ params }: Props) {
         <div className="w-full shrink-0 lg:max-h-[calc(100vh-100px)] lg:w-[55%] lg:overflow-y-auto">
           <div className="relative w-full aspect-video rounded-card overflow-hidden bg-black shadow-md">
             {lecture.youtubeVideoId ? (
-              <iframe
-                src={`https://www.youtube.com/embed/${encodeURIComponent(lecture.youtubeVideoId)}?rel=0&playsinline=1`}
-                title="Lecture video"
-                allow="encrypted-media; picture-in-picture"
-                allowFullScreen
-                className="h-full w-full border-0"
-              />
+              <LectureVideoPlayer key={lecture.id} ref={videoRef} videoId={lecture.youtubeVideoId} />
             ) : (
               <div role="img" aria-label="Lecture video unavailable" className="flex h-full w-full items-center justify-center text-white">
                 <i className="fas fa-video-slash text-4xl" aria-hidden="true" />

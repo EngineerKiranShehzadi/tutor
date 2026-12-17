@@ -89,12 +89,18 @@ export const typeDefs = `#graphql
   }
 
   # ── Chat / RAG ────────────────────────────────────────
+  input LecturePlaybackInput {
+    videoId: String!
+    positionMs: Int!
+  }
+
   input AskLectureAgentInput {
     lectureId: Int!
     question:  String!
     sessionId: Int!
     tutoringMode: String
     replaceFromTurnId: Int
+    playback: LecturePlaybackInput
   }
 
   type ChatSession {

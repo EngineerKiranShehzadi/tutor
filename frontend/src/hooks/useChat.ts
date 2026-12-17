@@ -3,7 +3,7 @@ import { useState, useCallback, useRef, useEffect, useMemo, createElement, Fragm
 import { useMutation, useLazyQuery } from '@apollo/client';
 import type { AnswerFeedback, ChatMessage, ChunkSource } from '@/types';
 import { v4 as uuidv4 } from 'uuid';
-import { streamAsk, StreamUnavailableError, type AskStage, type AskStreamResult } from '@/lib/chat-stream';
+import { streamAsk, StreamUnavailableError, type AskStage, type AskStreamResult, type PlaybackPosition } from '@/lib/chat-stream';
 import { serverMessage, FALLBACK_REPLY } from '@/lib/chat-errors';
 import { ChatSessionGuard } from '@/lib/chat-session-guard';
 import type { TutoringMode } from '@/lib/tutoring-mode';
@@ -66,6 +66,7 @@ function entryToMessages(entry: HistoryEntry): ChatMessage[] {
 }
 
 export interface UseChatOptions {
+  getPausedPlayback?: () => PlaybackPosition | undefined;
   /**
    * Called with the server's FINAL (guardrail-checked) answer text once it is
    * known — never with a streamed draft. Return true when the caller speaks it
@@ -361,6 +362,8 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
       };
       const input = {
         lectureId, sessionId, question: content, tutoringMode: requestedMode, replaceFromTurnId: revision?.replaceFromTurnId,
+        // Snapshot once, including for a later GraphQL retry if the player moves.
+        playback: optionsRef.current?.getPausedPlayback?.(),
       };
       try {
         const result = await streamAsk(

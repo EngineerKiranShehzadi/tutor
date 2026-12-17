@@ -20,6 +20,7 @@ import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-
 import { logger } from '../../utils/logger';
 import { toChatSource, type ChatSourceRow } from '../../services/chat/chat-source';
 import { setAnswerFeedback } from '../../services/chat/answer-feedback.service';
+import { readPlaybackPosition } from '../../services/transcripts/playback-context.service';
 
 // Read the student.
 function getStudent(ctx: GraphQLContext) {
@@ -175,7 +176,7 @@ export const chatResolvers = {
     askLectureAgent: (
       _: unknown,
       { input }: {
-        input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string; replaceFromTurnId?: number | null };
+        input: { lectureId: number; question: string; sessionId: number; tutoringMode?: string; replaceFromTurnId?: number | null; playback?: unknown };
       },
       ctx: GraphQLContext
     ) =>
@@ -187,6 +188,7 @@ export const chatResolvers = {
         if (input.replaceFromTurnId != null && input.replaceFromTurnId <= 0) {
           throw new GraphQLError('Invalid question to edit', { extensions: { code: 'BAD_REQUEST' } });
         }
+        const playback = readPlaybackPosition(input.playback);
         await enforceAskQuota(student.id);
         const { answer, sources, turnId } = await askLectureAgent({
           studentId: student.id,
@@ -195,6 +197,7 @@ export const chatResolvers = {
           sessionId: input.sessionId,
           tutoringMode: input.tutoringMode,
           replaceFromTurnId: input.replaceFromTurnId ?? undefined,
+          playback,
         });
         return { answer, sources: sources.map(toChatSource), turnId };
       }),

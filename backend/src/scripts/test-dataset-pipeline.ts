@@ -38,6 +38,8 @@ import { askLectureAgent, createChatSession } from '../services/chat/chat.servic
 import { buildRequestLogRow, writeRequestLog } from '../observability/request-log.service';
 import { timestampedTextToRows } from '../services/transcripts/subtitle-ingestion.service';
 import { getLectureTranscript, getLectureTranscriptContents, saveLectureTranscript } from '../services/transcripts/lecture-transcript.service';
+import { readPlaybackPosition, referencesPlayback } from '../services/transcripts/playback-context.service';
+import { finalizeFixedReply } from '../rag/guardrails/output/output-guardrail.service';
 import { env } from '../config/env';
 
 // ── helpers ─────────────────────────────────────────────────────────────
@@ -1632,6 +1634,65 @@ const run = async () => {
       updated.total === 1 && updated.items[0].text === 'Replacement' && updated.items[0].endMs === 4000
         && (await lectureState(lectureId)).active_version_id === first.versionId && (await activeChunks(lectureId)).length === 1,
       `entries=${updated.total}`);
+
+    const videoId = 'lectureTest';
+    await query('UPDATE lectures SET youtube_video_id = $2 WHERE id = $1', [lectureId, videoId]);
+    await saveLectureTranscript(lectureId, 'examples.txt', Buffer.from([
+      '[07:43] Example one, translating text.',
+      '[07:58] A well-crafted prompt leads to an accurate translation.',
+      '[08:04] Example two, code generation. Generate Python code',
+      '[08:11] to calculate the sum of two numbers.',
+      '[08:18] We structure the prompt using four components.',
+      '[08:26] Take two user inputs and calculate their sum.',
+    ].join('\n')));
+    const question = 'which example has been doscussed at this point ?';
+    const studentId = await createStudent();
+    const session = await createChatSession(studentId, lectureId);
+    const evidence: string[] = [];
+    const verified: string[] = [];
+    const pausedAsk = (positionMs?: number, id = videoId) => askLectureAgent({
+      studentId, lectureId, sessionId: session.id, question,
+      playback: readPlaybackPosition(positionMs === undefined ? null : { videoId: id, positionMs }),
+    }, {
+      persistentCheckpoints: true,
+      getAgentProfile: async () => ({ status: 'FOUND', profile: {
+        lecture_id: lectureId, agent_name: 'Tutor', instructions: 'Use the lecture.',
+        is_active: true, created_at: new Date(), updated_at: new Date(),
+      } }),
+      runInputGuardrails: async () => ({ action: 'ALLOW' }),
+      analyzeQuery: async () => { throw new Error('Playback must not resolve against chat history'); },
+      lookupAnswerMemory: async () => { throw new Error('Playback must not reuse a cached answer'); },
+      generateEmbedding: async () => { throw new Error('Playback must not search the entire lecture'); },
+      generateAnswer: async (...args) => {
+        const passage = args[14];
+        if (!passage || args[1].length || args[3]?.length) throw new Error('Expected isolated pause evidence');
+        evidence.push(passage);
+        return passage.includes('Python') ? 'Python code generation' : 'Translation';
+      },
+      runOutputGuardrail: async params => {
+        verified.push(...params.evidenceTexts);
+        return finalizeFixedReply(params.draftAnswer);
+      },
+      onTraceComplete: () => {},
+    });
+    const code = await pausedAsk(502000);
+    const translation = await pausedAsk(478000);
+    check('27g. The same question after seeking resolves to the current example and verifies against exactly that passage',
+      code.answer.includes('Python') && /sum of two numbers/.test(evidence[0]) && !/translation/i.test(evidence[0])
+        && translation.answer.includes('Translation') && !/Python/.test(evidence[1])
+        && evidence.length === 2 && JSON.stringify(verified) === JSON.stringify(evidence)
+        && !code.sources.length && !translation.sources.length,
+      `generated=${evidence.length} verified=${verified.length}`);
+    const missing = await pausedAsk();
+    const mismatch = await pausedAsk(502000, 'wrongVideo1');
+    const gap = await pausedAsk(800000);
+    check('27h. Missing, stale and mismatched pauses never guess a lecture-wide answer',
+      /pause the lecture/i.test(missing.answer) && /matching transcript/i.test(mismatch.answer)
+        && gap.answer === mismatch.answer && evidence.length === 2, `generated=${evidence.length}`);
+    check('27i. Ordinary questions keep normal routing while paused',
+      referencesPlayback('Explain this example', true) && !referencesPlayback('Explain this example', false)
+        && !referencesPlayback('Summarize this lecture', true) && !referencesPlayback('Explain your last answer', true)
+        && !referencesPlayback('What are the components of a prompt?', true), 'intent checks');
   }
 
   // ─────────────────────────────────────────────────────────────────────
