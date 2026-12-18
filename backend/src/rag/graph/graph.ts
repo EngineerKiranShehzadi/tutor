@@ -108,8 +108,8 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
     .addEdge('merge', 'grade')
     .addEdge('retrieve', 'grade')
     .addConditionalEdges('grade', state => {
-      const missingParts = state.uncoveredPartIndexes?.length;
-      if ((!state.isRelevant || missingParts) && state.retrievalAttempt < maxRetrievalAttempts) return 'plan_retry';
+      const missingParts = state.uncoveredPartIndexes?.length || state.retryParts?.length;
+      if ((!state.isRelevant || missingParts || state.retryForEvidence) && state.retrievalAttempt < maxRetrievalAttempts) return 'plan_retry';
       return state.isRelevant ? 'generate' : 'not_found';
     }, ['plan_retry', 'generate', 'not_found'])
     .addConditionalEdges('plan_retry', state => state.retryParts?.length
@@ -119,8 +119,11 @@ export function buildRagGraph(nodes: RagNodes, checkpointer?: BaseCheckpointSave
       }))
       : 'retrieve', ['retrieve_part', 'retrieve'])
     .addEdge('generate', 'output_guardrail')
-    .addConditionalEdges('output_guardrail', state => state.verification?.verificationUnavailable ? 'verification_unavailable'
-      : state.responseStatus === 'LANGUAGE_UNSUPPORTED' ? END : 'persist', ['verification_unavailable', END, 'persist'])
+    .addConditionalEdges('output_guardrail', state => {
+      if (state.verification?.verificationUnavailable) return 'verification_unavailable';
+      if (state.retryForEvidence && state.retrievalAttempt < maxRetrievalAttempts) return 'plan_retry';
+      return state.responseStatus === 'LANGUAGE_UNSUPPORTED' ? END : 'persist';
+    }, ['verification_unavailable', 'plan_retry', END, 'persist'])
     .addEdge('verification_unavailable', END)
     .addConditionalEdges('clarify', state => state.clarificationRound === 1 ? 'query_analysis' : 'output_guardrail', ['query_analysis', 'output_guardrail'])
     .addEdge('greeting', 'output_guardrail')

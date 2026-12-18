@@ -174,6 +174,9 @@ export function mergeAndSelectWithCoverage(
       if (!existing || (chunk.rerankScore ?? 0) > (existing.rerankScore ?? 0)) {
         merged.set(chunk.id, chunk);
       }
+      // A high score for another part cannot make this weak match count
+      // as the representative for the current part.
+      if (!Number.isFinite(chunk.rerankScore) || (chunk.rerankScore ?? 0) < DEFAULT_MIN_RERANK_SCORE) continue;
       const matched = provenance.get(chunk.id) ?? [];
       matched.push(group.index);
       provenance.set(chunk.id, matched);

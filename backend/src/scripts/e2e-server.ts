@@ -49,7 +49,7 @@ const stub = (provider: LlmProvider): void => {
     if (req.responseSchema) {
       const props = (req.responseSchema as { properties?: Record<string, unknown> }).properties ?? {};
       if ('decision' in props) {
-        return respond(req, JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], reason: 'e2e stub verifier' }));
+        return respond(req, JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], hasUnansweredParts: false, reason: 'e2e stub verifier' }));
       }
       throw new Error('e2e stub: structured LLM call not available (code falls back to its defaults)');
     }

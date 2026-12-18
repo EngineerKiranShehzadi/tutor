@@ -54,7 +54,9 @@ export function parseGroundednessResponse(raw: string): AnswerVerificationResult
     ? 'REVISE' : decision;
   const detail = typeof obj.reason === 'string' ? obj.reason.trim().slice(0, MAX_DETAIL_LENGTH) : '';
 
-  return { decision: verdict, unsupportedClaims, missingAspects, reason: deriveReason(verdict, missingAspects), detail };
+  if (typeof obj.hasUnansweredParts !== 'boolean') return null;
+  return { decision: verdict, unsupportedClaims, missingAspects, hasUnansweredParts: obj.hasUnansweredParts,
+    reason: deriveReason(verdict, missingAspects), detail };
 }
 
 // Build the verifier user prompt.

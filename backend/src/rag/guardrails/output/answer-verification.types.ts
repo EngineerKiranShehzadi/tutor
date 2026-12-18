@@ -36,6 +36,9 @@ export interface AnswerVerificationResult {
   // Aspects the draft answered despite being marked uncovered upstream, or
   // that the verifier otherwise judged unanswerable from the evidence.
   missingAspects: string[];
+  // A truthful partial reply can pass verification but cannot safely
+  // replace the student's previous exchange.
+  hasUnansweredParts: boolean;
   reason: AnswerVerificationReason;
   // Short free-text explanation from the model, bounded/truncated — for
   // logs/observability only, never the basis for control flow.
@@ -81,6 +84,7 @@ export interface OutputGuardrailResult {
   // True iff finalAnswer is a draft or revision that actually passed
   // verification — false whenever finalAnswer is a conservative fallback.
   verified: boolean;
+  hasUnansweredParts?: boolean;
   decision: AnswerVerificationDecision | null;
   reason: OutputGuardrailReason;
   revisionAttempted: boolean;

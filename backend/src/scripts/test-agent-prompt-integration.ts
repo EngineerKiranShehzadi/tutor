@@ -29,6 +29,7 @@ import { INSTRUCTIONS_BY_LECTURE_NUMBER } from './seed-agent-profiles';
 import { CONCEPT_APPLICATION_RULES, planConceptApplication, renderApplicationDraft } from '../services/tutoring/concept-application.service';
 import { APPLICATION_UNVERIFIED_MESSAGE, runOutputGuardrail, VERIFICATION_UNAVAILABLE_MESSAGE } from '../rag/guardrails/output/output-guardrail.service';
 import { parseGroundednessResponse } from '../rag/guardrails/output/answer-groundedness-verifier.service';
+import { toChatSource, withoutSlideCitations } from '../services/chat/chat-source';
 
 interface CaseResult { pass: boolean; detail?: string }
 interface Case { label: string; run: () => Promise<CaseResult> }
@@ -150,7 +151,8 @@ cases.push({
     const p = await promptFor(NOVA);
     const ruleCount = (SYSTEM_PROMPT.match(/^\d+\./gm) ?? []).length;
     const pass = p.startsWith(SYSTEM_PROMPT) && p.includes('Use ONLY the provided context. Do NOT use outside knowledge.')
-      && p.includes('I could not find this information in this lecture.') && ruleCount === 10;
+      && p.includes('I could not find this information in this lecture.') && ruleCount === 11
+      && p.includes('Do not infer a label from related steps');
     return { pass, detail: `startsWithSystemPrompt=${p.startsWith(SYSTEM_PROMPT)}, numberedRules=${ruleCount}` };
   },
 });
@@ -305,12 +307,12 @@ cases.push({
 });
 
 cases.push({
-  label: '15. Version/scope: ANSWER_PROMPT_VERSION is v6 for the stricter lecture scope; the service never loads profiles or touches the database',
+  label: '15. Version/scope: v7 prefers explicit lecture facts and keeps profile loading outside generation',
   run: async () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'services', 'chat', 'answer-generation.service.ts'), 'utf8');
     const importLines = src.split('\n').filter(l => /^\s*import\b/.test(l)).join('\n');
     const loadsProfiles = /lecture-agent-profile\.service|config\/database|getAgentProfileByLectureId/.test(importLines + src.replace(/\/\/.*$/gm, ''));
-    const pass = ANSWER_PROMPT_VERSION === 'v6' && !loadsProfiles;
+    const pass = ANSWER_PROMPT_VERSION === 'v7' && SYSTEM_PROMPT.includes('explicitly names') && !loadsProfiles;
     return { pass, detail: `ANSWER_PROMPT_VERSION=${ANSWER_PROMPT_VERSION}, loadsProfiles=${loadsProfiles}` };
   },
 });
@@ -326,9 +328,9 @@ cases.push({
     const script = [
       JSON.stringify({ kind: 'APPLICATION', ...application }),
       JSON.stringify({ frameworkTitle: '', frameworkSteps: ['Observe the issue.', 'Add a new step.'], exampleTitle: '', exampleIntro: '', exampleSteps: [], evidenceGap: '', studyNote: '' }),
-      JSON.stringify({ decision: 'REVISE', unsupportedClaims: ['New step'], missingAspects: ['The original reporting step is missing.'], reason: 'Step changes' }),
+      JSON.stringify({ decision: 'REVISE', unsupportedClaims: ['New step'], missingAspects: ['The original reporting step is missing.'], hasUnansweredParts: true, reason: 'Step changes' }),
       JSON.stringify({ frameworkTitle: '', frameworkSteps: ['Observe the issue.', 'Report it.'], exampleTitle: 'Checking supplies in a clinic', exampleIntro: 'Imagine working at a clinic.', exampleSteps: ['Notice a missing supply.', 'Report that it is missing.'], evidenceGap: '', studyNote: '' }),
-      JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], reason: 'Correct mapping' }),
+      JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], hasUnansweredParts: false, reason: 'Correct mapping' }),
     ];
     try {
       Object.assign(env.ANSWER_VERIFICATION, { ENABLED: false, MAX_REVISIONS: 1 });
@@ -381,7 +383,7 @@ cases.push({
   run: async () => {
     const maxRevisions = env.ANSWER_VERIFICATION.MAX_REVISIONS;
     const question = 'Can you apply the observe and report method in a clinic?';
-    const verdict = JSON.stringify({ decision: 'REVISE', unsupportedClaims: ['Unfounded step.'], missingAspects: [], reason: 'Unsupported mapping' });
+    const verdict = JSON.stringify({ decision: 'REVISE', unsupportedClaims: ['Unfounded step.'], missingAspects: [], hasUnansweredParts: false, reason: 'Unsupported mapping' });
     const rewrite = JSON.stringify({
       frameworkTitle: '', frameworkSteps: ['Observe.', 'Report.'], exampleTitle: 'Checking supplies in a clinic', exampleIntro: 'Imagine a clinic.',
       exampleSteps: ['Observe.', 'Order new inventory.'], evidenceGap: '', studyNote: '',
@@ -439,7 +441,7 @@ cases.push({
           notFoundMessage: 'Not found',
         }));
       const contradiction = parseGroundednessResponse(JSON.stringify({
-        decision: 'VERIFIED', unsupportedClaims: ['Invented advice'], missingAspects: [], reason: 'Unclear',
+        decision: 'VERIFIED', unsupportedClaims: ['Invented advice'], missingAspects: [], hasUnansweredParts: false, reason: 'Unclear',
       }));
       return {
         pass: requests.length === 2 && value.verificationUnavailable
@@ -456,9 +458,9 @@ cases.push({
   run: async () => {
     const saved = env.ANSWER_VERIFICATION.MAX_REVISIONS;
     const revise = (claim: string) => JSON.stringify({
-      decision: 'REVISE', unsupportedClaims: [claim], missingAspects: [], reason: 'UNSUPPORTED_CLAIMS',
+      decision: 'REVISE', unsupportedClaims: [claim], missingAspects: [], hasUnansweredParts: false, reason: 'UNSUPPORTED_CLAIMS',
     });
-    const verified = JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], reason: 'VERIFIED' });
+    const verified = JSON.stringify({ decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], hasUnansweredParts: false, reason: 'VERIFIED' });
     const evidenceTexts = ['The valid limit is 12 units.'];
     try {
       Object.assign(env.ANSWER_VERIFICATION, { MAX_REVISIONS: 2 });
@@ -483,7 +485,9 @@ cases.push({
     const parts = ['What did the lecturer publish?', 'How many students did the lecturer supervise?'];
     const draft = 'The lecturer published 3 books.';
     const revised = `${draft} The lecturer supervised 7 PhD graduates.`;
-    const verdict = (decision: string, missingAspects: string[]) => JSON.stringify({ decision, unsupportedClaims: [], missingAspects, reason: '' });
+    const verdict = (decision: string, missingAspects: string[]) => JSON.stringify({
+      decision, unsupportedClaims: [], missingAspects, hasUnansweredParts: missingAspects.length > 0, reason: '',
+    });
     const settings = { ...env.ANSWER_VERIFICATION };
     try {
       Object.assign(env.ANSWER_VERIFICATION, { ENABLED: true, MAX_REVISIONS: 1 });
@@ -494,13 +498,51 @@ cases.push({
         evidenceTexts: ['Publications: 3 books.', 'Supervision: 7 PhD graduates.'],
         draftAnswer: draft, notFoundMessage: 'Not found',
       }));
-      return { pass: value.verified && value.revisionSucceeded && value.finalAnswer === revised
+      return { pass: value.verified && value.hasUnansweredParts === false && value.revisionSucceeded && value.finalAnswer === revised
         && requests.length === 3 && requests[0].userPrompt.includes(JSON.stringify(parts))
         && requests[1].userPrompt.includes(JSON.stringify([parts[1]]))
         && requests[2].userPrompt.includes(JSON.stringify(parts)) };
     } finally {
       Object.assign(env.ANSWER_VERIFICATION, settings);
     }
+  },
+});
+
+cases.push({
+  label: 'An acknowledged gap can be verified without being treated as a complete replacement',
+  run: async () => {
+    const verdict = { decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], reason: 'One gap' };
+    const draftAnswer = 'It opened in 2010. I could not find the closing date.';
+    const { value, requests } = await withFakeProvider([JSON.stringify({ ...verdict, hasUnansweredParts: true })], () =>
+      runOutputGuardrail({
+        question: 'When did it open and close?', effectiveQuery: 'Opening and closing dates',
+        requestedAspects: ['Opening date', 'Closing date'], uncoveredAspects: ['Closing date'],
+        evidenceTexts: ['Opened in 2010.'], draftAnswer, requireGrounding: true, notFoundMessage: 'Not found',
+      }));
+    return { pass: requests.length === 1 && value.verified && value.hasUnansweredParts === true &&
+      value.finalAnswer === draftAnswer && parseGroundednessResponse(JSON.stringify(verdict)) === null };
+  },
+});
+
+cases.push({
+  label: 'Tutor headings omit slide citations while preserving Markdown, figures and source metadata',
+  run: async () => {
+    const question = 'Tell me about publications and supervision.';
+    const draftAnswer = '- **Publications (Slide 20):** 3 books, 34 journal papers (Impact Factor), and 21 conference/workshop papers.\n' +
+      '- **Supervision (Slide 21):** PhD: 7 passed out and 4 under supervision.';
+    const expected = '- **Publications:** 3 books, 34 journal papers (Impact Factor), and 21 conference/workshop papers.\n' +
+      '- **Supervision:** PhD: 7 passed out and 4 under supervision.';
+    const { value } = await withFakeProvider([JSON.stringify({
+      decision: 'VERIFIED', unsupportedClaims: [], missingAspects: [], hasUnansweredParts: false, reason: 'Supported',
+    })], () => runOutputGuardrail({
+      question, effectiveQuery: question, uncoveredAspects: [], evidenceTexts: [draftAnswer],
+      draftAnswer, requireGrounding: true, notFoundMessage: 'Not found',
+    }));
+    const source = toChatSource({ id: 1, lecture_id: 4, start_time: null, source_locator: 'Slide 20' });
+    return { pass: value.verified && value.finalAnswer === expected &&
+      withoutSlideCitations(draftAnswer) === expected && source.locator === 'Slide 20' &&
+      withoutSlideCitations('Results [Slides 20–21]: 1022 citations (2020).') === 'Results: 1022 citations (2020).' &&
+      withoutSlideCitations('The answer is on slide 20.') === 'The answer is on slide 20.' };
   },
 });
 

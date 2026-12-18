@@ -364,7 +364,7 @@ export const env = {
       MODEL: nonBlank('QUIZ_GEMINI_MODEL', 'gemini-3.5-flash-lite'),
     },
     RAG_ANSWER: {
-      PROMPT_VERSION: nonBlank('RAG_ANSWER_PROMPT_VERSION', 'v6'),
+      PROMPT_VERSION: nonBlank('RAG_ANSWER_PROMPT_VERSION', 'v7'),
       MAX_OUTPUT_TOKENS: positiveInt('RAG_ANSWER_MAX_OUTPUT_TOKENS', 8192),
       TEMPERATURE: finiteFloat('RAG_ANSWER_TEMPERATURE', 0.3),
       PROVIDER:        RAG_PROVIDER,
@@ -549,17 +549,14 @@ export const env = {
   },
 
   // ── Selective Subquery Decomposition ────────────────────────────
-  // Runs after routing/history-rewriting, on the effective self-contained
-  // query — see rag/query-processing/decomposition/subquery-decomposition.
-  // service.ts. A cheap deterministic gate (compound-query.detector.ts)
-  // decides whether a query is even a candidate before any LLM call is
-  // made, so this never adds latency to an ordinary question.
+  // The lecture graph plans parts during query analysis and uses explicit
+  // requests as a fallback. The same limit applies to the standalone planner.
   QUERY_DECOMPOSITION: {
     ENABLED: optional('QUERY_DECOMPOSITION_ENABLED', 'true') === 'true',
     // Hard cap on fan-out — deliberately small; see subquery-decomposition.
     // prompt.ts's instruction to use the smallest useful number of
     // subqueries.
-    MAX_SUBQUERIES: Math.min(3, positiveInt('QUERY_DECOMPOSITION_MAX_SUBQUERIES', 3)),
+    MAX_SUBQUERIES: Math.min(4, positiveInt('QUERY_DECOMPOSITION_MAX_SUBQUERIES', 4)),
     // Context budget for a decomposed question: this many chunks per
     // subquery, capped at CONTEXT_MAX_CHUNKS (and never below the 5 a single
     // question gets). Coverage-aware selection still guarantees each covered

@@ -84,10 +84,10 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
   const [sessionMessages,   setSessionMessages]   = useState<ChatMessage[]>([]);
   const [localMessages,     setLocalMessages]     = useState<ChatMessage[]>([]);
   const [progressStage, setProgressStage] = useState<AskStage>('processing');
-  const [isTyping,          setTyping]            = useState(false);
+  // A request has exactly one progress indicator, either beside the edit
+  // or at the end of the conversation for a new question.
+  const [pendingRequest, setPendingRequest] = useState<'question' | 'edit' | null>(null);
   const [isLoadingSession,  setIsLoadingSession]  = useState(true);
-  // true from the moment a question is sent until its final answer (or failure) is known
-  const [isAnswerPending,   setAnswerPending]    = useState(false);
   const optionsRef          = useRef<UseChatOptions | undefined>(options);
   optionsRef.current       = options;
   const [sessionsRefreshKey, setSessionsRefreshKey] = useState(0);
@@ -169,8 +169,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     }
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
-    setTyping(false);
-    setAnswerPending(false);
+    setPendingRequest(null);
     setCurrentSessionId(null);
     setSessionMessages([]);
     setLocalMessages([]);
@@ -224,8 +223,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     }
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
-    setTyping(false);
-    setAnswerPending(false);
+    setPendingRequest(null);
     setLocalMessages([]);
     const token = guard.begin(lectureId);
     guard.activate(token, sessionId);
@@ -248,8 +246,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     }
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
-    setTyping(false);
-    setAnswerPending(false);
+    setPendingRequest(null);
     const guard = sessionGuardRef.current;
     const previousSession = guard.sessionFor(lectureId);
     const token = guard.begin(lectureId);
@@ -287,8 +284,6 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
       content: '', sources, timestamp: new Date(),
       isStreaming: true,
     }]);
-    setTyping(false);
-
     if (spokenQuestion && !speakHandled) {
       voiceSpeakRef.current(rawAnswer);
     }
@@ -342,15 +337,14 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
         id: uuidv4(), role: 'user', type: 'text', content, timestamp: new Date(),
       };
       if (!revision) setLocalMessages(prev => [...prev, userMsg]);
-      setTyping(true);
-      setAnswerPending(true);
+      setPendingRequest(revision ? 'edit' : 'question');
       setProgressStage('processing');
 
       const acceptReply = (reply: AskStreamResult) => {
         if (!isCurrent()) return;
         const { answer, sources, turnId } = reply;
         if (revision) {
-          if (turnId === undefined) return answer;
+          if (turnId === undefined) return `${answer}\n\nYour original chat is unchanged.`;
           setSessionMessages(prev => prev.slice(0, revision.keepLoaded));
           setLocalMessages(prev => [...prev.slice(0, revision.keepLocal), { ...userMsg, turnId }]);
         } else if (turnId !== undefined) {
@@ -410,8 +404,7 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
       } finally {
         if (isCurrent()) {
           streamAbortRef.current = null;
-          setTyping(false);
-          setAnswerPending(false);
+          setPendingRequest(null);
         }
       }
     },
@@ -482,9 +475,11 @@ export const useChat = (lectureTitle: string, lectureId: number, agentName: stri
     tutoringMode,
     setTutoringMode: chooseTutoringMode,
     messages,
-    isTyping, progressStage,
+    isTyping: pendingRequest === 'question',
+    isGeneratingEdit: pendingRequest === 'edit',
+    progressStage,
     isLoadingSession,
-    isAnswerPending: isAnswerPending || localMessages.some(message => message.isStreaming),
+    isAnswerPending: pendingRequest !== null || localMessages.some(message => message.isStreaming),
     currentSessionId,
     sessionsRefreshKey,
     inputText,

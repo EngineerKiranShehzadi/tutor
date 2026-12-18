@@ -18,7 +18,7 @@ import {
 import { AppError } from '../../middleware/errorHandler';
 import { enforceAskQuota, AskQuotaExceededError } from '../../services/chat/ask-quota.service';
 import { logger } from '../../utils/logger';
-import { toChatSource, type ChatSourceRow } from '../../services/chat/chat-source';
+import { toChatSource, withoutSlideCitations, type ChatSourceRow } from '../../services/chat/chat-source';
 import { setAnswerFeedback } from '../../services/chat/answer-feedback.service';
 import { readPlaybackPosition } from '../../services/transcripts/playback-context.service';
 
@@ -51,7 +51,7 @@ function mapEntry(e: Record<string, unknown>) {
   return {
     id:           e.id as number,
     question:     e.question as string,
-    answer:       e.answer as string,
+    answer:       withoutSlideCitations(e.answer as string),
     createdAt:    (e.created_at as Date).toISOString(),
     displayLabel: (e.display_label as string) ?? null,
     answerFeedback: (e.answer_feedback as AnswerFeedback) ?? null,

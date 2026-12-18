@@ -365,7 +365,7 @@ cases.push({
 
 // ── Orchestrator harness: askLectureAgent against an in-memory DB ───────
 const LECTURE_ID = 4;
-const VERDICT = (decision: string) => JSON.stringify({ decision, unsupportedClaims: decision === 'REVISE' ? ['made-up claim'] : [], missingAspects: [], reason: 'test' });
+const VERDICT = (decision: string) => JSON.stringify({ decision, unsupportedClaims: decision === 'REVISE' ? ['made-up claim'] : [], missingAspects: [], hasUnansweredParts: false, reason: 'test' });
 const REVISE_JSON = VERDICT('REVISE');
 const INSUFFICIENT_JSON = VERDICT('INSUFFICIENT_EVIDENCE');
 
@@ -927,7 +927,7 @@ cases.push({
 
 // ── S12: the history block is bounded and treated as data ───────────────
 cases.push({
-  label: 'S12. 10 turns with 5,000-char answers → history block ≤ 4,000 chars, newest turn kept, chronological, each answer cut; rule 9 covers history; prompt v4',
+  label: 'S12. 10 turns with 5,000-char answers → history block ≤ 4,000 chars, newest turn kept, chronological, each answer cut; rule 9 covers history; prompt v7',
   run: async () => {
     const turns = Array.from({ length: 10 }, (_, i) => ({ question: `Question number ${i}?`, answer: `ANSWER-${i} ${'z'.repeat(5000)}` }));
     const block = buildHistoryBlock(turns);
@@ -937,7 +937,7 @@ cases.push({
       && order.length > 1 && order.every((n, i) => i === 0 || n === order[i - 1] + 1) && order[order.length - 1] === 9
       && !block.includes('z'.repeat(600)) && block.includes('…')
       && short === 'Conversation history (for context only — do not repeat unless directly relevant):\nStudent: Earlier question?\nAI Tutor: Earlier answer.\n'
-      && /conversation history solely to resolve references/.test(SYSTEM_PROMPT) && ANSWER_PROMPT_VERSION === 'v6';
+      && /conversation history solely to resolve references/.test(SYSTEM_PROMPT) && ANSWER_PROMPT_VERSION === 'v7';
     return { pass, detail: `length=${block.length}, turns kept=${order.join(',')}` };
   },
 });

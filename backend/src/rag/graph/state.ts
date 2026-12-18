@@ -45,6 +45,7 @@ export const RagState = Annotation.Root({
   retryParts: Annotation<{ index: number; query: string }[]>(),
   uncoveredPartIndexes: Annotation<number[]>(),
   graderFeedback: Annotation<string>(),
+  retryForEvidence: Annotation<boolean>(),
   documents: Annotation<QnaChunk[]>(),
   contextChunks: Annotation<QnaChunk[]>(),
   isRelevant: Annotation<boolean>(),

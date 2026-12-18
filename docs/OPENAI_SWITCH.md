@@ -69,8 +69,9 @@ Then, from `backend/`:
 5. Record the cost and latency shape during that run:
    - A plain question makes one query embedding and one rerank call over its candidates
      (up to 15) before the LLM calls.
-   - A question split into sub-questions makes that pair once per sub-question
-     (`QUERY_DECOMPOSITION_MAX_SUBQUERIES`, default 3).
+   - A multipart question makes that pair once per search
+     (`QUERY_DECOMPOSITION_MAX_SUBQUERIES`, default 4). Missing parts and
+     missed section headings can trigger another search within the retry limit.
    - `rag_request_log.est_cost_usd` prices every gpt-6-luna call ($0.10 / $0.50 per 1M
      input / output tokens; cached input is $0.01 but is priced as uncached, so the
      estimate errs high; reasoning tokens bill as output).

@@ -10,3 +10,12 @@ export function toChatSource(row: ChatSourceRow) {
   const locator = label?.match(/^(Page \d+|Slide \d+|Section \d+|Document)\b/i)?.[1] ?? null;
   return { id: row.id, lectureId: row.lecture_id, locator };
 }
+
+// Keep location metadata in sources. Remove only citation labels, leaving
+// factual numbers, other parentheses and direct answers about slides intact.
+export function withoutSlideCitations(answer: string): string {
+  return answer.replace(
+    /(?<=\S)[ \t]*[(\[] *(?:see +)?slides? +#?\d+(?: *(?:[-–—,]|and|&) *#?\d+)* *[)\]]/gi,
+    '',
+  );
+}

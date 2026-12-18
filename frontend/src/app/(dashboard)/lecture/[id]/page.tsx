@@ -2,7 +2,7 @@
 import Image from 'next/image';
 import { TutoringModeSelector } from '@/components/chat/TutoringModeSelector';
 import { notFound } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@apollo/client';
 import { GET_LECTURE, GET_LECTURES } from '@/graphql/lecture.queries';
 import { DBLecture } from '@/types';
@@ -164,11 +164,6 @@ export default function LecturePage({ params }: Props) {
     const id = setInterval(() => setRecSecs(s => s + 1), 1000);
     return () => clearInterval(id);
   }, [chat.isRecording]);
-
-  // When user clicks a session in the sidebar, switch to it
-  const handleSelectSession = useCallback((sessionId: number) => {
-    chat.selectSession(sessionId);
-  }, [chat.selectSession]);
 
   if (loading) {
     return (
@@ -405,8 +400,9 @@ export default function LecturePage({ params }: Props) {
                           edit: () => setEditingMessageId(msg.id),
                           disabled: chat.isAnswerPending,
                           editor: editingMessageId === msg.id ? {
+                            generating: chat.isGeneratingEdit,
                             onCancel: () => setEditingMessageId(null),
-                            onSave: async (question) => {
+                            onSendEdit: async (question) => {
                               const error = await chat.reviseMessage(msg, question);
                               if (!error) setEditingMessageId(id => id === msg.id ? null : id);
                               return error;
@@ -445,7 +441,7 @@ export default function LecturePage({ params }: Props) {
               activeSessionId={chat.currentSessionId}
               refreshKey={chat.sessionsRefreshKey}
               onNewChat={chat.createNewSession}
-              onSelectSession={handleSelectSession}
+              onSelectSession={chat.selectSession}
               onClose={() => setShowSidebar(false)}
             />
           )}

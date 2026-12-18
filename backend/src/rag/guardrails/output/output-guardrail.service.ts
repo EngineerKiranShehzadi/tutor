@@ -2,6 +2,7 @@ import type { SocraticStage } from '../../../services/tutoring/socratic-state.se
 import { env } from '../../../config/env';
 import { getActiveTrace } from '../../../observability/tracer';
 import { logger } from '../../../utils/logger';
+import { withoutSlideCitations } from '../../../services/chat/chat-source';
 import { verifyAnswerGroundedness } from './answer-groundedness-verifier.service';
 import { reviseAnswer } from './answer-revision.service';
 import { detectExpectedResponseFormat } from './format/response-format.detector';
@@ -88,6 +89,7 @@ const aspectsNotToAnswer = (params: OutputGuardrailParams): string[] =>
 function buildResult(args: {
   finalAnswer: string;
   verified: boolean;
+  hasUnansweredParts?: boolean;
   decision: AnswerVerificationDecision | null;
   reason: OutputGuardrailReason;
   revisionAttempted: boolean;
@@ -100,6 +102,7 @@ function buildResult(args: {
   return {
     finalAnswer: args.finalAnswer,
     verified: args.verified,
+    hasUnansweredParts: args.hasUnansweredParts,
     decision: args.decision,
     reason: args.reason,
     revisionAttempted: args.revisionAttempted,
@@ -214,6 +217,7 @@ async function applyFormatAndPiiGuards(
     }
   }
 
+  finalAnswer = withoutSlideCitations(finalAnswer);
   let piiDetected = false;
   let piiCategories: OutputGuardrailResult['piiCategories'] = [];
   if (required || env.OUTPUT_PII_GUARD.ENABLED) {
@@ -333,7 +337,7 @@ async function runGroundednessVerification(params: OutputGuardrailParams): Promi
   return buildResult({
     finalAnswer: verified ? draft : params.application && verdict.decision === 'REVISE'
       ? APPLICATION_UNVERIFIED_MESSAGE : conservativeFallback(params),
-    verified, decision: verdict.decision,
+    verified, decision: verdict.decision, hasUnansweredParts: verdict.hasUnansweredParts,
     reason: verified ? (revisionCount ? 'REVISED_AND_VERIFIED' : 'VERIFIED')
       : (revisionCount ? 'REVISED_BUT_UNVERIFIED' : verdict.reason),
     revisionAttempted: revisionCount > 0, revisionCount, revisionSucceeded: verified && revisionCount > 0,
